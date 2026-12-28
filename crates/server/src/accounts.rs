@@ -5,9 +5,9 @@ use std::net::IpAddr;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use argon2::Argon2;
 use argon2::password_hash::phc::PasswordHash;
 use argon2::password_hash::{PasswordHasher, PasswordVerifier};
+use argon2::{Argon2, Params};
 use rusqlite::{Connection, ErrorCode, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -26,6 +26,12 @@ const PASSWORD_MAX: usize = 1000;
 /// Essais ratés avant d'imposer une attente à une adresse.
 const FREE_ATTEMPTS: u32 = 5;
 const PENALTY: Duration = Duration::from_secs(30);
+/// Le coût d'un mot de passe : 46 Mio en un passage, une des recommandations de
+/// l'OWASP. Au-delà de 32 Mio, Linux reprend la mémoire dès la fin du calcul.
+const PASSWORD_COST: Params = match Params::new(46 * 1024, 1, 1, None) {
+    Ok(params) => params,
+    Err(_) => Params::DEFAULT,
+};
 /// Sans lettres ni chiffres faciles à confondre.
 const CODE_ALPHABET: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -125,7 +131,7 @@ pub struct Accounts {
     /// À saisir pour créer le premier compte.
     code: String,
     attempts: Mutex<HashMap<IpAddr, (u32, Instant)>>,
-    /// Le hachage occupe un cœur et 19 Mio : pas plus de deux à la fois.
+    /// Le hachage occupe un cœur et 46 Mio : un seul à la fois.
     hashing: Semaphore,
     /// Prévient les connexions en direct qu'une session a pu se fermer.
     revoked: watch::Sender<()>,
@@ -137,7 +143,7 @@ impl Accounts {
         let mut bytes = [0; 8];
         getrandom::fill(&mut bytes)?;
         let code = bytes.iter().map(|byte| char::from(CODE_ALPHABET[usize::from(byte % 32)])).collect();
-        let (hashing, revoked) = (Semaphore::new(2), watch::Sender::new(()));
+        let (hashing, revoked) = (Semaphore::new(1), watch::Sender::new(()));
         Ok(Self { store, code, attempts: Mutex::default(), hashing, revoked })
     }
 
@@ -323,8 +329,10 @@ impl Accounts {
         if password.chars().count() < PASSWORD_MIN || password.len() > PASSWORD_MAX {
             return Err(AccountError::InvalidPassword);
         }
-        self.compute(move || Argon2::default().hash_password(password.as_bytes()).ok().map(|hash| hash.to_string()))
-            .await
+        self.compute(move || {
+            Argon2::from(PASSWORD_COST).hash_password(password.as_bytes()).ok().map(|hash| hash.to_string())
+        })
+        .await
     }
 
     /// Vérifie un mot de passe. Sans hachage, fait le même travail et refuse.
@@ -333,7 +341,7 @@ impl Accounts {
             return Ok(false);
         }
         self.compute(move || {
-            let argon2 = Argon2::default();
+            let argon2 = Argon2::from(PASSWORD_COST);
             let Some(hash) = hash else {
                 return argon2.hash_password(password.as_bytes()).ok().map(|_| false);
             };
@@ -447,6 +455,18 @@ mod tests {
         assert!(accounts.session(&token).await.unwrap().is_some());
         accounts.log_out(&token).await.unwrap();
         assert!(accounts.session(&token).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn a_password_keeps_its_own_cost() {
+        let (accounts, _, _) = with_admin().await;
+        let old = Argon2::default().hash_password(b"ancien secret").unwrap().to_string();
+        accounts
+            .store
+            .run(|connection| Ok(connection.execute("UPDATE account SET password = ?1", [old])?))
+            .await
+            .unwrap();
+        assert!(accounts.log_in(HOME, "Alice", "ancien secret".into()).await.is_ok());
     }
 
     #[tokio::test]

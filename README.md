@@ -22,6 +22,8 @@ La maison simulée s'ouvre sur http://127.0.0.1:8420. Pour relier de vrais appar
 cargo run --release -p rusty-home-server -- --zigbee2mqtt adresse-du-courtier
 ```
 
+Si le courtier est Mosquitto, ajouter `set_tcp_nodelay true` à sa configuration : sinon, il retient les changements d'état jusqu'à 40 ms.
+
 Le programme affiche alors un code : l'interface le demande pour créer le premier compte, administrateur. Un administrateur dessine le plan et gère les comptes, un membre pilote la maison. La maison simulée n'a pas de compte.
 
 Le plan, les comptes et l'historique sont gardés dans `rusty-home.db`, dans le dossier courant ; `--donnees` choisit un autre fichier. Celui de la maison simulée est oublié à l'arrêt.
@@ -61,6 +63,23 @@ Les distances du plan sont en centimètres et les températures en dixièmes de 
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo test -p rusty-home-zigbee -- --ignored # avec Mosquitto installé
+cargo test --workspace -- --ignored # avec Mosquitto installé
 cd ui && npm run lint && npm run check && npm test && npm run build
+```
+
+## Performance
+
+GitHub vérifie à chaque envoi que le programme réel reste sous ces limites, avec 600 entités, 5 écrans ouverts et un courtier Mosquitto. Les mesures viennent d'une machine x86-64 de 4 cœurs ; celles d'un Raspberry Pi 4 restent à faire.
+
+| Mesure | Objectif de la v1 | Limite vérifiée | Mesuré |
+| --- | --- | --- | --- |
+| Mémoire, au plus | 100 Mo | 30 Mo | 15 Mo |
+| Du lancement à l'écran complet | 2 s | 500 ms | 8 ms |
+| De l'appui à l'envoi de la commande, p95 | 20 ms | 5 ms | 0,2 ms |
+| De l'appui à la confirmation affichée, p95 | aucun | 10 ms | 0,3 ms |
+
+Vérifier un mot de passe prend 46 Mo de plus pendant un court instant.
+
+```sh
+cargo test --release -p rusty-home-server --test performance -- --ignored --nocapture
 ```

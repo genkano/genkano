@@ -1109,6 +1109,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.4",
  "rcgen",
+ "rumqttc",
  "rusqlite",
  "rustls-pki-types",
  "rusty-home-model",

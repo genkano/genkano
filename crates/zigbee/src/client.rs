@@ -3,7 +3,7 @@
 use std::fmt;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use rumqttc::{AsyncClient, ClientError, Event, EventLoop, MqttOptions, Packet, Publish, QoS};
+use rumqttc::{AsyncClient, ClientError, Event, EventLoop, MqttOptions, NetworkOptions, Packet, Publish, QoS};
 use rusty_home_model::{Command, CommandId, DeviceId};
 use tokio::sync::mpsc;
 use tokio::time::{MissedTickBehavior, interval, sleep};
@@ -98,7 +98,11 @@ pub fn connect(config: Config) -> (Zigbee, mpsc::Receiver<Update>) {
     if let Some(Credentials { username, password }) = config.credentials {
         options.set_credentials(username, password);
     }
-    let (client, events) = AsyncClient::new(options, REQUESTS);
+    let (client, mut events) = AsyncClient::new(options, REQUESTS);
+    // Une commande part tout de suite, sans attendre d'être groupée avec d'autres.
+    let mut network = NetworkOptions::new();
+    network.set_tcp_nodelay(true);
+    events.set_network_options(network);
     let (commands, command_rx) = mpsc::channel(QUEUE);
     let (updates, update_rx) = mpsc::channel(QUEUE);
     tokio::spawn(run(Bridge::new(config.base_topic), client, events, command_rx, updates));

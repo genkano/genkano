@@ -6,10 +6,12 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use axum_server::tls_rustls::RustlsConfig;
+use axum::serve::ListenerExt;
+use axum_server::accept::NoDelayAcceptor;
+use axum_server::tls_rustls::{RustlsAcceptor, RustlsConfig};
 use rusty_home_server::{Accounts, Api, Certificate, Store, own_certificate, router, simulate, zigbee};
 use rusty_home_zigbee::{Config, Credentials};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 
 const USAGE: &str = "Usage : rusty-home [options]
 
@@ -132,16 +134,25 @@ async fn run(options: Options) -> Result<(), Box<dyn Error>> {
     let service = router(api, &options.interface).into_make_service_with_connect_info::<SocketAddr>();
     let serve = async {
         match certificate {
-            None => axum::serve(listener, service).await,
+            None => axum::serve(listener.tap_io(send_at_once), service).await,
             Some(Certificate { chain, key }) => {
                 let tls = RustlsConfig::from_pem(chain, key).await?;
-                axum_server::from_tcp_rustls(listener.into_std()?, tls)?.serve(service).await
+                let acceptor = RustlsAcceptor::new(tls).acceptor(NoDelayAcceptor::new());
+                axum_server::from_tcp(listener.into_std()?)?.acceptor(acceptor).serve(service).await
             }
         }
     };
     tokio::select! {
         result = serve => Ok(result?),
         result = stopped() => Ok(result?),
+    }
+}
+
+/// Envoie chaque message sans attendre le suivant. Sinon, le système retient un
+/// changement d'état jusqu'à 40 ms pour le grouper avec d'autres.
+fn send_at_once(connection: &mut TcpStream) {
+    if let Err(error) = connection.set_nodelay(true) {
+        tracing::debug!(%error, "envoi immédiat impossible");
     }
 }
 
