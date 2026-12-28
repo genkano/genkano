@@ -5,13 +5,17 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use axum::extract::ws::Utf8Bytes;
+use rusty_home_automation::{Automation, AutomationId, Engine, House};
 use rusty_home_link::{Node, Update};
 use rusty_home_matter::Matter;
-use rusty_home_model::{Command, CommandId, Device, DeviceId, DeviceStates, Event, EventKind, Home, Plan, State};
+use rusty_home_model::{
+    Capability, Command, CommandId, Device, DeviceId, DeviceStates, Event, EventKind, Home, Plan, State,
+};
 use rusty_home_zigbee::Zigbee;
 use serde::Serialize;
 use tokio::sync::{broadcast, mpsc};
 
+use crate::automations::{Automations, Orders};
 use crate::history::{Measure, measured, now_s};
 use crate::store::{Store, StoreError};
 
@@ -118,6 +122,17 @@ pub(crate) struct World {
     sources: BTreeMap<DeviceId, Source>,
     network: Option<rusty_home_zigbee::Network>,
     matter: Option<rusty_home_matter::Network>,
+    engine: Engine,
+}
+
+impl House for World {
+    fn state(&self, device: &DeviceId, capability: Capability) -> Option<State> {
+        self.states.get(device)?.get(capability)
+    }
+
+    fn available(&self, device: &DeviceId) -> Option<bool> {
+        self.home.device(device).map(|_| !self.unavailable.contains(device))
+    }
 }
 
 /// Le réseau d'une [`Source`], gardé dans l'état de la maison.
@@ -158,7 +173,8 @@ pub struct Hub {
     links: Links,
     /// En mémoire seulement pour une maison simulée.
     store: Arc<Store>,
-    /// Un seul plan s'enregistre à la fois.
+    automations: Automations,
+    /// Un seul changement du plan ou des automatisations s'enregistre à la fois.
     saving: tokio::sync::Mutex<()>,
 }
 
@@ -179,7 +195,7 @@ impl Hub {
         home: Home,
         states: BTreeMap<DeviceId, DeviceStates>,
         commands: mpsc::Sender<(DeviceId, Command)>,
-    ) -> Self {
+    ) -> Result<(Self, Orders), StoreError> {
         let plan = Plan::from(&home);
         let world = World {
             simulated: true,
@@ -193,12 +209,17 @@ impl Hub {
             sources: BTreeMap::new(),
             network: None,
             matter: None,
+            engine: Engine::default(),
         };
         Self::new(world, Links::Simulated(commands), store)
     }
 
     /// Une maison réelle, avec son plan enregistré. Les appareils arrivent ensuite.
-    pub(crate) fn real(store: Arc<Store>, zigbee: Option<Zigbee>, matter: Option<Matter>) -> Result<Self, StoreError> {
+    pub(crate) fn real(
+        store: Arc<Store>,
+        zigbee: Option<Zigbee>,
+        matter: Option<Matter>,
+    ) -> Result<(Self, Orders), StoreError> {
         let (revision, plan) = store.plan()?.unwrap_or_default();
         let used = [(Source::Zigbee, zigbee.is_some()), (Source::Matter, matter.is_some())];
         let mut world = World {
@@ -213,14 +234,20 @@ impl Hub {
             sources: BTreeMap::new(),
             network: zigbee.is_some().then(Default::default),
             matter: matter.is_some().then(Default::default),
+            engine: Engine::default(),
         };
         world.furnish(Vec::new());
-        Ok(Self::new(world, Links::Real { zigbee, matter, next: AtomicU64::new(1) }, store))
+        Self::new(world, Links::Real { zigbee, matter, next: AtomicU64::new(1) }, store)
     }
 
-    fn new(world: World, links: Links, store: Arc<Store>) -> Self {
+    fn new(mut world: World, links: Links, store: Arc<Store>) -> Result<(Self, Orders), StoreError> {
+        for (id, automation) in store.automations()? {
+            world.with_engine(|engine, world| engine.set(id, automation, world));
+        }
         let messages = broadcast::channel(BACKLOG).0;
-        Self { world: Mutex::new(world), messages, links, store, saving: tokio::sync::Mutex::new(()) }
+        let (automations, orders) = Automations::new();
+        let saving = tokio::sync::Mutex::new(());
+        Ok((Self { world: Mutex::new(world), messages, links, store, automations, saving }, orders))
     }
 
     /// Remplace le plan, si `revision` est bien celle du plan actuel.
@@ -254,6 +281,7 @@ impl Hub {
     pub(crate) fn apply<N: SourceNetwork>(&self, update: Update<N>) {
         // Le verrou couvre l'envoi : l'ordre des messages est celui des changements.
         let mut world = self.world();
+        let mut effects = Vec::new();
         let message = match update {
             Update::Online(online) => {
                 if online {
@@ -285,15 +313,61 @@ impl Hub {
                     }
                     EventKind::CommandUpdated { .. } => {}
                 }
+                effects = world.with_engine(|engine, world| engine.event(&event, self.automations.now_ms(), world));
                 encode(&Message::Event { event: &event })
             }
         };
         // Une erreur veut dire qu'aucune interface n'est ouverte.
         let _ = self.messages.send(message);
+        self.automations.follow(effects, &world.engine);
     }
 
-    /// Transmet une commande à l'appareil, ou rend le refus à afficher.
-    pub(crate) async fn command(&self, device: DeviceId, command: Command) -> Result<(), Utf8Bytes> {
+    /// Reprend les automatisations dont l'attente est finie.
+    pub(crate) fn resume_automations(&self) {
+        let mut world = self.world();
+        let effects = world.with_engine(|engine, world| engine.tick(self.automations.now_ms(), world));
+        self.automations.follow(effects, &world.engine);
+    }
+
+    /// Lit les automatisations, triées par numéro.
+    pub(crate) fn automations<T>(&self, read: impl Fn(AutomationId, &Automation) -> T) -> Vec<T> {
+        self.world().engine.automations().map(|(id, automation)| read(id, automation)).collect()
+    }
+
+    /// Enregistre une nouvelle automatisation et la met en marche.
+    pub(crate) async fn add_automation(&self, automation: Automation) -> Result<AutomationId, StoreError> {
+        let _saving = self.saving.lock().await;
+        let id = self.store.add_automation(&automation).await?;
+        self.start_automation(id, automation);
+        Ok(id)
+    }
+
+    /// Remplace une automatisation, ou rend `false` si elle n'existe pas.
+    pub(crate) async fn change_automation(&self, id: AutomationId, automation: Automation) -> Result<bool, StoreError> {
+        let _saving = self.saving.lock().await;
+        let known = self.store.change_automation(id, &automation).await?;
+        if known {
+            self.start_automation(id, automation);
+        }
+        Ok(known)
+    }
+
+    fn start_automation(&self, id: AutomationId, automation: Automation) {
+        let mut world = self.world();
+        world.with_engine(|engine, world| engine.set(id, automation, world));
+        self.automations.follow(Vec::new(), &world.engine);
+    }
+
+    /// Arrête et efface une automatisation, ou rend `false` si elle n'existe pas.
+    pub(crate) async fn remove_automation(&self, id: AutomationId) -> Result<bool, StoreError> {
+        let _saving = self.saving.lock().await;
+        let known = self.store.remove_automation(id).await?;
+        self.world().engine.remove(id);
+        Ok(known)
+    }
+
+    /// Transmet une commande à l'appareil, ou explique le refus.
+    pub(crate) async fn command(&self, device: DeviceId, command: Command) -> Result<(), String> {
         let checked = {
             let world = self.world();
             let checked = match world.home.device(&device) {
@@ -302,7 +376,7 @@ impl Hub {
             };
             checked.map(|()| world.sources.get(&device).copied())
         };
-        let source = checked.map_err(|reason| rejected(&reason))?;
+        let source = checked?;
         let sent = match (&self.links, source) {
             (Links::Simulated(commands), _) => commands.send((device, command)).await.is_ok(),
             (Links::Real { zigbee: Some(zigbee), next, .. }, Some(Source::Zigbee)) => {
@@ -313,7 +387,7 @@ impl Hub {
             }
             (Links::Real { .. }, _) => false,
         };
-        if sent { Ok(()) } else { Err(rejected("le serveur s'arrête")) }
+        if sent { Ok(()) } else { Err("le serveur s'arrête".into()) }
     }
 
     /// Le réseau Zigbee, si la maison en a un.
@@ -353,6 +427,14 @@ impl Hub {
 }
 
 impl World {
+    /// Prête la maison au moteur, qui en fait lui-même partie.
+    fn with_engine<T>(&mut self, work: impl FnOnce(&mut Engine, &Self) -> T) -> T {
+        let mut engine = std::mem::take(&mut self.engine);
+        let result = work(&mut engine, self);
+        self.engine = engine;
+        result
+    }
+
     fn snapshot(&self) -> Utf8Bytes {
         encode(&Message::Snapshot {
             simulated: self.simulated,
@@ -447,7 +529,8 @@ mod tests {
         home.add_device(Device { placement: Some(place), ..lamp("a", "A") }).unwrap();
         home.add_device(lamp("b", "B")).unwrap();
         let (commands, received) = mpsc::channel(4);
-        (Hub::simulated(Arc::new(Store::open(":memory:".as_ref()).unwrap()), home, BTreeMap::new(), commands), received)
+        let store = Arc::new(Store::open(":memory:".as_ref()).unwrap());
+        (Hub::simulated(store, home, BTreeMap::new(), commands).unwrap().0, received)
     }
 
     fn json(message: &Utf8Bytes) -> Value {
@@ -523,7 +606,7 @@ mod tests {
 
     #[test]
     fn each_source_keeps_its_own_devices() {
-        let hub = Hub::real(Arc::new(Store::open(":memory:".as_ref()).unwrap()), None, None).unwrap();
+        let hub = Hub::real(Arc::new(Store::open(":memory:".as_ref()).unwrap()), None, None).unwrap().0;
         type Matter = Update<MatterNetwork>;
         let ids = || -> Vec<_> {
             let snapshot = json(&hub.subscribe().0);
@@ -553,8 +636,7 @@ mod tests {
         let id = |id| DeviceId::new(id).unwrap();
         hub.command(id("a"), Command::SetPower(true)).await.unwrap();
         assert_eq!(commands.try_recv().unwrap(), (id("a"), Command::SetPower(true)));
-        let refused = hub.command(id("a"), Command::SetLock(true)).await.unwrap_err();
-        assert_eq!(json(&refused)["type"], "rejected");
+        assert!(hub.command(id("a"), Command::SetLock(true)).await.is_err());
         assert!(hub.command(id("z"), Command::SetPower(true)).await.is_err());
         assert!(commands.try_recv().is_err());
     }
@@ -572,7 +654,7 @@ mod tests {
     #[tokio::test]
     async fn the_plan_survives_a_restart() {
         let path = std::env::temp_dir().join(format!("rusty-home-{}-plan.db", std::process::id()));
-        let open = || Hub::real(Arc::new(Store::open(&path).unwrap()), None, None).unwrap();
+        let open = || Hub::real(Arc::new(Store::open(&path).unwrap()), None, None).unwrap().0;
         let hub = open();
         hub.set_plan(0, plan("bureau", "a")).await.unwrap();
         drop(hub);

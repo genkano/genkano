@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/link", "crates/matter", "crates/model", "crates/server", "crates/sim", "crates/zigbee"]
+members = ["crates/automation", "crates/link", "crates/matter", "crates/model", "crates/server", "crates/sim", "crates/zigbee"]
 
 [workspace.package]
 version = "0.1.0"
@@ -16,6 +16,7 @@ axum-server = { version = "0.9", features = ["tls-rustls-ring"] }
 getrandom = "0.4"
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+rusty-home-automation = { path = "crates/automation" }
 rusty-home-link = { path = "crates/link" }
 rusty-home-matter = { path = "crates/matter" }
 rusty-home-model = { path = "crates/model" }

@@ -12,6 +12,7 @@ use tokio::sync::mpsc;
 use tokio::time::{MissedTickBehavior, interval};
 
 use crate::Hub;
+use crate::automations::follow_automations;
 use crate::history::{Measure, Recorder, measured, record};
 use crate::hub::SourceNetwork;
 use crate::store::{Store, StoreError};
@@ -59,7 +60,9 @@ pub fn simulate() -> Result<Arc<Hub>, Box<dyn Error>> {
         states.insert(device.id.clone(), known);
     }
     let (commands, mut requested) = mpsc::channel(QUEUE);
-    let hub = Arc::new(Hub::simulated(store, simulation.home().clone(), states, commands));
+    let (hub, orders) = Hub::simulated(store, simulation.home().clone(), states, commands)?;
+    let hub = Arc::new(hub);
+    tokio::spawn(follow_automations(Arc::downgrade(&hub), orders));
     tokio::spawn(record(Arc::downgrade(&hub)));
     let shared = Arc::downgrade(&hub);
     tokio::spawn(async move {
@@ -96,7 +99,9 @@ pub fn real(
 ) -> Result<Arc<Hub>, StoreError> {
     let (zigbee, zigbee_updates) = zigbee.map(rusty_home_zigbee::connect).unzip();
     let (matter, matter_updates) = matter.map(rusty_home_matter::connect).unzip();
-    let hub = Arc::new(Hub::real(store, zigbee, matter)?);
+    let (hub, orders) = Hub::real(store, zigbee, matter)?;
+    let hub = Arc::new(hub);
+    tokio::spawn(follow_automations(Arc::downgrade(&hub), orders));
     tokio::spawn(record(Arc::downgrade(&hub)));
     if let Some(updates) = zigbee_updates {
         tokio::spawn(follow(Arc::downgrade(&hub), updates));

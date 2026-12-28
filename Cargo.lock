@@ -1091,6 +1091,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
+name = "rusty-home-automation"
+version = "0.1.0"
+dependencies = [
+ "rusty-home-model",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "rusty-home-link"
 version = "0.1.0"
 dependencies = [
@@ -1135,6 +1145,7 @@ dependencies = [
  "rumqttc",
  "rusqlite",
  "rustls-pki-types",
+ "rusty-home-automation",
  "rusty-home-link",
  "rusty-home-matter",
  "rusty-home-model",
