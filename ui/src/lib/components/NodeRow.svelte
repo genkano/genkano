@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { request } from '#lib/api.ts';
+	import { concerns } from '#lib/health.ts';
 	import type { Node } from '#lib/model.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
@@ -9,14 +10,12 @@
 		node: Node;
 		/** L'appareil vient d'entrer dans le réseau. */
 		fresh?: boolean;
-		/** Aucun de ses appareils ne répond. */
-		silent?: boolean;
 		/** Il reste à le poser sur le plan. */
 		unplaced?: boolean;
 		disabled: boolean;
 	}
 
-	let { node, fresh = false, silent = false, unplaced = false, disabled }: Props = $props();
+	let { node, fresh = false, unplaced = false, disabled }: Props = $props();
 
 	const PROGRESS = {
 		joining: 'Reconnaissance en cours, garde l’appareil éveillé',
@@ -34,7 +33,11 @@
 
 	const path = $derived(`network/${encodeURIComponent(node.address)}`);
 	const details = $derived(
-		[node.product, silent && node.progress === 'ready' ? 'Injoignable' : PROGRESS[node.progress]]
+		[
+			node.product,
+			PROGRESS[node.progress],
+			node.health.battery === null ? '' : `Pile ${node.health.battery}\u00a0%`
+		]
 			.filter(Boolean)
 			.join(', ')
 	);
@@ -67,6 +70,7 @@
 		<div aria-live={fresh ? 'polite' : undefined}>
 			<strong>{node.name}</strong>
 			<p class={{ waiting: node.progress === 'joining' }}>{details}</p>
+			{#each concerns(node) as concern (concern)}<p class="concern">{concern}</p>{/each}
 			{#if unplaced && node.progress === 'ready'}<a href="/plan/">Placer sur le plan</a>{/if}
 		</div>
 		{#if mode === 'closed'}
@@ -146,6 +150,10 @@
 
 	p {
 		font-size: var(--text-s);
+	}
+
+	.concern {
+		font-weight: var(--strong);
 	}
 
 	.waiting {

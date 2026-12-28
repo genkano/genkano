@@ -9,6 +9,7 @@ use rusty_home_model::{
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::health::Health;
 use crate::network::{Node, Progress};
 
 /// Droits d'une propriété, en bits.
@@ -124,6 +125,7 @@ impl Announced {
                 Interview::Successful => Progress::Unsupported,
             },
             devices: units.iter().map(|unit| unit.device.id.clone()).collect(),
+            health: Health::default(),
         })
     }
 

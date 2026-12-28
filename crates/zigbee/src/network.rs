@@ -4,6 +4,8 @@ use rusty_home_model::DeviceId;
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use crate::health::Health;
+
 /// La durée d'ouverture du réseau, la plus longue que Zigbee permet.
 const OPEN_S: u32 = 254;
 const NAME_MAX: usize = 100;
@@ -14,6 +16,8 @@ pub struct Network {
     /// De nouveaux appareils peuvent entrer jusqu'à ce moment, en millisecondes
     /// depuis l'époque Unix.
     pub open_until_ms: Option<u64>,
+    /// Zigbee2MQTT contrôle lui-même la présence des appareils.
+    pub availability: bool,
     /// Les appareils physiques, par adresse.
     pub nodes: Vec<Node>,
 }
@@ -32,6 +36,8 @@ pub struct Node {
     pub progress: Progress,
     /// Ce que Rusty Home en tire.
     pub devices: Vec<DeviceId>,
+    /// Ce qui demande de l'attention.
+    pub health: Health,
 }
 
 /// L'avancement de la reconnaissance d'un appareil.

@@ -55,6 +55,7 @@ struct NetworkView<'a> {
     /// Secondes avant la fermeture du réseau. Une durée ne dépend pas de
     /// l'horloge du navigateur.
     open_s: Option<u64>,
+    availability: bool,
     nodes: &'a [Node],
 }
 
@@ -62,7 +63,7 @@ impl<'a> From<&'a Network> for NetworkView<'a> {
     fn from(network: &'a Network) -> Self {
         let now_ms = u64::try_from(now_s()).unwrap_or_default() * 1000;
         let open_s = network.open_until_ms.map(|end| end.saturating_sub(now_ms) / 1000).filter(|&left| left > 0);
-        Self { open_s, nodes: &network.nodes }
+        Self { open_s, availability: network.availability, nodes: &network.nodes }
     }
 }
 
@@ -385,11 +386,11 @@ mod tests {
         assert_eq!(json(&hub.subscribe().0)["network"], Value::Null);
         let (_, mut messages) = hub.subscribe();
         let end = u64::try_from(now_s()).unwrap() * 1000 + 100_500;
-        hub.apply(Update::Network(Network { open_until_ms: Some(end), nodes: Vec::new() }));
+        hub.apply(Update::Network(Network { open_until_ms: Some(end), ..Network::default() }));
         let message = json(&messages.try_recv().unwrap());
         assert_eq!(message["type"], "network");
         assert!((98..=100).contains(&message["network"]["open_s"].as_u64().unwrap()));
-        hub.apply(Update::Network(Network { open_until_ms: Some(1), nodes: Vec::new() }));
+        hub.apply(Update::Network(Network { open_until_ms: Some(1), ..Network::default() }));
         assert_eq!(json(&hub.subscribe().0)["network"]["open_s"], Value::Null);
     }
 

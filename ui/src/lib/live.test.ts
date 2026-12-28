@@ -54,9 +54,9 @@ describe('état en direct', () => {
 	it('compte le temps d’ouverture du réseau avec l’horloge du navigateur', () => {
 		const live = lampHome();
 		expect(live.network).toBeNull();
-		apply(live, { type: 'network', network: { open_s: 200, nodes: [] } });
+		apply(live, { type: 'network', network: { open_s: 200, availability: true, nodes: [] } });
 		expect((live.network?.openUntil ?? 0) - Date.now()).toBeGreaterThan(199_000);
-		apply(live, { type: 'network', network: { open_s: null, nodes: [] } });
+		apply(live, { type: 'network', network: { open_s: null, availability: true, nodes: [] } });
 		expect(live.network?.openUntil).toBeNull();
 	});
 

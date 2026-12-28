@@ -112,9 +112,15 @@ export function gesture(action: string): string {
 const time = new Intl.DateTimeFormat('fr', { hour: '2-digit', minute: '2-digit' });
 const day = new Intl.DateTimeFormat('fr', { day: 'numeric', month: 'long' });
 
+/** Une heure, avec le jour si ce n'est pas aujourd'hui. */
+export function moment(at_ms: number, now: Date): string {
+	const at = new Date(at_ms);
+	const today = at.toDateString() === now.toDateString();
+	return today ? time.format(at) : `le ${day.format(at)} à ${time.format(at)}`;
+}
+
 /** Le dernier appui, avec le jour s'il ne date pas d'aujourd'hui. */
 export function lastPress({ at_ms, action }: LastAction, now = new Date()): string {
-	const at = new Date(at_ms);
-	const date = at.toDateString() === now.toDateString() ? '' : `le ${day.format(at)} `;
-	return `${gesture(action)}, ${date}à ${time.format(at)}`;
+	const at = moment(at_ms, now);
+	return `${gesture(action)}, ${at.startsWith('le') ? at : `à ${at}`}`;
 }

@@ -8,8 +8,10 @@
 mod bridge;
 mod client;
 mod exposes;
+mod health;
 mod network;
 
 pub use bridge::Update;
 pub use client::{Closed, Config, Credentials, Zigbee, connect};
+pub use health::Health;
 pub use network::{Network, Node, Progress, Request, RequestError};

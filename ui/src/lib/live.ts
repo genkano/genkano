@@ -30,12 +30,14 @@ export interface LiveHome extends Snapshot {
 export interface LiveNetwork {
 	/** Heure de fermeture du réseau selon ce navigateur, ou `null` s'il est fermé. */
 	openUntil: number | null;
+	/** Zigbee2MQTT contrôle lui-même la présence des appareils. */
+	availability: boolean;
 	nodes: Node[];
 }
 
 function received(network: Network): LiveNetwork {
-	const { open_s, nodes } = network;
-	return { openUntil: open_s === null ? null : Date.now() + open_s * 1000, nodes };
+	const { open_s, ...rest } = network;
+	return { openUntil: open_s === null ? null : Date.now() + open_s * 1000, ...rest };
 }
 
 export function emptyHome(): LiveHome {

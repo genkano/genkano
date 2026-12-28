@@ -121,6 +121,16 @@ export interface Plan {
 /** L'avancement de la reconnaissance d'un appareil Zigbee. */
 export type Progress = 'joining' | 'ready' | 'failed' | 'unsupported';
 
+/** La santé d'un appareil du réseau Zigbee. */
+export interface Health {
+	silent: boolean;
+	/** Le dernier message d'un appareil muet, ou `null` s'il n'a rien dit depuis le démarrage. */
+	last_heard_ms: number | null;
+	battery: number | null;
+	weak_battery: boolean;
+	weak_link: boolean;
+}
+
 /** Un appareil physique du réseau Zigbee. */
 export interface Node {
 	address: string;
@@ -130,12 +140,15 @@ export interface Node {
 	progress: Progress;
 	/** Ce que Rusty Home en tire : deux appareils pour un interrupteur à deux touches. */
 	devices: string[];
+	health: Health;
 }
 
 /** Le réseau Zigbee. */
 export interface Network {
 	/** Secondes avant la fermeture du réseau, ou `null` s'il est fermé. */
 	open_s: number | null;
+	/** Zigbee2MQTT contrôle lui-même la présence des appareils. */
+	availability: boolean;
 	nodes: Node[];
 }
 

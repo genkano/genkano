@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use crate::exposes::{ACTION, Announced, Unit};
+use crate::health::Watch;
 use crate::network::{Network, Request, RequestError, valid_name};
 
 /// Délai de confirmation habituel.
@@ -53,6 +54,9 @@ struct Linked {
     name: String,
     /// Ce que dit Zigbee2MQTT. Vrai tant qu'il ne suit pas la disponibilité.
     online: bool,
+    /// Zigbee2MQTT contrôle sa présence.
+    checked: bool,
+    watch: Watch,
     /// La dernière disponibilité annoncée.
     announced: Option<bool>,
     /// Les valeurs ont été demandées depuis la dernière connexion.
@@ -85,6 +89,20 @@ pub(crate) struct Bridge {
 struct Info {
     permit_join: bool,
     permit_join_end: Option<u64>,
+    #[serde(default)]
+    config: InfoConfig,
+}
+
+#[derive(Default, Deserialize)]
+struct InfoConfig {
+    #[serde(default)]
+    availability: AvailabilityConfig,
+}
+
+#[derive(Default, Deserialize)]
+struct AvailabilityConfig {
+    #[serde(default)]
+    enabled: bool,
 }
 
 #[derive(Deserialize)]
@@ -131,15 +149,15 @@ impl Bridge {
     /// Traite un message que le courtier avait gardé. Ses valeurs comptent,
     /// mais personne ne vient d'appuyer sur un bouton.
     pub fn retained(&mut self, topic: &str, payload: &[u8], now_ms: u64) -> Vec<Output> {
-        let mut out = self.message(topic, payload, now_ms);
-        out.retain(|output| {
-            !matches!(output, Output::Update(Update::Event(Event { kind: EventKind::ActionTriggered(_), .. })))
-        });
-        out
+        self.receive(topic, payload, true, now_ms)
     }
 
     /// Traite un message du courtier. Un message inconnu est ignoré.
     pub fn message(&mut self, topic: &str, payload: &[u8], now_ms: u64) -> Vec<Output> {
+        self.receive(topic, payload, false, now_ms)
+    }
+
+    fn receive(&mut self, topic: &str, payload: &[u8], retained: bool, now_ms: u64) -> Vec<Output> {
         let Some(topic) = topic.strip_prefix(&self.base).and_then(|topic| topic.strip_prefix('/')) else {
             return Vec::new();
         };
@@ -154,14 +172,19 @@ impl Bridge {
             _ => {
                 // Un nom peut contenir des barres : le nom complet passe d'abord.
                 if let Some(address) = self.address(topic) {
-                    return self.values(&address, payload, now_ms);
+                    let mut out = self.values(&address, payload, retained, now_ms);
+                    out.extend(self.update_health(now_ms));
+                    return out;
                 }
                 let node = topic.strip_suffix("/availability").and_then(|name| self.address(name));
                 if let (Some(address), Some(online)) = (node, online(payload)) {
                     if let Some(node) = self.nodes.get_mut(&address) {
                         node.online = online;
+                        node.checked = true;
                     }
-                    return self.announce_availability(now_ms);
+                    let mut out = self.announce_availability(now_ms);
+                    out.extend(self.update_health(now_ms));
+                    return out;
                 }
                 Vec::new()
             }
@@ -192,6 +215,7 @@ impl Bridge {
         let mut out = fail(late, "l'appareil n'a pas confirmé la commande", now_ms);
         let unanswered = self.requests.extract_if(.., |_, deadline_ms| *deadline_ms <= now_ms);
         out.extend(unanswered.map(|(request, _)| Output::Answer { request, result: Err(RequestError::NoAnswer) }));
+        out.extend(self.update_health(now_ms));
         out
     }
 
@@ -244,7 +268,8 @@ impl Bridge {
         let Ok(info) = serde_json::from_slice::<Info>(payload) else { return Vec::new() };
         // Un message conservé par le courtier peut dater d'avant la fermeture.
         let end = info.permit_join_end.filter(|&end| info.permit_join && end > now_ms);
-        let network = Network { open_until_ms: end, nodes: self.network.nodes.clone() };
+        let availability = info.config.availability.enabled;
+        let network = Network { open_until_ms: end, availability, nodes: self.network.nodes.clone() };
         self.set_network(network)
     }
 
@@ -268,15 +293,17 @@ impl Bridge {
         if self.online.replace(online) == Some(online) {
             return Vec::new();
         }
-        if !online {
-            for node in self.nodes.values_mut() {
+        for node in self.nodes.values_mut() {
+            if online {
+                node.watch.restart(now_ms);
+            } else {
                 node.read = false;
             }
         }
         let mut out = vec![Output::Update(Update::Online(online))];
         if !online {
             // Zigbee2MQTT ferme le réseau en s'arrêtant et ne répondra plus.
-            out.extend(self.set_network(Network { open_until_ms: None, nodes: self.network.nodes.clone() }));
+            out.extend(self.set_network(Network { open_until_ms: None, ..self.network.clone() }));
             let lost = std::mem::take(&mut self.requests);
             out.extend(lost.into_keys().map(|request| Output::Answer { request, result: Err(RequestError::Offline) }));
         }
@@ -304,6 +331,7 @@ impl Bridge {
                 }
             };
             let units = announced.units();
+            // La santé suit plus bas, une fois l'appareil relié.
             network.nodes.extend(announced.node(&units));
             if units.is_empty() {
                 continue;
@@ -314,7 +342,19 @@ impl Bridge {
                     let read = node.read && node.units == units;
                     Linked { name: announced.friendly_name, units, read, ..node }
                 }
-                None => Linked { name: announced.friendly_name, online: true, announced: None, read: false, units },
+                None => {
+                    let mut watch = Watch::default();
+                    watch.restart(now_ms);
+                    Linked {
+                        name: announced.friendly_name,
+                        online: true,
+                        checked: false,
+                        watch,
+                        announced: None,
+                        read: false,
+                        units,
+                    }
+                }
             };
             self.nodes.insert(announced.ieee_address, node);
         }
@@ -330,10 +370,35 @@ impl Bridge {
         if !std::mem::replace(&mut self.subscribed, true) {
             out.push(Output::Subscribe(self.topic("#")));
         }
+        self.check_health(&mut network, now_ms);
         out.extend(self.set_network(network));
         out.extend(self.announce_availability(now_ms));
         out.extend(self.read_values());
         out
+    }
+
+    /// Annonce le réseau si la santé d'un appareil a changé. Un message
+    /// ordinaire ne change rien et n'envoie donc rien.
+    fn update_health(&mut self, now_ms: u64) -> Option<Output> {
+        // Le silence de Zigbee2MQTT ne dit rien des appareils.
+        if self.online != Some(true) {
+            return None;
+        }
+        let mut network = std::mem::take(&mut self.network);
+        let changed = self.check_health(&mut network, now_ms);
+        self.network = network;
+        changed.then(|| Output::Update(Update::Network(self.network.clone())))
+    }
+
+    /// Met à jour la santé dans `network` et indique si elle a changé.
+    fn check_health(&self, network: &mut Network, now_ms: u64) -> bool {
+        let mut changed = false;
+        for node in &mut network.nodes {
+            let Some(linked) = self.nodes.get(&node.address) else { continue };
+            let health = linked.watch.health(linked.checked.then_some(linked.online), now_ms);
+            changed |= std::mem::replace(&mut node.health, health) != health;
+        }
+        changed
     }
 
     /// Annonce la disponibilité des appareils pour qui elle a changé.
@@ -373,14 +438,15 @@ impl Bridge {
     }
 
     /// Lit les valeurs publiées par un appareil et confirme ses commandes.
-    fn values(&mut self, address: &str, payload: &[u8], now_ms: u64) -> Vec<Output> {
-        let Some(node) = self.nodes.get(address) else { return Vec::new() };
+    fn values(&mut self, address: &str, payload: &[u8], retained: bool, now_ms: u64) -> Vec<Output> {
+        let Some(node) = self.nodes.get_mut(address) else { return Vec::new() };
         let Ok(payload) = serde_json::from_slice::<Map<String, Value>>(payload) else {
             // Un message vide efface l'ancien nom d'un appareil renommé.
             return Vec::new();
         };
+        node.watch.read(&payload, retained, now_ms);
         let mut out = Vec::new();
-        let action = payload.get(ACTION).and_then(Value::as_str).filter(|action| !action.is_empty());
+        let action = payload.get(ACTION).and_then(Value::as_str).filter(|action| !retained && !action.is_empty());
         for unit in &node.units {
             let id = &unit.device.id;
             if let Some(action) = action.filter(|_| !unit.device.actions.is_empty()) {
@@ -578,7 +644,7 @@ mod tests {
         assert!(statuses(&bridge.message("z/salon/plafonnier", br#"{"brightness":20}"#, 1)).is_empty());
         let out = bridge.message("z/salon/plafonnier", br#"{"brightness":102}"#, 2);
         assert_eq!(statuses(&out), [(1, CommandStatus::Confirmed)]);
-        assert!(bridge.expire(u64::MAX).is_empty());
+        assert!(statuses(&bridge.expire(u64::MAX)).is_empty());
     }
 
     #[test]
@@ -786,5 +852,41 @@ mod tests {
         assert!(bridge.message("z/telecommande", br#"{"action":""}"#, 5).is_empty());
         assert!(bridge.message("z/meteo", press, 5).is_empty());
         assert!(bridge.retained("z/telecommande", press, 5).is_empty());
+    }
+
+    #[test]
+    fn only_a_health_change_updates_the_network() {
+        let mut bridge = ready();
+        let health = |out: &[Output]| {
+            network(out).map(|network| network.nodes.iter().find(|node| node.name == "meteo").unwrap().health)
+        };
+        let out = bridge.message("z/meteo", br#"{"battery":9,"linkquality":90}"#, 10);
+        assert!(health(&out).unwrap().weak_battery);
+        assert_eq!(health(&bridge.message("z/meteo", br#"{"battery":9,"linkquality":80}"#, 20)), None);
+        // Une nouvelle liste garde la santé connue.
+        bridge.message("z/bridge/devices", DEVICES.replace("volet", "store").as_bytes(), 25);
+        assert!(bridge.network.nodes.iter().any(|node| node.name == "meteo" && node.health.weak_battery));
+
+        let out = bridge.message("z/meteo/availability", br#"{"state":"offline"}"#, 30);
+        let silent = health(&out).unwrap();
+        assert_eq!((silent.silent, silent.last_heard_ms), (true, Some(20)));
+    }
+
+    #[test]
+    fn a_long_silence_is_noticed_without_zigbee2mqtt() {
+        const DAY: u64 = 24 * 60 * 60 * 1000;
+        let mut bridge = ready();
+        assert!(!bridge.network.availability);
+        assert!(bridge.expire(DAY).is_empty());
+        bridge.message("z/meteo", br#"{"temperature":20}"#, DAY);
+        let silent = |out: &[Output]| network(out).unwrap().nodes.iter().filter(|node| node.health.silent).count();
+        assert_eq!(silent(&bridge.expire(2 * DAY)), 8);
+        // Après une coupure de Zigbee2MQTT, le silence repart de zéro.
+        bridge.disconnected(2 * DAY);
+        assert!(bridge.expire(9 * DAY).is_empty());
+        bridge.message("z/bridge/state", br#"{"state":"online"}"#, 9 * DAY);
+        assert_eq!(silent(&bridge.expire(9 * DAY)), 0);
+        let info = br#"{"permit_join":false,"config":{"availability":{"enabled":true}}}"#;
+        assert!(network(&bridge.message("z/bridge/info", info, 9 * DAY)).unwrap().availability);
     }
 }
