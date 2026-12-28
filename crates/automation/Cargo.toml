@@ -8,8 +8,11 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+chrono.workspace = true
+jiff.workspace = true
 rusty-home-model.workspace = true
 serde.workspace = true
+sunrise.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

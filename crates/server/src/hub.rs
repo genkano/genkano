@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use axum::extract::ws::Utf8Bytes;
-use rusty_home_automation::{Automation, AutomationId, Engine, House};
+use rusty_home_automation::{AutomationId, Calendar, Engine, House, Place, Scene, SceneId};
 use rusty_home_link::{Node, Update};
 use rusty_home_matter::Matter;
 use rusty_home_model::{
@@ -15,7 +15,7 @@ use rusty_home_zigbee::Zigbee;
 use serde::Serialize;
 use tokio::sync::{broadcast, mpsc};
 
-use crate::automations::{Automations, Orders};
+use crate::automations::{Automations, Orders, Shelf};
 use crate::history::{Measure, measured, now_s};
 use crate::store::{Store, StoreError};
 
@@ -122,7 +122,11 @@ pub(crate) struct World {
     sources: BTreeMap<DeviceId, Source>,
     network: Option<rusty_home_zigbee::Network>,
     matter: Option<rusty_home_matter::Network>,
-    engine: Engine,
+    pub(crate) scenes: BTreeMap<SceneId, Scene>,
+    pub(crate) place: Option<Place>,
+    /// Quelqu'un est à la maison, ou `None` sans aucun compte.
+    pub(crate) occupied: Option<bool>,
+    pub(crate) engine: Engine,
 }
 
 impl House for World {
@@ -132,6 +136,14 @@ impl House for World {
 
     fn available(&self, device: &DeviceId) -> Option<bool> {
         self.home.device(device).map(|_| !self.unavailable.contains(device))
+    }
+
+    fn occupied(&self) -> Option<bool> {
+        self.occupied
+    }
+
+    fn scene(&self, id: SceneId) -> Option<&Scene> {
+        self.scenes.get(&id)
     }
 }
 
@@ -173,9 +185,9 @@ pub struct Hub {
     links: Links,
     /// En mémoire seulement pour une maison simulée.
     store: Arc<Store>,
-    automations: Automations,
+    pub(crate) automations: Automations,
     /// Un seul changement du plan ou des automatisations s'enregistre à la fois.
-    saving: tokio::sync::Mutex<()>,
+    pub(crate) saving: tokio::sync::Mutex<()>,
 }
 
 /// Le nouveau plan n'a pas été enregistré.
@@ -209,6 +221,9 @@ impl Hub {
             sources: BTreeMap::new(),
             network: None,
             matter: None,
+            scenes: BTreeMap::new(),
+            place: None,
+            occupied: Some(true),
             engine: Engine::default(),
         };
         Self::new(world, Links::Simulated(commands), store)
@@ -234,6 +249,9 @@ impl Hub {
             sources: BTreeMap::new(),
             network: zigbee.is_some().then(Default::default),
             matter: matter.is_some().then(Default::default),
+            scenes: BTreeMap::new(),
+            place: None,
+            occupied: store.occupied()?,
             engine: Engine::default(),
         };
         world.furnish(Vec::new());
@@ -241,11 +259,16 @@ impl Hub {
     }
 
     fn new(mut world: World, links: Links, store: Arc<Store>) -> Result<(Self, Orders), StoreError> {
-        for (id, automation) in store.automations()? {
-            world.with_engine(|engine, world| engine.set(id, automation, world));
-        }
-        let messages = broadcast::channel(BACKLOG).0;
         let (automations, orders) = Automations::new();
+        let now = automations.now();
+        world.scenes = store.shelf(Shelf::Scenes)?.into_iter().map(|(id, scene)| (SceneId(id), scene)).collect();
+        world.place = store.place()?;
+        world.engine.set_calendar(world.place.as_ref().map_or_else(Calendar::system, Calendar::from), now);
+        for (id, automation) in store.shelf(Shelf::Automations)? {
+            world.with_engine(|engine, world| engine.set(AutomationId(id), automation, now, world));
+        }
+        automations.follow(Vec::new(), &world.engine);
+        let messages = broadcast::channel(BACKLOG).0;
         let saving = tokio::sync::Mutex::new(());
         Ok((Self { world: Mutex::new(world), messages, links, store, automations, saving }, orders))
     }
@@ -313,57 +336,13 @@ impl Hub {
                     }
                     EventKind::CommandUpdated { .. } => {}
                 }
-                effects = world.with_engine(|engine, world| engine.event(&event, self.automations.now_ms(), world));
+                effects = world.with_engine(|engine, world| engine.event(&event, self.automations.now(), world));
                 encode(&Message::Event { event: &event })
             }
         };
         // Une erreur veut dire qu'aucune interface n'est ouverte.
         let _ = self.messages.send(message);
         self.automations.follow(effects, &world.engine);
-    }
-
-    /// Reprend les automatisations dont l'attente est finie.
-    pub(crate) fn resume_automations(&self) {
-        let mut world = self.world();
-        let effects = world.with_engine(|engine, world| engine.tick(self.automations.now_ms(), world));
-        self.automations.follow(effects, &world.engine);
-    }
-
-    /// Lit les automatisations, triées par numéro.
-    pub(crate) fn automations<T>(&self, read: impl Fn(AutomationId, &Automation) -> T) -> Vec<T> {
-        self.world().engine.automations().map(|(id, automation)| read(id, automation)).collect()
-    }
-
-    /// Enregistre une nouvelle automatisation et la met en marche.
-    pub(crate) async fn add_automation(&self, automation: Automation) -> Result<AutomationId, StoreError> {
-        let _saving = self.saving.lock().await;
-        let id = self.store.add_automation(&automation).await?;
-        self.start_automation(id, automation);
-        Ok(id)
-    }
-
-    /// Remplace une automatisation, ou rend `false` si elle n'existe pas.
-    pub(crate) async fn change_automation(&self, id: AutomationId, automation: Automation) -> Result<bool, StoreError> {
-        let _saving = self.saving.lock().await;
-        let known = self.store.change_automation(id, &automation).await?;
-        if known {
-            self.start_automation(id, automation);
-        }
-        Ok(known)
-    }
-
-    fn start_automation(&self, id: AutomationId, automation: Automation) {
-        let mut world = self.world();
-        world.with_engine(|engine, world| engine.set(id, automation, world));
-        self.automations.follow(Vec::new(), &world.engine);
-    }
-
-    /// Arrête et efface une automatisation, ou rend `false` si elle n'existe pas.
-    pub(crate) async fn remove_automation(&self, id: AutomationId) -> Result<bool, StoreError> {
-        let _saving = self.saving.lock().await;
-        let known = self.store.remove_automation(id).await?;
-        self.world().engine.remove(id);
-        Ok(known)
     }
 
     /// Transmet une commande à l'appareil, ou explique le refus.
@@ -421,14 +400,14 @@ impl Hub {
         &self.store
     }
 
-    fn world(&self) -> MutexGuard<'_, World> {
+    pub(crate) fn world(&self) -> MutexGuard<'_, World> {
         self.world.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
 impl World {
     /// Prête la maison au moteur, qui en fait lui-même partie.
-    fn with_engine<T>(&mut self, work: impl FnOnce(&mut Engine, &Self) -> T) -> T {
+    pub(crate) fn with_engine<T>(&mut self, work: impl FnOnce(&mut Engine, &Self) -> T) -> T {
         let mut engine = std::mem::take(&mut self.engine);
         let result = work(&mut engine, self);
         self.engine = engine;

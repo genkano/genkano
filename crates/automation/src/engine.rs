@@ -1,19 +1,36 @@
 use std::collections::{BTreeMap, VecDeque};
 
+use jiff::{SignedDuration, Timestamp};
 use rusty_home_model::{Capability, Command, DeviceId, Event, EventKind, State};
 use serde::{Deserialize, Serialize};
 
+use crate::calendar::Calendar;
 use crate::definition::{Action, Automation, Condition, Mode, Trigger};
+use crate::scene::{Scene, SceneId};
 
 /// Au-delà de `BURST` lancements en `BURST_MS`, deux automatisations se
 /// répondent sans fin.
 const BURST: usize = 100;
 const BURST_MS: u64 = 10_000;
+/// Au-delà, l'horloge a été réglée ou la machine a dormi.
+const CLOCK_JUMP: SignedDuration = SignedDuration::from_secs(60);
+/// L'attente la plus longue quand un horaire est prévu, pour voir ces sauts.
+const CLOCK_CHECK_MS: u64 = 60_000;
 
 /// Identifie une automatisation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct AutomationId(pub i64);
+
+/// Le moment présent.
+#[derive(Debug, Clone, Copy)]
+pub struct Now {
+    /// Des millisecondes depuis une origine quelconque, qui ne reculent jamais.
+    /// Les durées s'y mesurent.
+    pub ms: u64,
+    /// La date et l'heure, qui peuvent changer brusquement.
+    pub wall: Timestamp,
+}
 
 /// Ce que le moteur consulte dans la maison.
 pub trait House {
@@ -21,6 +38,10 @@ pub trait House {
     fn state(&self, device: &DeviceId, capability: Capability) -> Option<State>;
     /// L'appareil est joignable, ou `None` s'il est inconnu.
     fn available(&self, device: &DeviceId) -> Option<bool>;
+    /// Quelqu'un est à la maison, ou `None` si personne ne le dit.
+    fn occupied(&self) -> Option<bool>;
+    /// Cherche une scène.
+    fn scene(&self, id: SceneId) -> Option<&Scene>;
 }
 
 /// Pourquoi un déclenchement n'a rien lancé.
@@ -39,6 +60,8 @@ pub enum Effect {
     Started(AutomationId),
     /// Un déclenchement n'a rien lancé.
     Skipped(AutomationId, Skip),
+    /// La scène demandée n'existe plus.
+    MissingScene(AutomationId, SceneId),
     /// Une commande est à envoyer.
     Command {
         /// L'automatisation qui la demande.
@@ -50,10 +73,18 @@ pub enum Effect {
     },
 }
 
+/// Ce que consulte une exécution.
+struct Around<'a, H> {
+    house: &'a H,
+    calendar: &'a Calendar,
+    now: Now,
+}
+
 /// Une étape, une fois les « si » mis à plat. Une exécution se résume ainsi à
 /// un numéro d'étape.
 enum Step {
     Command(DeviceId, Command),
+    Scene(SceneId),
     Wait(u64),
     /// Saute à cette étape si la condition n'est pas vraie.
     Unless(Condition, usize),
@@ -64,6 +95,7 @@ fn flatten(actions: &[Action], steps: &mut Vec<Step>) {
     for action in actions {
         match action {
             Action::Command { device, command } => steps.push(Step::Command(device.clone(), *command)),
+            Action::Scene { scene } => steps.push(Step::Scene(*scene)),
             Action::Wait { seconds } => steps.push(Step::Wait(seconds.as_ms())),
             Action::If { condition, then, otherwise } => {
                 let test = steps.len();
@@ -80,23 +112,27 @@ fn flatten(actions: &[Action], steps: &mut Vec<Step>) {
 }
 
 /// `None` si une valeur nécessaire est inconnue.
-fn holds(condition: &Condition, house: &impl House) -> Option<bool> {
+fn holds(condition: &Condition, around: &Around<'_, impl House>) -> Option<bool> {
+    let Around { house, calendar, now } = around;
     match condition {
         Condition::State { device, test } => {
             let value = house.state(device, test.state().capability())?;
             house.available(device)?.then(|| test.passes(value))
         }
-        Condition::All { conditions } => decide(conditions, house, false),
-        Condition::Any { conditions } => decide(conditions, house, true),
-        Condition::Not { condition } => holds(condition, house).map(|held| !held),
+        Condition::Time { after, before, days } => Some(calendar.between(*after, *before, days, now.wall)),
+        Condition::Sun { up } => calendar.sun_is_up(now.wall).map(|is_up| is_up == *up),
+        Condition::Presence { home } => house.occupied().map(|occupied| occupied == *home),
+        Condition::All { conditions } => decide(conditions, around, false),
+        Condition::Any { conditions } => decide(conditions, around, true),
+        Condition::Not { condition } => holds(condition, around).map(|held| !held),
     }
 }
 
 /// Une seule condition égale à `decisive` suffit à trancher.
-fn decide(conditions: &[Condition], house: &impl House, decisive: bool) -> Option<bool> {
+fn decide(conditions: &[Condition], around: &Around<'_, impl House>, decisive: bool) -> Option<bool> {
     let mut result = Some(!decisive);
     for condition in conditions {
-        match holds(condition, house) {
+        match holds(condition, around) {
             Some(held) if held == decisive => return Some(decisive),
             Some(_) => {}
             None => result = None,
@@ -105,42 +141,69 @@ fn decide(conditions: &[Condition], house: &impl House, decisive: bool) -> Optio
     result
 }
 
+/// Un changement que suivent les déclencheurs.
+#[derive(Clone, Copy)]
+enum Change<'a> {
+    Event(&'a Event),
+    Presence(bool),
+}
+
+/// Le prochain passage d'un horaire, ou `None` pour un autre déclencheur.
+fn next_passage(trigger: &Trigger, calendar: &Calendar, after: Timestamp) -> Option<Timestamp> {
+    match trigger {
+        Trigger::Time { at, days } => calendar.next_time(*at, days, after),
+        Trigger::Sun { event, offset_min, days } => calendar.next_sun(*event, *offset_min, days, after),
+        Trigger::State { .. } | Trigger::Action { .. } | Trigger::Availability { .. } | Trigger::Presence { .. } => {
+            None
+        }
+    }
+}
+
 /// Le suivi d'un déclencheur.
-#[derive(Default)]
 struct Watch {
     /// Le dernier résultat du test, ou `None` avant la première valeur.
     met: Option<bool>,
     /// Le moment où le test aura été vrai assez longtemps.
     due: Option<u64>,
+    /// Le prochain passage d'un horaire.
+    next: Option<Timestamp>,
 }
 
 impl Watch {
-    fn new(trigger: &Trigger, house: &impl House) -> Self {
+    fn new(trigger: &Trigger, around: &Around<'_, impl House>) -> Self {
+        let Around { house, calendar, now } = around;
         let met = match trigger {
             Trigger::State { device, test, .. } => {
                 house.state(device, test.state().capability()).map(|value| test.passes(value))
             }
             Trigger::Availability { device, available, .. } => house.available(device).map(|now| now == *available),
-            Trigger::Action { .. } => None,
+            Trigger::Presence { home, .. } => house.occupied().map(|occupied| occupied == *home),
+            Trigger::Action { .. } | Trigger::Time { .. } | Trigger::Sun { .. } => None,
         };
-        Self { met, due: None }
+        Self { met, due: None, next: next_passage(trigger, calendar, now.wall) }
     }
 
     /// Indique si le déclencheur se lance maintenant.
-    fn observe(&mut self, trigger: &Trigger, event: &Event, now_ms: u64) -> bool {
-        let (met, held) = match (trigger, &event.kind) {
-            (Trigger::Action { device, action }, EventKind::ActionTriggered(done)) => {
-                return *device == event.device && action == done;
+    fn observe(&mut self, trigger: &Trigger, change: Change<'_>, now_ms: u64) -> bool {
+        let (met, held) = match (trigger, change) {
+            (Trigger::Presence { home, held_s }, Change::Presence(occupied)) => (occupied == *home, held_s),
+            (Trigger::Action { device, action }, Change::Event(event)) => {
+                return *device == event.device
+                    && matches!(&event.kind, EventKind::ActionTriggered(done) if done == action);
             }
-            (Trigger::State { device, test, held_s }, EventKind::StateChanged(state))
-                if *device == event.device && test.state().capability() == state.capability() =>
-            {
-                (test.passes(*state), held_s)
+            (Trigger::State { device, test, held_s }, Change::Event(event)) if *device == event.device => {
+                match event.kind {
+                    EventKind::StateChanged(state) if test.state().capability() == state.capability() => {
+                        (test.passes(state), held_s)
+                    }
+                    _ => return false,
+                }
             }
-            (Trigger::Availability { device, available, held_s }, EventKind::AvailabilityChanged(now))
-                if *device == event.device =>
-            {
-                (now == available, held_s)
+            (Trigger::Availability { device, available, held_s }, Change::Event(event)) if *device == event.device => {
+                match event.kind {
+                    EventKind::AvailabilityChanged(now) => (now == *available, held_s),
+                    _ => return false,
+                }
             }
             _ => return false,
         };
@@ -176,15 +239,15 @@ struct Loaded {
 }
 
 impl Loaded {
-    fn new(automation: Automation, house: &impl House) -> Self {
+    fn new(automation: Automation, around: &Around<'_, impl House>) -> Self {
         let mut steps = Vec::new();
         flatten(&automation.actions, &mut steps);
-        let watches = automation.triggers.iter().map(|trigger| Watch::new(trigger, house)).collect();
+        let watches = automation.triggers.iter().map(|trigger| Watch::new(trigger, around)).collect();
         Self { automation, steps, watches, runs: Vec::new(), waiting: 0, starts: VecDeque::new(), overrun: false }
     }
 
-    fn trigger(&mut self, id: AutomationId, now_ms: u64, house: &impl House, out: &mut Vec<Effect>) {
-        if decide(&self.automation.conditions, house, false) != Some(true) {
+    fn trigger(&mut self, id: AutomationId, around: &Around<'_, impl House>, out: &mut Vec<Effect>) {
+        if decide(&self.automation.conditions, around, false) != Some(true) {
             return;
         }
         let running = self.runs.len();
@@ -202,13 +265,14 @@ impl Loaded {
             Mode::Queued { .. } => true,
         };
         if allowed {
-            self.start(id, now_ms, house, out);
+            self.start(id, around, out);
         } else {
             out.push(Effect::Skipped(id, Skip::Busy));
         }
     }
 
-    fn start(&mut self, id: AutomationId, now_ms: u64, house: &impl House, out: &mut Vec<Effect>) {
+    fn start(&mut self, id: AutomationId, around: &Around<'_, impl House>, out: &mut Vec<Effect>) {
+        let now_ms = around.now.ms;
         while self.starts.front().is_some_and(|&start| start + BURST_MS <= now_ms) {
             self.starts.pop_front();
         }
@@ -225,23 +289,31 @@ impl Loaded {
             self.runs.clear();
         }
         out.push(Effect::Started(id));
-        self.advance(id, 0, now_ms, house, out);
+        self.advance(id, 0, around, out);
     }
 
     /// Suit les étapes jusqu'à la prochaine attente ou la fin.
-    fn advance(&mut self, id: AutomationId, mut step: usize, now_ms: u64, house: &impl House, out: &mut Vec<Effect>) {
+    fn advance(&mut self, id: AutomationId, mut step: usize, around: &Around<'_, impl House>, out: &mut Vec<Effect>) {
         while let Some(current) = self.steps.get(step) {
             step += 1;
             match current {
                 Step::Command(device, command) => {
                     out.push(Effect::Command { automation: id, device: device.clone(), command: *command });
                 }
+                Step::Scene(scene) => match around.house.scene(*scene) {
+                    None => out.push(Effect::MissingScene(id, *scene)),
+                    Some(scene) => out.extend(scene.commands().iter().map(|item| Effect::Command {
+                        automation: id,
+                        device: item.device.clone(),
+                        command: item.command,
+                    })),
+                },
                 Step::Wait(duration) => {
-                    self.runs.push(Run { step, wake: now_ms + duration });
+                    self.runs.push(Run { step, wake: around.now.ms + duration });
                     return;
                 }
                 Step::Unless(condition, target) => {
-                    if holds(condition, house) != Some(true) {
+                    if holds(condition, around) != Some(true) {
                         step = *target;
                     }
                 }
@@ -250,89 +322,147 @@ impl Loaded {
         }
     }
 
-    fn tick(&mut self, id: AutomationId, now_ms: u64, house: &impl House, out: &mut Vec<Effect>) {
+    fn tick(&mut self, id: AutomationId, around: &Around<'_, impl House>, out: &mut Vec<Effect>) {
+        let Now { ms, wall } = around.now;
         for index in 0..self.watches.len() {
-            if self.watches[index].due.take_if(|due| *due <= now_ms).is_some() {
-                self.trigger(id, now_ms, house, out);
+            let watch = &mut self.watches[index];
+            let passed = watch.next.is_some_and(|next| next <= wall);
+            if passed {
+                watch.next = next_passage(&self.automation.triggers[index], around.calendar, wall);
+            }
+            if passed || watch.due.take_if(|due| *due <= ms).is_some() {
+                self.trigger(id, around, out);
             }
         }
         // La plus ancienne d'abord. Une exécution qui continue attend au moins
         // une seconde de plus : la boucle se termine.
-        while let Some(index) = self.runs.iter().position(|run| run.wake <= now_ms) {
+        while let Some(index) = self.runs.iter().position(|run| run.wake <= ms) {
             let run = self.runs.remove(index);
-            self.advance(id, run.step, now_ms, house, out);
+            self.advance(id, run.step, around, out);
         }
         while self.waiting > 0 && self.runs.is_empty() {
             self.waiting -= 1;
-            self.start(id, now_ms, house, out);
+            self.start(id, around, out);
         }
     }
 
-    fn next_wake(&self) -> Option<u64> {
+    /// Prévoit de nouveau les horaires, en oubliant ceux déjà passés.
+    fn reschedule(&mut self, calendar: &Calendar, wall: Timestamp) {
+        for (watch, trigger) in self.watches.iter_mut().zip(&self.automation.triggers) {
+            watch.next = next_passage(trigger, calendar, wall);
+        }
+    }
+
+    fn next_wake(&self, now: Now) -> Option<u64> {
+        let passages = self.watches.iter().filter_map(|watch| watch.next).map(|next| {
+            // Une milliseconde de plus : un réveil trop tôt ne servirait à rien.
+            let left = next.duration_since(now.wall).as_millis().max(0) + 1;
+            now.ms + u64::try_from(left).unwrap_or(u64::MAX).min(CLOCK_CHECK_MS)
+        });
         let dues = self.watches.iter().filter_map(|watch| watch.due);
-        dues.chain(self.runs.iter().map(|run| run.wake)).min()
+        dues.chain(self.runs.iter().map(|run| run.wake)).chain(passages).min()
     }
 }
 
 /// Le moteur et ses exécutions en cours.
-///
-/// Les heures sont en millisecondes, depuis une origine quelconque qui ne
-/// recule jamais.
 #[derive(Default)]
-pub struct Engine(BTreeMap<AutomationId, Loaded>);
+pub struct Engine {
+    loaded: BTreeMap<AutomationId, Loaded>,
+    calendar: Calendar,
+    /// Le dernier moment connu.
+    last: Option<Now>,
+}
 
 impl Engine {
+    /// Change l'heure locale et l'endroit, et prévoit de nouveau les horaires.
+    pub fn set_calendar(&mut self, calendar: Calendar, now: Now) {
+        self.calendar = calendar;
+        self.last = Some(now);
+        for loaded in self.loaded.values_mut() {
+            loaded.reschedule(&self.calendar, now.wall);
+        }
+    }
+
     /// Ajoute ou remplace une automatisation. Ses exécutions en cours
     /// s'arrêtent, sauf si rien n'a changé.
-    pub fn set(&mut self, id: AutomationId, automation: Automation, house: &impl House) {
-        if self.0.get(&id).is_none_or(|known| known.automation != automation) {
-            self.0.insert(id, Loaded::new(automation, house));
+    pub fn set(&mut self, id: AutomationId, automation: Automation, now: Now, house: &impl House) {
+        self.follow_clock(now);
+        if self.loaded.get(&id).is_none_or(|known| known.automation != automation) {
+            let around = Around { house, calendar: &self.calendar, now };
+            self.loaded.insert(id, Loaded::new(automation, &around));
         }
     }
 
     /// Retire une automatisation et arrête ses exécutions.
     pub fn remove(&mut self, id: AutomationId) {
-        self.0.remove(&id);
+        self.loaded.remove(&id);
     }
 
     /// Les automatisations, triées par identifiant.
     pub fn automations(&self) -> impl Iterator<Item = (AutomationId, &Automation)> {
-        self.0.iter().map(|(&id, loaded)| (id, &loaded.automation))
+        self.loaded.iter().map(|(&id, loaded)| (id, &loaded.automation))
     }
 
     /// Suit un changement que `house` contient déjà.
-    pub fn event(&mut self, event: &Event, now_ms: u64, house: &impl House) -> Vec<Effect> {
+    pub fn event(&mut self, event: &Event, now: Now, house: &impl House) -> Vec<Effect> {
+        self.change(Change::Event(event), now, house)
+    }
+
+    /// Quelqu'un est à la maison, ou il n'y a plus personne. `house` le sait déjà.
+    pub fn presence(&mut self, occupied: bool, now: Now, house: &impl House) -> Vec<Effect> {
+        self.change(Change::Presence(occupied), now, house)
+    }
+
+    fn change(&mut self, change: Change<'_>, now: Now, house: &impl House) -> Vec<Effect> {
+        self.follow_clock(now);
+        let around = Around { house, calendar: &self.calendar, now };
         let mut out = Vec::new();
-        for (&id, loaded) in self.enabled() {
+        for (&id, loaded) in enabled(&mut self.loaded) {
             let mut triggered = false;
             for (watch, trigger) in loaded.watches.iter_mut().zip(&loaded.automation.triggers) {
-                triggered |= watch.observe(trigger, event, now_ms);
+                triggered |= watch.observe(trigger, change, now.ms);
             }
             // Un même changement ne lance qu'une exécution.
             if triggered {
-                loaded.trigger(id, now_ms, house, &mut out);
+                loaded.trigger(id, &around, &mut out);
             }
         }
         out
     }
 
-    /// Reprend ce qui devait se passer avant `now_ms`.
-    pub fn tick(&mut self, now_ms: u64, house: &impl House) -> Vec<Effect> {
+    /// Reprend ce qui devait se passer avant `now`.
+    pub fn tick(&mut self, now: Now, house: &impl House) -> Vec<Effect> {
+        self.follow_clock(now);
+        let around = Around { house, calendar: &self.calendar, now };
         let mut out = Vec::new();
-        for (&id, loaded) in self.enabled() {
-            loaded.tick(id, now_ms, house, &mut out);
+        for (&id, loaded) in enabled(&mut self.loaded) {
+            loaded.tick(id, &around, &mut out);
         }
         out
     }
 
-    /// Le moment du prochain [`Engine::tick`] utile.
+    /// Le moment du prochain [`Engine::tick`] utile, dans l'unité de [`Now::ms`].
     pub fn next_wake(&self) -> Option<u64> {
-        self.0.values().filter_map(Loaded::next_wake).min()
+        let now = self.last?;
+        let enabled = self.loaded.values().filter(|loaded| loaded.automation.enabled);
+        enabled.filter_map(|loaded| loaded.next_wake(now)).min()
     }
 
-    fn enabled(&mut self) -> impl Iterator<Item = (&AutomationId, &mut Loaded)> {
-        self.0.iter_mut().filter(|(_, loaded)| loaded.automation.enabled)
+    /// Repère un saut de l'horloge. Les horaires sautés sont perdus : une maison
+    /// réveillée à midi n'exécute pas ceux du matin.
+    fn follow_clock(&mut self, now: Now) {
+        let Some(last) = self.last.replace(now) else { return };
+        let passed = SignedDuration::from_millis(i64::try_from(now.ms.saturating_sub(last.ms)).unwrap_or(i64::MAX));
+        if (now.wall.duration_since(last.wall) - passed).abs() > CLOCK_JUMP {
+            for loaded in self.loaded.values_mut() {
+                loaded.reschedule(&self.calendar, now.wall);
+            }
+        }
     }
+}
+
+fn enabled(loaded: &mut BTreeMap<AutomationId, Loaded>) -> impl Iterator<Item = (&AutomationId, &mut Loaded)> {
+    loaded.iter_mut().filter(|(_, loaded)| loaded.automation.enabled)
 }
 
 #[cfg(test)]
@@ -348,6 +478,8 @@ mod tests {
     struct Rooms {
         states: BTreeMap<DeviceId, DeviceStates>,
         silent: BTreeSet<DeviceId>,
+        occupied: Option<bool>,
+        scenes: BTreeMap<SceneId, Scene>,
     }
 
     impl House for Rooms {
@@ -358,19 +490,43 @@ mod tests {
         fn available(&self, device: &DeviceId) -> Option<bool> {
             self.states.contains_key(device).then(|| !self.silent.contains(device))
         }
+
+        fn occupied(&self) -> Option<bool> {
+            self.occupied
+        }
+
+        fn scene(&self, id: SceneId) -> Option<&Scene> {
+            self.scenes.get(&id)
+        }
     }
 
     /// Une maison, un moteur et une horloge que l'essai avance.
     #[derive(Default)]
-    struct Scene {
+    struct Stage {
         house: Rooms,
         engine: Engine,
         now_ms: u64,
+        /// La date quand `now_ms` vaut zéro, en secondes.
+        clock_s: i64,
     }
 
-    impl Scene {
+    impl Stage {
+        fn at(clock: &str) -> Self {
+            Self { clock_s: clock.parse::<Timestamp>().unwrap().as_second(), ..Self::default() }
+        }
+
+        fn now(&self) -> Now {
+            let ms = i64::try_from(self.now_ms).unwrap();
+            Now { ms: self.now_ms, wall: Timestamp::from_millisecond(self.clock_s * 1000 + ms).unwrap() }
+        }
+
+        fn people(&mut self, occupied: bool) -> Vec<Effect> {
+            self.house.occupied = Some(occupied);
+            self.engine.presence(occupied, self.now(), &self.house)
+        }
+
         fn add(&mut self, id: i64, automation: Value) {
-            self.engine.set(AutomationId(id), serde_json::from_value(automation).unwrap(), &self.house);
+            self.engine.set(AutomationId(id), serde_json::from_value(automation).unwrap(), self.now(), &self.house);
         }
 
         fn happen(&mut self, device: &str, kind: EventKind) -> Vec<Effect> {
@@ -387,7 +543,7 @@ mod tests {
                 }
                 _ => {}
             }
-            self.engine.event(&Event { at_ms: 0, device, kind }, self.now_ms, &self.house)
+            self.engine.event(&Event { at_ms: 0, device, kind }, self.now(), &self.house)
         }
 
         fn state(&mut self, device: &str, state: State) -> Vec<Effect> {
@@ -404,7 +560,7 @@ mod tests {
             let mut out = Vec::new();
             while let Some(wake) = self.engine.next_wake().filter(|&wake| wake <= end) {
                 self.now_ms = wake;
-                out.extend(self.engine.tick(wake, &self.house));
+                out.extend(self.engine.tick(self.now(), &self.house));
             }
             self.now_ms = end;
             out
@@ -451,7 +607,7 @@ mod tests {
 
     #[test]
     fn a_state_triggers_when_it_becomes_true() {
-        let mut scene = Scene::default();
+        let mut scene = Stage::default();
         scene.add(1, on_motion(Value::Null));
         assert!(scene.state("presence", State::Occupancy(true)).is_empty(), "la première valeur ne compte pas");
         assert!(scene.state("presence", State::Occupancy(false)).is_empty());
@@ -462,7 +618,7 @@ mod tests {
 
     #[test]
     fn a_new_automation_knows_the_current_state() {
-        let mut scene = Scene::default();
+        let mut scene = Stage::default();
         scene.state("presence", State::Occupancy(false));
         scene.add(1, on_motion(Value::Null));
         assert_eq!(commands(&scene.state("presence", State::Occupancy(true))), [("lampe", true)]);
@@ -471,7 +627,7 @@ mod tests {
     #[test]
     fn a_threshold_triggers_once_per_crossing() {
         let warm = |tenths| State::Temperature(Celsius::new(tenths).unwrap());
-        let mut scene = Scene::default();
+        let mut scene = Stage::default();
         let test = json!({"comparison": "above", "capability": "temperature", "value": 250});
         let trigger = json!({"on": "state", "device": "climat", "test": test});
         scene.add(1, json!({"name": "Chaud", "triggers": [trigger], "actions": [turn("ventilateur", true)]}));
@@ -482,7 +638,7 @@ mod tests {
 
     #[test]
     fn a_held_state_waits_without_interruption() {
-        let mut scene = Scene::default();
+        let mut scene = Stage::default();
         scene.state("presence", State::Occupancy(false));
         scene.add(1, on_motion(json!(60)));
         assert!(scene.state("presence", State::Occupancy(true)).is_empty());
@@ -500,7 +656,7 @@ mod tests {
 
     #[test]
     fn silence_is_noticed() {
-        let mut scene = Scene::default();
+        let mut scene = Stage::default();
         let silent = json!({"on": "availability", "device": "frigo", "available": false, "held_s": 10});
         scene.add(1, json!({"name": "Muet", "triggers": [silent], "actions": [turn("alarme", true)]}));
         assert!(scene.happen("frigo", EventKind::AvailabilityChanged(false)).is_empty());
@@ -512,7 +668,7 @@ mod tests {
 
     #[test]
     fn an_unknown_value_is_neither_true_nor_false() {
-        let mut scene = Scene::default();
+        let mut scene = Stage::default();
         let dark = is("jour", "power", false);
         let any = json!({"if": "any", "conditions": [is("force", "power", true), dark]});
         scene.add(1, on_press(json!({"type": "single"}), json!([dark]), json!([turn("a", true)])));
@@ -532,7 +688,7 @@ mod tests {
 
     #[test]
     fn steps_follow_each_other_and_branch() {
-        let mut scene = Scene::default();
+        let mut scene = Stage::default();
         let nested = json!({"do": "if", "condition": is("x", "power", true),
             "then": [turn("a", true), {"do": "wait", "seconds": 5}, turn("a", false)],
             "else": [turn("b", true)]});
@@ -549,7 +705,7 @@ mod tests {
 
     /// Trois appuis, à une seconde d'écart, sur une lampe allumée 10 secondes.
     fn three_presses(mode: Value) -> (Vec<Effect>, Vec<(u64, bool)>) {
-        let mut scene = Scene::default();
+        let mut scene = Stage::default();
         let actions = json!([turn("a", true), {"do": "wait", "seconds": 10}, turn("a", false)]);
         scene.add(1, on_press(mode, json!([]), actions));
         let (mut effects, mut log) = (Vec::new(), Vec::new());
@@ -589,7 +745,7 @@ mod tests {
     fn a_change_stops_what_was_running() {
         let actions = |last| json!([{"do": "wait", "seconds": 10}, turn("a", last)]);
         let automation = |last| on_press(json!({"type": "single"}), json!([]), actions(last));
-        let mut scene = Scene::default();
+        let mut scene = Stage::default();
         scene.add(1, automation(true));
         scene.press();
         scene.add(1, automation(true));
@@ -608,7 +764,7 @@ mod tests {
 
     #[test]
     fn a_loop_is_stopped_then_allowed_again() {
-        let mut scene = Scene::default();
+        let mut scene = Stage::default();
         scene.add(1, on_press(json!({"type": "single"}), json!([]), json!([turn("a", true)])));
         let effects: Vec<_> = (0..500).flat_map(|_| scene.press()).collect();
         assert_eq!(commands(&effects).len(), BURST);
@@ -616,5 +772,76 @@ mod tests {
         assert_eq!(skipped.collect::<Vec<_>>(), [&Effect::Skipped(AutomationId(1), Skip::TooOften)]);
         scene.wait(10);
         assert_eq!(commands(&scene.press()).len(), 1);
+    }
+
+    fn scheduled(trigger: Value, conditions: Value) -> Value {
+        json!({"name": "Essai", "triggers": [trigger], "conditions": conditions, "actions": [turn("a", true)]})
+    }
+
+    const HOUR: u64 = 3600;
+
+    #[test]
+    fn a_schedule_runs_every_day() {
+        let mut scene = Stage::at("2026-01-05T06:00:00Z");
+        scene.add(1, scheduled(json!({"on": "time", "at": "07:30"}), json!([])));
+        assert!(scene.wait(HOUR + 1799).is_empty());
+        assert_eq!(commands(&scene.wait(2)), [("a", true)]);
+        assert_eq!(commands(&scene.wait(72 * HOUR)).len(), 3);
+    }
+
+    #[test]
+    fn a_clock_jump_does_not_run_the_past() {
+        let mut scene = Stage::at("2026-01-05T06:00:00Z");
+        scene.add(1, scheduled(json!({"on": "time", "at": "07:30"}), json!([])));
+        // La machine a dormi quatre heures.
+        scene.clock_s += 4 * 3600;
+        assert!(scene.wait(HOUR).is_empty());
+        assert_eq!(commands(&scene.wait(24 * HOUR)).len(), 1);
+        // Un Raspberry Pi démarre avec une vieille date, puis trouve la bonne.
+        let mut scene = Stage::at("1970-01-01T00:00:00Z");
+        scene.add(1, scheduled(json!({"on": "time", "at": "07:30"}), json!([])));
+        scene.clock_s = "2026-01-05T07:28:00Z".parse::<Timestamp>().unwrap().as_second();
+        assert_eq!(commands(&scene.wait(180)).len(), 1);
+    }
+
+    #[test]
+    fn the_sun_needs_a_place() {
+        let mut scene = Stage::at("2026-06-21T12:00:00Z");
+        let night = json!([{"if": "sun", "up": false}]);
+        scene.add(1, scheduled(json!({"on": "sun", "event": "sunset", "offset_min": 10}), night));
+        assert!(scene.wait(24 * HOUR).is_empty());
+        let paris = json!({"latitude": 48.8566, "longitude": 2.3522, "time_zone": "Europe/Paris"});
+        let paris: crate::Place = serde_json::from_value(paris).unwrap();
+        scene.engine.set_calendar(Calendar::from(&paris), scene.now());
+        assert_eq!(commands(&scene.wait(48 * HOUR)).len(), 2);
+    }
+
+    #[test]
+    fn the_last_person_leaving_is_noticed() {
+        let mut scene = Stage::default();
+        scene.house.occupied = Some(true);
+        scene.add(1, scheduled(json!({"on": "presence", "home": false, "held_s": 60}), json!([])));
+        let someone = json!([{"if": "presence", "home": true}]);
+        scene.add(2, on_press(json!({"type": "single"}), someone, json!([turn("b", true)])));
+        assert!(scene.people(true).is_empty());
+        assert!(scene.people(false).is_empty());
+        assert!(scene.press().is_empty());
+        scene.wait(30);
+        scene.people(true);
+        assert_eq!(commands(&scene.press()), [("b", true)]);
+        assert!(scene.wait(60).is_empty());
+        scene.people(false);
+        assert_eq!(commands(&scene.wait(60)), [("a", true)]);
+    }
+
+    #[test]
+    fn a_scene_sends_all_its_commands() {
+        let mut scene = Stage::default();
+        scene.add(1, on_press(json!({"type": "single"}), json!([]), json!([{"do": "scene", "scene": 7}])));
+        assert_eq!(scene.press().last(), Some(&Effect::MissingScene(AutomationId(1), SceneId(7))));
+        let set = |device: &str, on: bool| json!({"device": device, "command": "set_power", "value": on});
+        let film = json!({"name": "Film", "commands": [set("a", false), set("b", true)]});
+        scene.house.scenes.insert(SceneId(7), serde_json::from_value(film).unwrap());
+        assert_eq!(commands(&scene.press()), [("a", false), ("b", true)]);
     }
 }

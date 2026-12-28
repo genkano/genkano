@@ -13,7 +13,6 @@ use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, delete, get, post, put};
-use rusty_home_automation::{Automation, AutomationId};
 use rusty_home_link::RequestError;
 use rusty_home_matter::{Code, Request as MatterRequest};
 use rusty_home_model::{Capability, Command, DeviceId, Plan};
@@ -26,6 +25,7 @@ use tokio::time::{Instant, interval, timeout};
 use tower_http::services::ServeDir;
 
 use crate::accounts::{Account, AccountError, Accounts, NewAccount, Role, Token};
+use crate::automations::ChangeRefused;
 use crate::history::{Period, now_s, recorded};
 use crate::hub::{Hub, PlanRefused, alive, rejected};
 use crate::store::StoreError;
@@ -84,6 +84,11 @@ pub fn router(api: Api, interface: &Path) -> Router {
         .route("/matter/{address}", put(rename_matter).delete(remove_matter))
         .route("/automations", get(list_automations).post(add_automation))
         .route("/automations/{id}", put(change_automation).delete(remove_automation))
+        .route("/scenes", get(list_scenes).post(add_scene))
+        .route("/scenes/{id}", put(change_scene).delete(remove_scene))
+        .route("/scenes/{id}/run", post(run_scene))
+        .route("/place", get(get_place).put(set_place))
+        .route("/presence", get(get_presence).put(set_presence))
         .route("/session", get(session).post(log_in).delete(log_out))
         .route("/setup", post(set_up))
         .route("/password", put(change_password))
@@ -135,6 +140,21 @@ impl From<PlanRefused> for Refused {
             PlanRefused::Outdated => StatusCode::CONFLICT,
             PlanRefused::Store(_) => {
                 tracing::error!(?error, "plan non enregistré");
+                StatusCode::INTERNAL_SERVER_ERROR
+            }
+        };
+        Self(status, error.to_string())
+    }
+}
+
+impl From<ChangeRefused> for Refused {
+    fn from(error: ChangeRefused) -> Self {
+        let status = match &error {
+            ChangeRefused::Unknown => StatusCode::NOT_FOUND,
+            ChangeRefused::UnknownScene => StatusCode::UNPROCESSABLE_ENTITY,
+            ChangeRefused::SceneUsed(_) => StatusCode::CONFLICT,
+            ChangeRefused::Store(_) => {
+                tracing::error!(?error, "changement non enregistré");
                 StatusCode::INTERNAL_SERVER_ERROR
             }
         };
@@ -348,50 +368,147 @@ async fn remove_matter(
     api.request_matter(&headers, MatterRequest::Remove { address }).await
 }
 
-/// Une automatisation et son numéro.
+/// Un élément enregistré et son numéro.
 #[derive(Serialize)]
-struct Numbered<'a> {
-    id: AutomationId,
+struct Numbered<T> {
+    id: i64,
     #[serde(flatten)]
-    automation: &'a Automation,
+    item: T,
+}
+
+/// Écrit un élément tant que la maison le prête.
+fn numbered(id: i64, item: &impl Serialize) -> Result<serde_json::Value, serde_json::Error> {
+    serde_json::to_value(Numbered { id, item })
+}
+
+fn list(items: Vec<Result<serde_json::Value, serde_json::Error>>) -> Result<Response, Refused> {
+    Ok(json(&items.into_iter().collect::<Result<Vec<_>, _>>().map_err(StoreError::from)?))
+}
+
+fn created(id: i64) -> Response {
+    (StatusCode::CREATED, json(&serde_json::json!({"id": id}))).into_response()
 }
 
 async fn list_automations(State(api): State<Api>, headers: HeaderMap) -> Result<Response, Refused> {
     api.visitor(&headers).await?;
-    let list = api.hub.automations(|id, automation| serde_json::to_value(Numbered { id, automation }));
-    Ok(json(&list.into_iter().collect::<Result<Vec<_>, _>>().map_err(StoreError::from)?))
+    list(api.hub.automations(numbered))
 }
 
 async fn add_automation(State(api): State<Api>, headers: HeaderMap, body: Bytes) -> Result<Response, Refused> {
     api.visitor(&headers).await?.admin()?;
-    let id = api.hub.add_automation(read(&body)?).await?;
-    Ok((StatusCode::CREATED, json(&serde_json::json!({"id": id}))).into_response())
+    Ok(created(api.hub.save_automation(None, read(&body)?).await?))
 }
 
 async fn change_automation(
     State(api): State<Api>,
-    UrlPath(id): UrlPath<AutomationId>,
+    UrlPath(id): UrlPath<i64>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<StatusCode, Refused> {
     api.visitor(&headers).await?.admin()?;
-    found(api.hub.change_automation(id, read(&body)?).await?)
+    api.hub.save_automation(Some(id), read(&body)?).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn remove_automation(
     State(api): State<Api>,
-    UrlPath(id): UrlPath<AutomationId>,
+    UrlPath(id): UrlPath<i64>,
     headers: HeaderMap,
 ) -> Result<StatusCode, Refused> {
     api.visitor(&headers).await?.admin()?;
-    found(api.hub.remove_automation(id).await?)
+    api.hub.remove_automation(id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
-fn found(found: bool) -> Result<StatusCode, Refused> {
-    if found {
-        Ok(StatusCode::NO_CONTENT)
-    } else {
-        Err(Refused(StatusCode::NOT_FOUND, "Cette automatisation n'existe plus.".into()))
+async fn list_scenes(State(api): State<Api>, headers: HeaderMap) -> Result<Response, Refused> {
+    api.visitor(&headers).await?;
+    list(api.hub.scenes(numbered))
+}
+
+async fn add_scene(State(api): State<Api>, headers: HeaderMap, body: Bytes) -> Result<Response, Refused> {
+    api.visitor(&headers).await?.admin()?;
+    Ok(created(api.hub.save_scene(None, read(&body)?).await?))
+}
+
+async fn change_scene(
+    State(api): State<Api>,
+    UrlPath(id): UrlPath<i64>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<StatusCode, Refused> {
+    api.visitor(&headers).await?.admin()?;
+    api.hub.save_scene(Some(id), read(&body)?).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn remove_scene(
+    State(api): State<Api>,
+    UrlPath(id): UrlPath<i64>,
+    headers: HeaderMap,
+) -> Result<StatusCode, Refused> {
+    api.visitor(&headers).await?.admin()?;
+    api.hub.remove_scene(id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Un membre peut lancer une scène : il peut déjà commander chaque appareil.
+async fn run_scene(
+    State(api): State<Api>,
+    UrlPath(id): UrlPath<i64>,
+    headers: HeaderMap,
+) -> Result<StatusCode, Refused> {
+    api.visitor(&headers).await?;
+    match api.hub.run_scene(id).await? {
+        0 => Ok(StatusCode::NO_CONTENT),
+        refused => Err(Refused(StatusCode::CONFLICT, format!("Réglages impossibles dans cette scène : {refused}."))),
+    }
+}
+
+async fn get_place(State(api): State<Api>, headers: HeaderMap) -> Result<Response, Refused> {
+    api.visitor(&headers).await?;
+    Ok(json(&api.hub.place()))
+}
+
+async fn set_place(State(api): State<Api>, headers: HeaderMap, body: Bytes) -> Result<StatusCode, Refused> {
+    api.visitor(&headers).await?.admin()?;
+    api.hub.set_place(read(&body)?).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// La présence de la personne connectée.
+#[derive(Deserialize)]
+struct Presence {
+    home: bool,
+}
+
+async fn get_presence(State(api): State<Api>, headers: HeaderMap) -> Result<Response, Refused> {
+    let occupied = api.hub.occupied();
+    let home = match api.visitor(&headers).await? {
+        Visitor::Anyone => occupied.unwrap_or(true),
+        Visitor::Known(accounts, _, account) => accounts.is_home(account.id).await?,
+    };
+    Ok(json(&serde_json::json!({"home": home, "occupied": occupied})))
+}
+
+async fn set_presence(State(api): State<Api>, headers: HeaderMap, body: Bytes) -> Result<StatusCode, Refused> {
+    let visitor = api.visitor(&headers).await?;
+    let Presence { home } = read(&body)?;
+    match visitor {
+        Visitor::Anyone => api.hub.set_occupied(Some(home)),
+        Visitor::Known(accounts, _, account) => {
+            accounts.set_home(account.id, home).await?;
+            api.follow_presence().await?;
+        }
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+impl Api {
+    /// Relit qui est à la maison, après un changement des comptes.
+    async fn follow_presence(&self) -> Result<(), Refused> {
+        let _saving = self.hub.saving.lock().await;
+        self.hub.set_occupied(self.accounts()?.occupied()?);
+        Ok(())
     }
 }
 
@@ -458,6 +575,7 @@ async fn set_up(
 ) -> Result<Response, Refused> {
     let Setup { code, name, password } = read(&body)?;
     let token = api.accounts()?.set_up(address.ip(), &code, &name, password).await?;
+    api.follow_presence().await?;
     Ok(api.cookie(token.as_str(), COOKIE_AGE))
 }
 
@@ -510,6 +628,7 @@ async fn list_accounts(State(api): State<Api>, headers: HeaderMap) -> Result<Res
 async fn create_account(State(api): State<Api>, headers: HeaderMap, body: Bytes) -> Result<StatusCode, Refused> {
     api.visitor(&headers).await?.admin()?;
     api.accounts()?.create(read::<NewAccount>(&body)?).await?;
+    api.follow_presence().await?;
     Ok(StatusCode::CREATED)
 }
 
@@ -520,6 +639,7 @@ async fn delete_account(
 ) -> Result<StatusCode, Refused> {
     let Visitor::Known(accounts, _, admin) = api.visitor(&headers).await?.admin()? else { return Err(no_accounts()) };
     accounts.delete(&admin, id).await?;
+    api.follow_presence().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

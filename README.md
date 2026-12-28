@@ -76,7 +76,7 @@ La connexion est alors chiffrée avec un certificat créé une seule fois à cô
 
 La température, l'humidité et la consommation sont relevées toutes les 10 secondes et résumées toutes les 5 minutes : minimum, moyenne et maximum. Après 31 jours, une ligne par heure suffit, et tout s'efface après 2 ans. Une coupure perd 5 minutes de mesures au plus.
 
-Le serveur exécute des automatisations : un déclencheur (valeur, bouton, appareil muet), des conditions et des actions, avec délais et choix. Leur éditeur viendra plus tard ; un administrateur les gère pour l'instant par l'API, `GET` et `POST /api/v1/automations`, `PUT` et `DELETE /api/v1/automations/{numéro}`. Sur la maison simulée :
+Le serveur exécute des automatisations : un déclencheur (valeur, bouton, appareil muet, heure, soleil, présence), des conditions et des actions, avec délais, choix et scènes. Leur éditeur viendra plus tard ; un administrateur les gère pour l'instant par l'API. Sur la maison simulée :
 
 ```sh
 curl http://127.0.0.1:8420/api/v1/automations --data '{
@@ -91,6 +91,16 @@ curl http://127.0.0.1:8420/api/v1/automations --data '{
 }'
 ```
 
+| Adresse, sous `/api/v1` | Usage |
+| --- | --- |
+| `automations`, `automations/{numéro}` | Lire, ajouter (`POST`), remplacer (`PUT`) ou effacer (`DELETE`) une automatisation |
+| `scenes`, `scenes/{numéro}` | De même pour une scène : `{"name": "Film", "commands": [{"device": "salon.plafonnier", "command": "set_brightness", "value": 20}]}` |
+| `scenes/{numéro}/run` | Applique la scène (`POST`), ouvert aux membres |
+| `place` | L'endroit de la maison (`PUT`) : `{"latitude": 48.86, "longitude": 2.35, "time_zone": "Europe/Paris"}` |
+| `presence` | La personne connectée se dit présente ou partie (`PUT`) : `{"home": false}` |
+
+Sans endroit, les horaires suivent l'heure de la machine et ceux du soleil ne se lancent pas. Personne ne détecte encore les départs : chacun annonce le sien. Un horaire manqué pendant un arrêt ou une veille est perdu.
+
 Un redémarrage du serveur interrompt les automatisations en cours. `crates/automation/src/definition.rs` décrit tous les champs.
 
 Pour travailler sur l'interface, laisser le serveur ouvert et lancer `npm run dev` dans `ui`. Deux autres commandes aident à chercher un problème :
@@ -104,7 +114,7 @@ cargo run -p rusty-home-zigbee --example listen -- adresse-du-courtier
 
 | Dossier | Contenu |
 | --- | --- |
-| `crates/automation` | Moteur d'automatisations, sans horloge ni réseau : déclencheurs, conditions, actions, délais et modes |
+| `crates/automation` | Moteur d'automatisations, sans horloge ni réseau : déclencheurs, conditions, actions, délais, modes, horaires, soleil et scènes |
 | `crates/link` | Ce que partagent Zigbee et Matter : changements, appareils physiques, santé et suivi des commandes |
 | `crates/matter` | Connexion à matterjs-server : appareils, ponts, valeurs, commandes, ajout et retrait, reconnexion |
 | `crates/model` | Plan, pièces, appareils, capacités, états, commandes et événements |

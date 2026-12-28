@@ -286,6 +286,24 @@ impl Accounts {
     }
 
     /// Change le mot de passe et ferme les autres sessions du compte.
+    /// Cette personne se dit à la maison.
+    pub(crate) async fn is_home(&self, id: i64) -> Result<bool, StoreError> {
+        let query = "SELECT home FROM account WHERE id = ?1";
+        self.store.run(move |connection| Ok(connection.query_row(query, [id], |row| row.get(0))?)).await
+    }
+
+    /// Note le retour ou le départ d'une personne.
+    pub(crate) async fn set_home(&self, id: i64, home: bool) -> Result<(), StoreError> {
+        let query = "UPDATE account SET home = ?2 WHERE id = ?1";
+        self.store.run(move |connection| Ok(connection.execute(query, (id, home))?)).await?;
+        Ok(())
+    }
+
+    /// Quelqu'un est à la maison, ou `None` sans aucun compte.
+    pub(crate) fn occupied(&self) -> Result<Option<bool>, StoreError> {
+        self.store.occupied()
+    }
+
     pub(crate) async fn change_password(
         &self,
         address: IpAddr,

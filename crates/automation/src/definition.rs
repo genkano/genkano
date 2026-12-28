@@ -2,6 +2,9 @@ use rusty_home_model::{Command, DeviceId, State};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::SceneId;
+use crate::calendar::{Days, Offset, Sun, TimeOfDay};
+
 const MAX_NAME: usize = 100;
 /// Déclencheurs, conditions et actions d'une automatisation, tous niveaux compris.
 const MAX_PARTS: usize = 500;
@@ -34,6 +37,24 @@ pub enum Invalid {
     /// La durée est nulle ou dépasse un jour.
     #[error("une durée va de 1 seconde à 24 heures")]
     Duration,
+    /// L'heure n'existe pas.
+    #[error("une heure s'écrit « 07:30 »")]
+    Time,
+    /// La plage horaire est vide.
+    #[error("les deux heures d'une plage doivent différer")]
+    EmptyRange,
+    /// Le décalage avec le soleil est trop long.
+    #[error("un décalage ne dépasse pas 6 heures")]
+    Offset,
+    /// La latitude ou la longitude n'existe pas.
+    #[error("ces coordonnées n'existent pas")]
+    Coordinates,
+    /// Le fuseau horaire est inconnu.
+    #[error("ce fuseau horaire est inconnu")]
+    TimeZone,
+    /// Une scène règle deux fois la même chose.
+    #[error("une scène ne règle chaque valeur qu'une fois")]
+    Twice,
     /// Le nombre d'exécutions est hors limites.
     #[error("le nombre d'exécutions va de 1 à {MAX_RUNS}")]
     Runs,
@@ -183,6 +204,33 @@ pub enum Trigger {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         held_s: Option<Seconds>,
     },
+    /// L'horloge passe par une heure.
+    Time {
+        /// L'heure locale.
+        at: TimeOfDay,
+        /// Les jours concernés.
+        #[serde(default, skip_serializing_if = "Days::every")]
+        days: Days,
+    },
+    /// Le soleil se lève ou se couche. Il faut connaître l'endroit de la maison.
+    Sun {
+        /// Le lever ou le coucher.
+        event: Sun,
+        /// Négatif pour se lancer avant.
+        #[serde(default)]
+        offset_min: Offset,
+        /// Les jours concernés.
+        #[serde(default, skip_serializing_if = "Days::every")]
+        days: Days,
+    },
+    /// La première personne rentre, ou la dernière part.
+    Presence {
+        /// `true` pour un retour, `false` pour un départ.
+        home: bool,
+        /// Le temps pendant lequel cela doit durer.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        held_s: Option<Seconds>,
+    },
 }
 
 /// Ce qui doit être vrai pour continuer. La valeur d'un appareil muet est
@@ -196,6 +244,26 @@ pub enum Condition {
         device: DeviceId,
         /// Le test à passer.
         test: Test,
+    },
+    /// L'heure locale est dans la plage, qui peut passer minuit.
+    Time {
+        /// Le début, compris.
+        after: TimeOfDay,
+        /// La fin, non comprise.
+        before: TimeOfDay,
+        /// Les jours où la plage commence.
+        #[serde(default, skip_serializing_if = "Days::every")]
+        days: Days,
+    },
+    /// Le soleil est levé ou couché.
+    Sun {
+        /// `true` s'il doit être levé.
+        up: bool,
+    },
+    /// Quelqu'un est à la maison, ou personne.
+    Presence {
+        /// `true` s'il faut quelqu'un.
+        home: bool,
     },
     /// Toutes sont vraies.
     All {
@@ -225,6 +293,11 @@ pub enum Action {
         /// L'ordre donné.
         #[serde(flatten)]
         command: Command,
+    },
+    /// Applique une scène.
+    Scene {
+        /// La scène voulue.
+        scene: SceneId,
     },
     /// Attend avant la suite.
     Wait {
@@ -298,10 +371,7 @@ impl TryFrom<RawAutomation> for Automation {
 
     fn try_from(raw: RawAutomation) -> Result<Self, Invalid> {
         let RawAutomation { name, enabled, mode, triggers, conditions, actions } = raw;
-        let name = name.trim().to_owned();
-        if name.is_empty() || name.chars().count() > MAX_NAME {
-            return Err(Invalid::Name);
-        }
+        let name = checked_name(&name)?;
         if triggers.is_empty() {
             return Err(Invalid::NoTrigger);
         }
@@ -326,6 +396,31 @@ impl Automation {
     pub fn name(&self) -> &str {
         &self.name
     }
+
+    /// Les scènes qu'elle applique.
+    pub fn scenes(&self) -> Vec<SceneId> {
+        let mut scenes = Vec::new();
+        collect_scenes(&self.actions, &mut scenes);
+        scenes
+    }
+}
+
+fn collect_scenes(actions: &[Action], scenes: &mut Vec<SceneId>) {
+    for action in actions {
+        match action {
+            Action::Scene { scene } => scenes.push(*scene),
+            Action::If { then, otherwise, .. } => {
+                collect_scenes(then, scenes);
+                collect_scenes(otherwise, scenes);
+            }
+            Action::Command { .. } | Action::Wait { .. } => {}
+        }
+    }
+}
+
+pub(crate) fn checked_name(name: &str) -> Result<String, Invalid> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > MAX_NAME { Err(Invalid::Name) } else { Ok(name.to_owned()) }
 }
 
 fn count_conditions(conditions: &[Condition], depth: usize) -> Result<usize, Invalid> {
@@ -334,7 +429,8 @@ fn count_conditions(conditions: &[Condition], depth: usize) -> Result<usize, Inv
     }
     conditions.iter().try_fold(conditions.len(), |total, condition| {
         let inside = match condition {
-            Condition::State { .. } => 0,
+            Condition::Time { after, before, .. } if after == before => return Err(Invalid::EmptyRange),
+            Condition::State { .. } | Condition::Time { .. } | Condition::Sun { .. } | Condition::Presence { .. } => 0,
             Condition::All { conditions } | Condition::Any { conditions } => count_conditions(conditions, depth + 1)?,
             Condition::Not { condition } => count_conditions(std::slice::from_ref(condition), depth + 1)?,
         };
@@ -348,7 +444,7 @@ fn count_actions(actions: &[Action], depth: usize) -> Result<usize, Invalid> {
     }
     actions.iter().try_fold(actions.len(), |total, action| {
         let inside = match action {
-            Action::Command { .. } | Action::Wait { .. } => 0,
+            Action::Command { .. } | Action::Scene { .. } | Action::Wait { .. } => 0,
             Action::If { condition, then, otherwise } => {
                 count_conditions(std::slice::from_ref(condition), depth + 1)?
                     + count_actions(then, depth + 1)?
@@ -377,14 +473,22 @@ mod tests {
             "triggers": [
                 {"on": "state", "device": "presence", "test": {"comparison": "equal", "capability": "occupancy", "value": true}, "held_s": 5},
                 {"on": "action", "device": "bouton", "action": "single"},
-                {"on": "availability", "device": "bouton", "available": false}
+                {"on": "availability", "device": "bouton", "available": false},
+                {"on": "time", "at": "07:30", "days": ["monday", "friday"]},
+                {"on": "time", "at": "22:00"},
+                {"on": "sun", "event": "sunset", "offset_min": -15},
+                {"on": "presence", "home": false, "held_s": 600}
             ],
             "conditions": [{"if": "not", "condition": {"if": "any", "conditions": [
-                {"if": "state", "device": "climat", "test": {"comparison": "above", "capability": "temperature", "value": -50}}
+                {"if": "state", "device": "climat", "test": {"comparison": "above", "capability": "temperature", "value": -50}},
+                {"if": "time", "after": "22:00", "before": "06:00"},
+                {"if": "sun", "up": true},
+                {"if": "presence", "home": false}
             ]}}],
             "actions": [
                 {"do": "command", "device": "lampe", "command": "set_brightness", "value": 30},
                 {"do": "wait", "seconds": 60},
+                {"do": "scene", "scene": 3},
                 {"do": "if",
                  "condition": {"if": "state", "device": "lampe", "test": {"comparison": "equal", "capability": "power", "value": true}},
                  "then": [{"do": "command", "device": "lampe", "command": "set_power", "value": false}]}
@@ -416,6 +520,9 @@ mod tests {
             ("mode", json!({"type": "parallel", "max": 0}), Invalid::Runs),
             ("mode", json!({"type": "queued", "max": 21}), Invalid::Runs),
             ("conditions", json!([deep]), Invalid::TooDeep),
+            ("conditions", json!([{"if": "time", "after": "08:00", "before": "08:00"}]), Invalid::EmptyRange),
+            ("triggers", json!([{"on": "time", "at": "8h"}]), Invalid::Time),
+            ("triggers", json!([{"on": "sun", "event": "sunrise", "offset_min": 361}]), Invalid::Offset),
             (
                 "conditions",
                 json!([{"if": "state", "device": "a", "test": {"comparison": "above", "capability": "power", "value": true}}]),
