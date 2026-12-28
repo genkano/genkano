@@ -33,6 +33,7 @@ L'installateur ajoute les dépendances absentes, compile Rusty Home, trouve la c
 - Le programme est dans `/opt/rusty-home`, les réglages dans `/etc/rusty-home` et les données dans `/var/lib/rusty-home`. Sur macOS, les deux derniers sont sous `/usr/local`.
 - Le courtier de Rusty Home écoute sur le port 18830 de cette machine, avec un mot de passe. Un autre Mosquitto garde son port et ses réglages.
 - Zigbee2MQTT et son Node.js ont une version fixe, vérifiée par empreinte. Pour changer Zigbee2MQTT, modifier `installer/zigbee2mqtt/package.json`, puis lancer `npm install --package-lock-only --ignore-scripts` dans ce dossier.
+- Une clé à puce EFR32MG21 et CH9102F, comme la Sonoff ZBDongle-E et ses copies, est reconnue à sa puce USB et réglée en `ember`. Son micrologiciel doit être EmberZNet 7.4 ou plus : l'installateur le dit s'il est trop ancien.
 - Le port n'est pas ouvert dans le pare-feu : l'installateur donne la commande.
 
 Une étiquette `v1.2.3`, égale à la version de `Cargo.toml`, publie sur GitHub des archives prêtes à l'emploi. `install.sh`, copié seul sur une machine, les télécharge au lieu de compiler. Tant que le dépôt est privé, il lui faut `gh auth login` ou `GITHUB_TOKEN`.

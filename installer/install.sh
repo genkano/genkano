@@ -99,6 +99,7 @@ detect_system() {
     esac
     SETTINGS=$ETC/install.conf
     BACKUPS=$VAR/sauvegardes
+    SYSFS=${RUSTY_HOME_SYSFS:-/sys}
     MQTT_CONFIG=$ETC
 }
 
@@ -382,6 +383,8 @@ parse_options() {
     PACKAGE=
     ONLY_IF_NEWER=
     YES=
+    new_coordinator=
+    new_adapter=
     PURGE=
     while [ $# -gt 0 ]; do
         case $1 in
@@ -391,8 +394,8 @@ parse_options() {
         esac
         case $1 in
             --address) ADDRESS=$2; shift ;;
-            --coordinator) COORDINATOR=$2; MODE=zigbee; shift ;;
-            --adapter) ADAPTER=$2; shift ;;
+            --coordinator) COORDINATOR=$2; new_coordinator=1; MODE=zigbee; shift ;;
+            --adapter) ADAPTER=$2; new_adapter=1; shift ;;
             --broker)
                 MODE=courtier
                 BROKER=$2
@@ -412,6 +415,8 @@ parse_options() {
         esac
         shift
     done
+    # Le type d'une ancienne clé ne vaut pas pour une nouvelle.
+    if [ -n "$new_coordinator" ] && [ -z "$new_adapter" ]; then ADAPTER=; fi
     case $ADDRESS in
         *[!0-9.:]* | :* | *: | *:*:*) die "adresse invalide : $ADDRESS (par exemple 0.0.0.0:8420)" ;;
         *:*) ;;
@@ -431,7 +436,8 @@ parse_options() {
 # Une clé par ligne. Le nom by-id ne change pas quand on déplace la clé.
 list_coordinators() {
     if [ "$OS" = macos ]; then
-        set -- /dev/cu.usbserial* /dev/cu.usbmodem* /dev/cu.SLAB_USBtoUART* /dev/cu.wchusbserial*
+        # Zigbee2MQTT ne reconnaît une clé que sous son nom « tty ».
+        set -- /dev/tty.usbserial* /dev/tty.usbmodem* /dev/tty.SLAB_USBtoUART* /dev/tty.wchusbserial*
     elif [ -d /dev/serial/by-id ]; then
         set -- /dev/serial/by-id/*
     else
@@ -457,6 +463,33 @@ find_coordinator() {
             *) COORDINATOR=$(printf '%s\n' "$ports" | sed -n "${answer}p") ;;
         esac
     fi
+}
+
+# Le fabricant et le modèle USB d'un port, par exemple 1a86:55d4.
+usb_id() {
+    if [ "$OS" = macos ]; then
+        # macOS ne relie pas simplement un port à sa puce : ne conclure que s'il est seul.
+        [ "$(list_coordinators | wc -l)" -eq 1 ] || return 0
+        ! ioreg -p IOUSB -l -w 0 | grep -q '"idProduct" = 21972' || echo 1a86:55d4
+        return
+    fi
+    folder=$(readlink -f "$SYSFS/class/tty/$(basename "$(readlink -f "$1")")/device" 2>/dev/null) || return 0
+    # Selon le pilote, la puce est un à trois dossiers plus haut.
+    while [ -n "$folder" ] && [ "$folder" != / ]; do
+        if [ -f "$folder/idVendor" ]; then
+            echo "$(cat "$folder/idVendor"):$(cat "$folder/idProduct")"
+            return
+        fi
+        folder=$(dirname "$folder")
+    done
+}
+
+# Zigbee2MQTT reconnaît une clé à sa puce USB et à son nom. Les copies de la Sonoff
+# ZBDongle-E ont la même puce, mais pas toujours le nom : le type est alors donné ici.
+find_adapter() {
+    case $COORDINATOR in /dev/*) ;; *) return 0 ;; esac
+    [ -z "$ADAPTER" ] && [ -e "$COORDINATOR" ] || return 0
+    case $(usb_id "$COORDINATOR") in 1a86:55d4) ADAPTER=ember ;; esac
 }
 
 check_coordinator() {
@@ -623,7 +656,7 @@ describe_plan() {
         zigbee)
             check_coordinator
             if [ -n "$COORDINATOR" ]; then
-                ok "clé Zigbee : $COORDINATOR"
+                ok "clé Zigbee : $COORDINATOR${ADAPTER:+, de type $ADAPTER}"
             else
                 note "aucune clé Zigbee choisie : Zigbee2MQTT attendra « rusty-homectl coordinator »"
             fi
@@ -929,14 +962,18 @@ advanced:
   ext_pan_id: GENERATE
   log_output:
     - console
+  log_namespaced_levels:
+    z2m:mqtt: warning
 EOF
         )
         chown "$ZIGBEE_USER" "$configuration"
     fi
     file=$ETC/rusty-home-zigbee.sh
-    # launchd ne limite pas la taille du journal : n'y garder que les problèmes.
-    level=
-    [ "$INIT" != launchd ] || level=warning
+    # Sans réglage, Zigbee2MQTT garde le type de la clé précédente dans son fichier.
+    if [ -z "$ADAPTER" ] && grep -q '^  adapter:' "$configuration"; then
+        sed '/^serial:/,/^[^ ]/{/^  adapter:/d;}' "$configuration" >"$WORK/configuration.yaml"
+        cat "$WORK/configuration.yaml" >"$configuration"
+    fi
     (
         umask 077
         cat >"$file" <<EOF
@@ -949,7 +986,6 @@ export ZIGBEE2MQTT_CONFIG_MQTT_USER=rusty-home
 export ZIGBEE2MQTT_CONFIG_MQTT_PASSWORD=$LOCAL_PASSWORD
 export ZIGBEE2MQTT_CONFIG_SERIAL_PORT=$(quote "$COORDINATOR")
 ${ADAPTER:+export ZIGBEE2MQTT_CONFIG_SERIAL_ADAPTER=$ADAPTER}
-${level:+export ZIGBEE2MQTT_CONFIG_ADVANCED_LOG_LEVEL=$level}
 cd $OPT/current/zigbee2mqtt/node_modules/zigbee2mqtt
 exec $OPT/current/node index.js
 EOF
@@ -984,6 +1020,52 @@ start_all() {
         fi
     fi
     service_start rusty-home
+}
+
+# La dernière ligne de démarrage du journal, et le journal depuis cette ligne.
+zigbee_start_line() { service_log rusty-home-zigbee 500 2>/dev/null | grep 'Starting Zigbee2MQTT' | tail -n 1 || true; }
+zigbee_last_run() {
+    service_log rusty-home-zigbee 500 2>/dev/null |
+        awk '/Starting Zigbee2MQTT with/ { text = "" } { text = text $0 "\n" } END { printf "%s", text }'
+}
+
+# explain_zigbee LIGNE : attend que Zigbee2MQTT parle à la clé, ou dit pourquoi il n'y arrive pas.
+# LIGNE est la ligne de démarrage d'avant, pour ne pas lire un ancien échec.
+explain_zigbee() {
+    say "Connexion à la clé Zigbee"
+    tries=0
+    while [ "$tries" -lt 60 ]; do
+        tries=$((tries + 1))
+        sleep 1
+        line=$(zigbee_start_line)
+        [ -n "$line" ] && [ "$line" != "$1" ] || continue
+        run=$(zigbee_last_run)
+        case $run in
+            *"zigbee-herdsman started"*)
+                ok "la clé Zigbee répond"
+                return
+                ;;
+            *"Failed to start zigbee-herdsman"*)
+                # La raison s'écrit juste après, et le service attend 5 secondes avant de recommencer.
+                sleep 1
+                run=$(zigbee_last_run)
+                break
+                ;;
+        esac
+    done
+    case ${run:-} in
+        *"EZSP protocol version"*"is not supported"*)
+            note "la clé Zigbee répond, mais son micrologiciel est trop ancien pour Zigbee2MQTT : il faut EmberZNet 7.4 ou plus."
+            say "    Avant de le changer, vérifier le modèle exact : un mauvais fichier peut rendre la clé inutilisable."
+            say "    https://www.zigbee2mqtt.io/guide/adapters/emberznet.html"
+            ;;
+        *"USB adapter discovery error"*)
+            note "Zigbee2MQTT ne reconnaît pas cette clé. Donner son type : rusty-homectl coordinator $COORDINATOR --adapter TYPE"
+            ;;
+        *"ermission denied"*) note "le compte $ZIGBEE_USER n'a pas le droit d'ouvrir $COORDINATOR" ;;
+        *) note "la clé Zigbee ne répond pas. La débrancher 30 secondes, puis la rebrancher. Si cela continue, vérifier son type avec --adapter." ;;
+    esac
+    say "    Détails : rusty-homectl logs rusty-home-zigbee"
 }
 
 # Le serveur répond-il ? Le certificat est le nôtre, et l'adresse est locale.
@@ -1104,7 +1186,10 @@ cmd_install() {
         esac
     fi
     step "Vérifications"
-    [ "$MODE" != zigbee ] || find_coordinator
+    if [ "$MODE" = zigbee ]; then
+        find_coordinator
+        find_adapter
+    fi
     check_machine
     check_dependencies
     describe_plan
@@ -1131,6 +1216,7 @@ cmd_install() {
 
     step "Démarrage"
     PREVIOUS=$(readlink "$OPT/current" 2>/dev/null || true)
+    line_before=$(zigbee_start_line)
     RESTART_ZIGBEE=
     choose_mqtt_folder
     before=$(zigbee_state "$OPT/current")
@@ -1155,6 +1241,7 @@ cmd_install() {
     ln -sf "$OPT/current/install.sh" "$CONTROL"
     prune
     ok "Rusty Home répond"
+    if [ "$MODE" = zigbee ] && [ -n "$COORDINATOR" ] && [ -n "$RESTART_ZIGBEE" ]; then explain_zigbee "$line_before"; fi
     step "Rusty Home $VERSION est en marche"
     show_access
     warn_firewall
@@ -1168,7 +1255,10 @@ cmd_check() {
     parse_options "$@"
     detect_origin
     YES=1
-    [ "$MODE" != zigbee ] || find_coordinator
+    if [ "$MODE" = zigbee ]; then
+        find_coordinator
+        find_adapter
+    fi
     check_machine
     check_dependencies
     describe_plan
@@ -1286,18 +1376,22 @@ cmd_coordinator() {
         '' | --*) ;;
         *) port=$1; shift ;;
     esac
-    installed "$@"
+    load_settings
     [ "$MODE" = zigbee ] || die "cette installation n'utilise pas sa propre clé Zigbee"
-    COORDINATOR=$port
+    # Une clé peut en remplacer une autre : son type est cherché de nouveau.
+    installed --coordinator "$port" "$@"
     find_coordinator
     [ -n "$COORDINATOR" ] || die "aucune clé Zigbee trouvée, ou plusieurs. Ports branchés : $(list_coordinators | tr '\n' ' ')"
+    find_adapter
     check_coordinator
     allow_coordinator
+    ok "clé Zigbee : $COORDINATOR${ADAPTER:+, de type $ADAPTER}"
+    line_before=$(zigbee_start_line)
+    service_stop rusty-home-zigbee
     save_settings
     write_zigbee
     service_start rusty-home-zigbee
-    ok "clé Zigbee : $COORDINATOR"
-    say "  Suivre son démarrage : rusty-homectl logs rusty-home-zigbee"
+    explain_zigbee "$line_before"
 }
 
 cmd_uninstall() {

@@ -15,7 +15,8 @@ esac
 work=$(mktemp -d)
 # Sous macOS, Homebrew lit les archives avec un autre compte que root.
 chmod 755 "$work"
-trap 'rm -rf "$work"' EXIT
+fake=
+trap 'rm -rf "$work"; [ -z "$fake" ] || kill "$fake"' EXIT
 
 title() { printf '\n######## %s\n' "$*"; }
 fail() { echo "ÉCHEC : $*" >&2; exit 1; }
@@ -59,8 +60,22 @@ expect 20 "$answer"
 expect signed_out "$(api "$url/session")"
 
 title "Clé Zigbee"
-# Un port qui n'est pas une clé : Zigbee2MQTT doit démarrer et le dire.
-"$control" coordinator /dev/null --adapter zstack
+if [ "$(uname -s)" = Linux ]; then
+    # /dev/null passe pour une copie de la ZBDongle-E : même puce USB, sans le nom.
+    mkdir -p "$work/sys/usb/1-1/1-1:1.0" "$work/sys/class/tty/null"
+    echo 1a86 >"$work/sys/usb/1-1/idVendor"
+    echo 55d4 >"$work/sys/usb/1-1/idProduct"
+    ln -s "$work/sys/usb/1-1/1-1:1.0" "$work/sys/class/tty/null/device"
+    answer=$(RUSTY_HOME_SYSFS=$work/sys "$control" coordinator /dev/null)
+    expect "de type ember" "$answer"
+    expect "la clé Zigbee ne répond pas" "$answer"
+fi
+answer=$("$control" coordinator /dev/null)
+expect "ne reconnaît pas cette clé" "$answer"
+/opt/rusty-home/current/node "$(dirname "$0")/test-coordinator.cjs" 18831 &
+fake=$!
+answer=$("$control" coordinator tcp://127.0.0.1:18831 --adapter ember)
+expect "micrologiciel est trop ancien" "$answer"
 ! "$control" logs rusty-home-mqtt | grep -iE "warning|error" || fail "le courtier se plaint"
 tries=0
 until "$control" logs rusty-home-zigbee | grep -q "Starting Zigbee2MQTT" &&
@@ -69,6 +84,9 @@ until "$control" logs rusty-home-zigbee | grep -q "Starting Zigbee2MQTT" &&
     [ "$tries" -lt 40 ] || { "$control" logs rusty-home-zigbee; fail "Zigbee2MQTT ne démarre pas"; }
     sleep 1
 done
+
+# Un port qui n'est pas une clé, pour la suite.
+"$control" coordinator /dev/null --adapter zstack
 
 title "Mise à jour"
 repack 9.0.0
