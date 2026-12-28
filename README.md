@@ -51,7 +51,7 @@ cargo run -p rusty-home-zigbee --example ecouter -- adresse-du-courtier
 | --- | --- |
 | `crates/model` | Plan, pièces, appareils, capacités, états, commandes et événements |
 | `crates/server` | Programme `rusty-home` : état de la maison, comptes, sauvegarde SQLite, historique, connexion chiffrée, API `/api/v1` et interface |
-| `crates/sim` | Maison simulée de 20 pièces et 502 entités, toujours identique pour une même graine |
+| `crates/sim` | Maison simulée de 20 pièces et 549 entités, toujours identique pour une même graine |
 | `crates/zigbee` | Connexion à Zigbee2MQTT par MQTT : appareils, valeurs, commandes, ajout et retrait, reconnexion |
 | `ui` | Interface SvelteKit et système visuel Plan vivant |
 

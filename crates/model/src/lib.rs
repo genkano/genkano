@@ -13,10 +13,10 @@ mod state;
 mod value;
 
 pub use command::{Command, CommandRecord, CommandStatus, InvalidTransition};
-pub use device::{Device, Placement};
+pub use device::{Device, InvalidThermostat, Placement, Thermostat};
 pub use event::{Event, EventKind};
 pub use home::{Home, HomeError, Plan};
 pub use id::{CommandId, DeviceId, EmptyId, FloorId, RoomId};
 pub use plan::{Floor, PlanError, Position, Rect, Room};
-pub use state::{Capability, DeviceStates, State, UnsupportedCapability};
-pub use value::{Celsius, Mired, OutOfRange, Percent, Watts};
+pub use state::{Capability, DeviceStates, HeatingMode, State, UnsupportedCapability};
+pub use value::{Celsius, Lux, Mired, OutOfRange, Percent, Watts};

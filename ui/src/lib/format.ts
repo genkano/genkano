@@ -1,4 +1,4 @@
-import type { MeasureCapability, State } from './model';
+import type { HeatingMode, LastAction, MeasureCapability, State } from './model';
 
 const decimal = new Intl.NumberFormat('fr', {
 	minimumFractionDigits: 1,
@@ -17,6 +17,12 @@ export function amount(capability: MeasureCapability, value: number): string {
 	}
 }
 
+export const MODES: Record<HeatingMode, string> = {
+	off: 'Arrêt',
+	auto: 'Auto',
+	heat: 'Manuel'
+};
+
 /** Une valeur en quelques mots, par exemple « 21,4 °C ». */
 export function describe(state: State): string {
 	switch (state.capability) {
@@ -24,6 +30,20 @@ export function describe(state: State): string {
 			return state.value ? 'Allumé' : 'Éteint';
 		case 'lock':
 			return state.value ? 'Verrouillé' : 'Déverrouillé';
+		case 'lock_jammed':
+			return state.value ? 'Pêne bloqué' : 'Pêne libre';
+		case 'heating':
+			return state.value ? 'Chauffe' : 'Au repos';
+		case 'heating_mode':
+			return MODES[state.value];
+		case 'smoke':
+			return state.value ? 'Fumée détectée' : 'Pas de fumée';
+		case 'carbon_monoxide':
+			return state.value ? 'Monoxyde de carbone détecté' : 'Pas de monoxyde de carbone';
+		case 'water_leak':
+			return state.value ? 'Fuite d’eau détectée' : 'Pas de fuite';
+		case 'illuminance':
+			return `${state.value} lux`;
 		case 'occupancy':
 			return state.value ? 'Présence' : 'Personne';
 		case 'contact':
@@ -44,4 +64,57 @@ export function describe(state: State): string {
 		case 'battery':
 			return `Pile ${state.value} %`;
 	}
+}
+
+/** Les mots courants des actions de Zigbee2MQTT. */
+const GESTURES: Record<string, string> = {
+	single: 'appui simple',
+	double: 'appui double',
+	triple: 'appui triple',
+	quadruple: 'appui quadruple',
+	many: 'appuis multiples',
+	hold: 'appui long',
+	long: 'appui long',
+	press: 'appui',
+	release: 'relâché',
+	on: 'marche',
+	off: 'arrêt',
+	toggle: 'bascule',
+	up: 'plus',
+	down: 'moins',
+	left: 'gauche',
+	right: 'droite',
+	open: 'ouvrir',
+	close: 'fermer',
+	stop: 'fin',
+	brightness: 'luminosité',
+	color: 'couleur',
+	temperature: 'température',
+	arrow: 'flèche',
+	button: 'bouton',
+	recall: 'scène',
+	shake: 'secoué'
+};
+/** Des mots sans intérêt pour la personne. */
+const SILENT = ['move', 'step', 'click'];
+
+/** Une action en français, par exemple « Bouton 1, appui double » pour `1_double`. */
+export function gesture(action: string): string {
+	const words = action
+		.split('_')
+		.filter((word) => word && !SILENT.includes(word))
+		.map((word) => GESTURES[word] ?? word);
+	if (/^\d+$/.test(words[0] ?? '') && words.length > 1) words[0] = `bouton ${words[0]},`;
+	const text = words.join(' ') || action;
+	return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+const time = new Intl.DateTimeFormat('fr', { hour: '2-digit', minute: '2-digit' });
+const day = new Intl.DateTimeFormat('fr', { day: 'numeric', month: 'long' });
+
+/** Le dernier appui, avec le jour s'il ne date pas d'aujourd'hui. */
+export function lastPress({ at_ms, action }: LastAction, now = new Date()): string {
+	const at = new Date(at_ms);
+	const date = at.toDateString() === now.toDateString() ? '' : `le ${day.format(at)} `;
+	return `${gesture(action)}, ${date}à ${time.format(at)}`;
 }

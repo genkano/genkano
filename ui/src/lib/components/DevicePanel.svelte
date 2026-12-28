@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Connection } from '#lib/connection.svelte.ts';
-	import { describe } from '#lib/format.ts';
-	import { isOn, numberOf, switchOf } from '#lib/live.ts';
+	import { describe, MODES } from '#lib/format.ts';
+	import { heatingModeOf, isOn, numberOf, switchOf } from '#lib/live.ts';
 	import type { Capability, Device } from '#lib/model.ts';
 	import { Setting } from '#lib/setting.svelte.ts';
 	import Slider from './Slider.svelte';
@@ -19,6 +19,11 @@
 	const disabled = $derived(!connection.ready || !available);
 	const on = $derived(isOn(live, device.id));
 	const locked = $derived(switchOf(live, device.id, 'lock'));
+	const jammed = $derived(switchOf(live, device.id, 'lock_jammed') === true);
+	const mode = $derived(heatingModeOf(live, device.id));
+	const thermostat = $derived(device.thermostat ?? { min: 50, max: 350, step: 5, modes: [] });
+	/** Déverrouiller une porte demande une confirmation. */
+	let unlocking = $state(false);
 	const has = (capability: Capability) => device.capabilities.includes(capability);
 	const busy = () => Object.values(live.pending).includes(device.id);
 
@@ -50,11 +55,16 @@
 		mode: 'end'
 	});
 
+	function setLock(value: boolean) {
+		unlocking = false;
+		connection.send(device.id, { command: 'set_lock', value });
+	}
+
 	/** Les mesures de l'appareil, sans ce que le panneau montre déjà. */
 	const measures = $derived(
 		(live.states[device.id] ?? [])
 			.filter(({ capability }) =>
-				['temperature', 'consumption', 'battery', 'humidity'].includes(capability)
+				['temperature', 'heating', 'consumption', 'battery', 'humidity'].includes(capability)
 			)
 			.map(describe)
 	);
@@ -104,10 +114,40 @@
 		<Stepper
 			label="Température voulue"
 			value={describe({ capability: 'temperature', value: heating.value })}
-			{disabled}
-			onchange={(direction) =>
-				heating.set(Math.min(Math.max(heating.value + direction * 5, 50), 350))}
+			disabled={disabled || mode === 'off'}
+			onchange={(direction) => {
+				const { min, max, step } = thermostat;
+				heating.set(Math.min(Math.max(heating.value + direction * step, min), max));
+			}}
 		/>
+	{/if}
+
+	{#if has('heating_mode')}
+		<div class="actions" role="group" aria-label="Mode de chauffage">
+			{#each thermostat.modes as choice (choice)}
+				<button
+					type="button"
+					class={{ main: mode === choice }}
+					aria-pressed={mode === choice}
+					{disabled}
+					onclick={() => connection.send(device.id, { command: 'set_heating_mode', value: choice })}
+				>
+					{MODES[choice]}
+				</button>
+			{/each}
+		</div>
+	{/if}
+
+	{#if has('lock')}
+		<p role="status">
+			{#if jammed}
+				Le pêne est bloqué. Vérifie que la porte est bien fermée.
+			{:else if unlocking && locked !== false}
+				La porte pourra être ouverte de l’extérieur.
+			{:else if locked !== undefined}
+				{describe({ capability: 'lock', value: locked })}
+			{/if}
+		</p>
 	{/if}
 
 	<div class="actions">
@@ -140,13 +180,21 @@
 			</button>
 		{/if}
 		{#if has('lock')}
-			<button
-				type="button"
-				{disabled}
-				onclick={() => connection.send(device.id, { command: 'set_lock', value: locked !== true })}
-			>
-				{locked === true ? 'Déverrouiller' : 'Verrouiller'}
-			</button>
+			{#if locked !== false && unlocking}
+				<button type="button" onclick={() => (unlocking = false)}>Annuler</button>
+				<button type="button" class="main" {disabled} onclick={() => setLock(false)}>
+					Confirmer
+				</button>
+			{:else}
+				{#if locked !== false}
+					<button type="button" {disabled} onclick={() => (unlocking = true)}>Déverrouiller</button>
+				{/if}
+				{#if locked !== true || jammed}
+					<button type="button" class="main" {disabled} onclick={() => setLock(true)}>
+						Verrouiller
+					</button>
+				{/if}
+			{/if}
 		{/if}
 	</div>
 </section>
@@ -179,6 +227,10 @@
 		grid-auto-columns: minmax(0, 1fr);
 		grid-auto-flow: column;
 		gap: var(--space-3);
+	}
+
+	.actions:empty {
+		display: none;
 	}
 
 	button {

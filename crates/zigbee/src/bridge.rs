@@ -9,7 +9,7 @@ use rusty_home_model::{
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use crate::exposes::{Announced, Unit};
+use crate::exposes::{ACTION, Announced, Unit};
 use crate::network::{Network, Request, RequestError, valid_name};
 
 /// Délai de confirmation habituel.
@@ -126,6 +126,16 @@ impl Bridge {
     /// La connexion au courtier est perdue.
     pub fn disconnected(&mut self, now_ms: u64) -> Vec<Output> {
         self.set_online(false, now_ms)
+    }
+
+    /// Traite un message que le courtier avait gardé. Ses valeurs comptent,
+    /// mais personne ne vient d'appuyer sur un bouton.
+    pub fn retained(&mut self, topic: &str, payload: &[u8], now_ms: u64) -> Vec<Output> {
+        let mut out = self.message(topic, payload, now_ms);
+        out.retain(|output| {
+            !matches!(output, Output::Update(Update::Event(Event { kind: EventKind::ActionTriggered(_), .. })))
+        });
+        out
     }
 
     /// Traite un message du courtier. Un message inconnu est ignoré.
@@ -370,8 +380,12 @@ impl Bridge {
             return Vec::new();
         };
         let mut out = Vec::new();
+        let action = payload.get(ACTION).and_then(Value::as_str).filter(|action| !action.is_empty());
         for unit in &node.units {
             let id = &unit.device.id;
+            if let Some(action) = action.filter(|_| !unit.device.actions.is_empty()) {
+                out.push(event(id, EventKind::ActionTriggered(action.into()), now_ms));
+            }
             for (&capability, channel) in &unit.channels {
                 let value = payload.get(&channel.property);
                 let Some(state) = value.and_then(|value| channel.decode(capability, value)) else { continue };
@@ -758,5 +772,19 @@ mod tests {
             assert!(bridge.message(topic, b"\xff{", 0).is_empty(), "{topic}");
         }
         assert_eq!(bridge.nodes.len(), 9);
+    }
+
+    #[test]
+    fn a_button_press_is_an_event_each_time() {
+        let mut bridge = ready();
+        let press = br#"{"action":"brightness_move_up"}"#;
+        for _ in 0..2 {
+            let out = bridge.message("z/telecommande", press, 5);
+            let kind = EventKind::ActionTriggered("brightness_move_up".into());
+            assert!(matches!(&out[..], [Output::Update(Update::Event(event))] if event.kind == kind), "{out:?}");
+        }
+        assert!(bridge.message("z/telecommande", br#"{"action":""}"#, 5).is_empty());
+        assert!(bridge.message("z/meteo", press, 5).is_empty());
+        assert!(bridge.retained("z/telecommande", press, 5).is_empty());
     }
 }

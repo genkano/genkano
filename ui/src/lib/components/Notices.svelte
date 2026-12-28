@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { getConnection } from '#lib/connection.svelte.ts';
+	import { dangersOf } from '#lib/room.ts';
 
 	const connection = getConnection();
 	const { live, status } = $derived(connection);
@@ -11,7 +12,13 @@
 				? 'Zigbee2MQTT ne répond pas. Les valeurs affichées peuvent être anciennes.'
 				: null
 	);
+
+	const dangers = $derived(dangersOf(live));
 </script>
+
+<div role="alert">
+	{#each dangers as danger (danger)}<p class="danger">{danger}</p>{/each}
+</div>
 
 <div role="status">
 	{#if notice}
@@ -37,6 +44,12 @@
 		border-radius: var(--radius);
 		background: var(--panel);
 		color: var(--on-panel);
+	}
+
+	.danger {
+		background: var(--alarm);
+		color: var(--on-alarm);
+		font-weight: var(--strong);
 	}
 
 	button {

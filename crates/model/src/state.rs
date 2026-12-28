@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::{Celsius, Mired, Percent, Watts};
+use crate::{Celsius, Lux, Mired, Percent, Watts};
 
 /// Ce qu'un appareil sait faire ou mesurer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -19,8 +19,14 @@ pub enum Capability {
     CoverPosition,
     /// Régler une consigne de chauffage.
     TargetTemperature,
+    /// Choisir le mode de chauffage.
+    HeatingMode,
     /// Verrouiller.
     Lock,
+    /// Savoir si le radiateur chauffe en ce moment.
+    Heating,
+    /// Détecter un pêne bloqué.
+    LockJammed,
     /// Mesurer la température.
     Temperature,
     /// Mesurer l'humidité.
@@ -29,10 +35,30 @@ pub enum Capability {
     Occupancy,
     /// Détecter l'ouverture d'une porte ou d'une fenêtre.
     Contact,
+    /// Détecter de la fumée.
+    Smoke,
+    /// Détecter du monoxyde de carbone.
+    CarbonMonoxide,
+    /// Détecter une fuite d'eau.
+    WaterLeak,
+    /// Mesurer l'éclairement.
+    Illuminance,
     /// Mesurer la puissance consommée.
     Consumption,
     /// Mesurer la charge de la pile.
     Battery,
+}
+
+/// Le mode d'un chauffage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HeatingMode {
+    /// Arrêté. L'appareil garde souvent une protection contre le gel.
+    Off,
+    /// Suit le programme de l'appareil.
+    Auto,
+    /// Suit la consigne.
+    Heat,
 }
 
 /// La valeur d'une capacité. Chaque variante correspond à une [`Capability`].
@@ -49,8 +75,14 @@ pub enum State {
     CoverPosition(Percent),
     /// Consigne de chauffage.
     TargetTemperature(Celsius),
+    /// Mode de chauffage.
+    HeatingMode(HeatingMode),
     /// `true` si la serrure est verrouillée.
     Lock(bool),
+    /// `true` si le radiateur chauffe en ce moment.
+    Heating(bool),
+    /// `true` si le pêne est bloqué entre deux positions.
+    LockJammed(bool),
     /// Température mesurée.
     Temperature(Celsius),
     /// Humidité relative.
@@ -59,6 +91,14 @@ pub enum State {
     Occupancy(bool),
     /// `true` si la porte ou la fenêtre est ouverte.
     Contact(bool),
+    /// `true` s'il y a de la fumée.
+    Smoke(bool),
+    /// `true` s'il y a du monoxyde de carbone.
+    CarbonMonoxide(bool),
+    /// `true` s'il y a de l'eau.
+    WaterLeak(bool),
+    /// Éclairement.
+    Illuminance(Lux),
     /// Puissance consommée.
     Consumption(Watts),
     /// Charge de la pile.
@@ -74,11 +114,18 @@ impl State {
             Self::ColorTemperature(_) => Capability::ColorTemperature,
             Self::CoverPosition(_) => Capability::CoverPosition,
             Self::TargetTemperature(_) => Capability::TargetTemperature,
+            Self::HeatingMode(_) => Capability::HeatingMode,
             Self::Lock(_) => Capability::Lock,
+            Self::Heating(_) => Capability::Heating,
+            Self::LockJammed(_) => Capability::LockJammed,
             Self::Temperature(_) => Capability::Temperature,
             Self::Humidity(_) => Capability::Humidity,
             Self::Occupancy(_) => Capability::Occupancy,
             Self::Contact(_) => Capability::Contact,
+            Self::Smoke(_) => Capability::Smoke,
+            Self::CarbonMonoxide(_) => Capability::CarbonMonoxide,
+            Self::WaterLeak(_) => Capability::WaterLeak,
+            Self::Illuminance(_) => Capability::Illuminance,
             Self::Consumption(_) => Capability::Consumption,
             Self::Battery(_) => Capability::Battery,
         }

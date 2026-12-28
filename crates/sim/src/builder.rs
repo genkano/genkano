@@ -1,8 +1,10 @@
+use std::collections::BTreeSet;
 use std::error::Error;
+use std::num::NonZeroU16;
 
 use rusty_home_model::{
-    Capability, Celsius, Device, DeviceId, Floor, FloorId, Home, Mired, OutOfRange, Percent, Placement, Position, Rect,
-    Room, RoomId, State, Watts,
+    Capability, Celsius, Device, DeviceId, Floor, FloorId, HeatingMode, Home, Lux, Mired, OutOfRange, Percent,
+    Placement, Position, Rect, Room, RoomId, State, Thermostat, Watts,
 };
 
 use crate::rng::Rng;
@@ -50,8 +52,11 @@ const FLOORS: [(Label, [RoomPlan; 10]); 2] = [
     ),
 ];
 
+/// Identifiant, nom, place en pourcentage de la pièce et capacités.
+type Furnishing = (&'static str, &'static str, u32, u32, &'static [Capability]);
+
 /// Les appareils de chaque pièce, avec leur place en pourcentage de la pièce.
-const DEVICES: [(&str, &str, u32, u32, &[Capability]); 10] = {
+const DEVICES: [Furnishing; 10] = {
     use Capability::*;
     [
         ("plafonnier", "Plafonnier", 50, 45, &[Power, Brightness, ColorTemperature]),
@@ -63,9 +68,23 @@ const DEVICES: [(&str, &str, u32, u32, &[Capability]); 10] = {
         ("climat", "Capteur de climat", 5, 88, &[Temperature, Humidity, Battery]),
         ("presence", "Détecteur de présence", 95, 95, &[Occupancy, Battery]),
         ("fenetre", "Contact de fenêtre", 50, 2, &[Contact, Battery]),
-        ("radiateur", "Radiateur", 5, 25, &[TargetTemperature, Temperature, Battery]),
+        ("radiateur", "Radiateur", 5, 25, &[TargetTemperature, HeatingMode, Heating, Temperature, Battery]),
     ]
 };
+
+/// Les appareils d'une seule pièce : la pièce, puis l'appareil.
+const EXTRAS: [(&str, Furnishing); 4] = {
+    use Capability::*;
+    [
+        ("entree", ("serrure", "Serrure", 2, 50, &[Lock, LockJammed, Battery])),
+        ("palier", ("fumee", "Détecteur de fumée", 50, 50, &[Smoke, CarbonMonoxide, Battery])),
+        ("salle-de-bain", ("fuite", "Détecteur de fuite", 60, 80, &[WaterLeak, Battery])),
+        ("salon", ("telecommande", "Télécommande", 60, 70, &[Battery])),
+    ]
+};
+
+/// Ce que la télécommande annonce.
+const ACTIONS: [&str; 4] = ["on", "off", "brightness_move_up", "brightness_move_down"];
 
 pub(crate) fn build() -> Result<Home, Box<dyn Error>> {
     let mut home = Home::default();
@@ -83,9 +102,12 @@ pub(crate) fn build() -> Result<Home, Box<dyn Error>> {
         for (id, name, dx, dy, capabilities) in DEVICES {
             home.add_device(device(room, id, name, dx, dy, capabilities)?)?;
         }
-        if room.id.as_str() == "entree" {
-            let lock = [Capability::Lock, Capability::Battery];
-            home.add_device(device(room, "serrure", "Serrure", 2, 50, &lock)?)?;
+        for (_, (id, name, dx, dy, capabilities)) in EXTRAS.into_iter().filter(|extra| extra.0 == room.id.as_str()) {
+            let mut device = device(room, id, name, dx, dy, capabilities)?;
+            if id == "telecommande" {
+                device.actions = ACTIONS.map(str::to_owned).into();
+            }
+            home.add_device(device)?;
         }
     }
     Ok(home)
@@ -99,6 +121,9 @@ fn device(
     dy: u32,
     capabilities: &[Capability],
 ) -> Result<Device, Box<dyn Error>> {
+    let modes = BTreeSet::from([HeatingMode::Off, HeatingMode::Auto, HeatingMode::Heat]);
+    let step = NonZeroU16::new(5).ok_or("un pas nul")?;
+    let thermostat = Thermostat::new(Celsius::new(50)?, Celsius::new(300)?, step, modes)?;
     Ok(Device {
         id: DeviceId::new(format!("{}.{id}", room.id))?,
         name: name.into(),
@@ -110,6 +135,8 @@ fn device(
             },
         }),
         capabilities: capabilities.iter().copied().collect(),
+        thermostat: capabilities.contains(&Capability::TargetTemperature).then_some(thermostat),
+        actions: BTreeSet::new(),
     })
 }
 
@@ -120,7 +147,15 @@ pub(crate) fn initial_state(capability: Capability, rng: &mut Rng) -> Result<Sta
         Capability::ColorTemperature => State::ColorTemperature(Mired::try_from(rng.between(200, 450))?),
         Capability::CoverPosition => State::CoverPosition(Percent::try_from(rng.between(0, 100))?),
         Capability::TargetTemperature => State::TargetTemperature(Celsius::new(200)?),
+        Capability::HeatingMode => State::HeatingMode(HeatingMode::Heat),
         Capability::Lock => State::Lock(true),
+        // Corrigé dès que la consigne et la température sont connues.
+        Capability::Heating => State::Heating(false),
+        Capability::LockJammed => State::LockJammed(false),
+        Capability::Smoke => State::Smoke(false),
+        Capability::CarbonMonoxide => State::CarbonMonoxide(false),
+        Capability::WaterLeak => State::WaterLeak(false),
+        Capability::Illuminance => State::Illuminance(Lux::try_from(rng.between(0, 500))?),
         Capability::Temperature => State::Temperature(Celsius::try_from(rng.between(180, 230))?),
         Capability::Humidity => State::Humidity(Percent::try_from(rng.between(35, 60))?),
         Capability::Occupancy => State::Occupancy(rng.below(4) == 0),

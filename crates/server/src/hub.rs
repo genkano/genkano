@@ -30,6 +30,8 @@ enum Message<'a> {
         home: &'a Home,
         states: BTreeMap<&'a str, Vec<State>>,
         unavailable: &'a BTreeSet<DeviceId>,
+        /// Le dernier appui sur les boutons de chaque appareil.
+        actions: &'a BTreeMap<DeviceId, LastAction>,
         /// Absent pour une maison simulée.
         network: Option<NetworkView<'a>>,
     },
@@ -64,6 +66,13 @@ impl<'a> From<&'a Network> for NetworkView<'a> {
     }
 }
 
+/// Un appui sur un bouton.
+#[derive(Serialize)]
+struct LastAction {
+    at_ms: u64,
+    action: String,
+}
+
 struct World {
     simulated: bool,
     online: bool,
@@ -72,6 +81,7 @@ struct World {
     home: Home,
     states: BTreeMap<DeviceId, DeviceStates>,
     unavailable: BTreeSet<DeviceId>,
+    actions: BTreeMap<DeviceId, LastAction>,
     network: Option<Network>,
 }
 
@@ -107,9 +117,17 @@ impl Hub {
         commands: mpsc::Sender<(DeviceId, Command)>,
     ) -> Self {
         let plan = Plan::from(&home);
-        let unavailable = BTreeSet::new();
-        let world =
-            World { simulated: true, online: true, revision: 0, plan, home, states, unavailable, network: None };
+        let world = World {
+            simulated: true,
+            online: true,
+            revision: 0,
+            plan,
+            home,
+            states,
+            unavailable: BTreeSet::new(),
+            actions: BTreeMap::new(),
+            network: None,
+        };
         Self::new(world, commands, None, store)
     }
 
@@ -128,6 +146,7 @@ impl Hub {
             home: Home::default(),
             states: BTreeMap::new(),
             unavailable: BTreeSet::new(),
+            actions: BTreeMap::new(),
             network: Some(Network::default()),
         };
         world.set_devices(Vec::new());
@@ -194,6 +213,10 @@ impl Hub {
                     EventKind::StateChanged(state) => {
                         world.states.entry(event.device.clone()).or_default().set(*state);
                     }
+                    EventKind::ActionTriggered(action) => {
+                        let last = LastAction { at_ms: event.at_ms, action: action.clone() };
+                        world.actions.insert(event.device.clone(), last);
+                    }
                     EventKind::AvailabilityChanged(true) => {
                         world.unavailable.remove(&event.device);
                     }
@@ -256,6 +279,7 @@ impl World {
             home: &self.home,
             states: self.states.iter().map(|(id, states)| (id.as_str(), states.iter().collect())).collect(),
             unavailable: &self.unavailable,
+            actions: &self.actions,
             network: self.network.as_ref().map(NetworkView::from),
         })
     }
@@ -269,6 +293,7 @@ impl World {
         }
         self.states.retain(|id, _| self.home.device(id).is_some());
         self.unavailable.retain(|id| self.home.device(id).is_some());
+        self.actions.retain(|id, _| self.home.device(id).is_some());
     }
 }
 
@@ -295,7 +320,14 @@ mod tests {
 
     fn lamp(id: &str, name: &str) -> Device {
         let capabilities = BTreeSet::from([Capability::Power]);
-        Device { id: DeviceId::new(id).unwrap(), name: name.into(), placement: None, capabilities }
+        Device {
+            id: DeviceId::new(id).unwrap(),
+            name: name.into(),
+            placement: None,
+            capabilities,
+            thermostat: None,
+            actions: BTreeSet::new(),
+        }
     }
 
     fn event(id: &str, kind: EventKind) -> Update {
@@ -325,11 +357,13 @@ mod tests {
         hub.apply(Update::Online(true));
         hub.apply(event("a", EventKind::StateChanged(State::Power(true))));
         hub.apply(event("b", EventKind::AvailabilityChanged(false)));
+        hub.apply(event("b", EventKind::ActionTriggered("single".into())));
         let snapshot = json(&hub.subscribe().0);
         assert_eq!(snapshot["type"], "snapshot");
         assert_eq!(snapshot["online"], true);
         assert_eq!(snapshot["states"], json!({"a": [{"capability": "power", "value": true}]}));
         assert_eq!(snapshot["unavailable"], json!(["b"]));
+        assert_eq!(snapshot["actions"], json!({"b": {"at_ms": 1, "action": "single"}}));
     }
 
     #[test]

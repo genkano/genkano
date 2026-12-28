@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { describe } from '#lib/format.ts';
 	import { isOn, type LiveHome } from '#lib/live.ts';
 	import type { Device } from '#lib/model.ts';
+	import { valuesOf } from '#lib/room.ts';
 	import Button from './Button.svelte';
 
 	interface Props {
@@ -20,10 +20,7 @@
 			on: isOn(live, device.id),
 			available: !live.unavailable.includes(device.id),
 			busy: Object.values(live.pending).includes(device.id),
-			values: (live.states[device.id] ?? [])
-				.filter((state) => state.capability !== 'power')
-				.map(describe)
-				.join(', ')
+			values: valuesOf(live, device)
 		}))
 	);
 </script>
@@ -34,9 +31,7 @@
 			<div>
 				<strong>{device.name}</strong>
 				<p>
-					{available
-						? values || (live.states[device.id] ? '' : 'Aucune valeur reçue')
-						: 'Injoignable'}
+					{values}
 				</p>
 			</div>
 			{#if device.capabilities.includes('power')}

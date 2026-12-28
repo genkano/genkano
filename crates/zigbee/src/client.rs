@@ -150,6 +150,9 @@ async fn run(
             event = link.recv() => match event {
                 Some(Link::Up) => bridge.connected(),
                 Some(Link::Down) => bridge.disconnected(now_ms()),
+                Some(Link::Message(message)) if message.retain => {
+                    bridge.retained(&message.topic, &message.payload, now_ms())
+                }
                 Some(Link::Message(message)) => bridge.message(&message.topic, &message.payload, now_ms()),
                 None => break,
             },

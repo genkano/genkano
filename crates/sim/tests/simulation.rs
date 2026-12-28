@@ -2,7 +2,7 @@
 // Les fonctions utilitaires du fichier ne sont pas reconnues comme des tests.
 #![allow(clippy::unwrap_used)]
 
-use rusty_home_model::{Capability, Command, CommandStatus, DeviceId, EventKind, Percent, State};
+use rusty_home_model::{Capability, Celsius, Command, CommandStatus, DeviceId, EventKind, HeatingMode, Percent, State};
 use rusty_home_sim::{CommandError, SimulatedHome};
 
 fn simulation(seed: u64) -> SimulatedHome {
@@ -17,7 +17,7 @@ fn id(id: &str) -> DeviceId {
 fn the_home_has_at_least_500_entities_all_with_a_state() {
     let simulation = simulation(1);
     assert_eq!(simulation.home().rooms().count(), 20);
-    assert_eq!(simulation.entity_count(), 502);
+    assert_eq!(simulation.entity_count(), 549);
     for device in simulation.home().devices() {
         for &capability in &device.capabilities {
             assert_eq!(simulation.state(&device.id, capability).unwrap().capability(), capability);
@@ -65,7 +65,7 @@ fn impossible_commands_are_refused() {
 fn the_same_seed_gives_the_same_events() {
     let events = |seed| {
         let mut simulation = simulation(seed);
-        (0..1000).filter_map(|_| simulation.tick(250)).collect::<Vec<_>>()
+        (0..1000).flat_map(|_| simulation.tick(250)).collect::<Vec<_>>()
     };
     assert!(events(1).len() > 500);
     assert_eq!(events(1), events(1));
@@ -91,4 +91,24 @@ fn brightness_switches_the_lamp() {
     home.execute(&lamp, Command::SetBrightness(Percent::MIN)).unwrap();
     assert_eq!(home.state(&lamp, Capability::Power), Some(State::Power(false)));
     assert_eq!(home.state(&lamp, Capability::Brightness), Some(State::Brightness(level)));
+}
+
+#[test]
+fn a_stopped_radiator_does_not_heat() {
+    let mut home = simulation(1);
+    let radiator = id("salon.radiateur");
+    let set = |tenths| Command::SetTargetTemperature(Celsius::new(tenths).unwrap());
+    home.execute(&radiator, set(300)).unwrap();
+    assert_eq!(home.state(&radiator, Capability::Heating), Some(State::Heating(true)));
+    home.execute(&radiator, Command::SetHeatingMode(HeatingMode::Off)).unwrap();
+    assert_eq!(home.state(&radiator, Capability::Heating), Some(State::Heating(false)));
+}
+
+#[test]
+fn someone_uses_the_remote() {
+    let mut home = simulation(1);
+    let pressed = (0..1000).flat_map(|_| home.tick(500)).any(|event| {
+        event.device.as_str() == "salon.telecommande" && matches!(event.kind, EventKind::ActionTriggered(_))
+    });
+    assert!(pressed);
 }

@@ -1,7 +1,7 @@
 import type { IconName } from './components/Icon.svelte';
-import { describe } from './format';
-import { isOn, numberOf, type LiveHome } from './live';
-import type { Capability, Device } from './model';
+import { describe, lastPress } from './format';
+import { isOn, numberOf, switchOf, type LiveHome } from './live';
+import type { Capability, Device, State } from './model';
 
 /** Ce qui se commande, et son icône, du plus courant au plus rare. */
 const CONTROLS: [Capability, IconName][] = [
@@ -17,16 +17,43 @@ export function controlIcon(device: Device): IconName | undefined {
 	return CONTROLS.find(([capability]) => device.capabilities.includes(capability))?.[1];
 }
 
-/** L'appareil est ouvert, allumé ou déverrouillé : son icône s'éclaire. */
+const DANGERS: Capability[] = ['smoke', 'carbon_monoxide', 'water_leak'];
+
+/** Une valeur normale qui n'apprend rien à la personne. */
+function isQuiet({ capability, value }: State): boolean {
+	return (capability === 'lock_jammed' || capability === 'carbon_monoxide') && !value;
+}
+
+/** Les dangers signalés par les détecteurs, et où. */
+export function dangersOf({ home, states }: Pick<LiveHome, 'home' | 'states'>): string[] {
+	const rooms = home.floors.flatMap((floor) => floor.rooms);
+	return home.devices.flatMap(({ id, name, placement }) => {
+		const room = rooms.find((room) => room.id === placement?.room);
+		const place = room ? `${name}, ${room.name}` : name;
+		return (states[id] ?? [])
+			.filter(({ capability, value }) => DANGERS.includes(capability) && value === true)
+			.map((state) => `${describe(state)} : ${place}`);
+	});
+}
+
+/** L'appareil est ouvert, allumé, chauffe ou est déverrouillé : son icône s'éclaire. */
 export function isActive(live: LiveHome, device: Device): boolean {
 	if (device.capabilities.includes('power')) return isOn(live, device.id);
-	return (numberOf(live, device.id, 'cover_position') ?? 0) > 0;
+	return (
+		(numberOf(live, device.id, 'cover_position') ?? 0) > 0 ||
+		switchOf(live, device.id, 'heating') === true ||
+		switchOf(live, device.id, 'lock') === false
+	);
 }
 
 /** Les valeurs d'un appareil en une ligne. */
 export function valuesOf(live: LiveHome, device: Device): string {
 	if (live.unavailable.includes(device.id)) return 'Injoignable';
-	return (live.states[device.id] ?? []).map(describe).join(', ') || 'Aucune valeur reçue';
+	const press = live.actions[device.id];
+	const values = (live.states[device.id] ?? []).filter((state) => !isQuiet(state)).map(describe);
+	const text = [...(press ? [lastPress(press)] : []), ...values].join(', ');
+	// Une unité ne quitte pas son nombre en fin de ligne.
+	return text.replace(/(?<=\d) (?=[°%WK]|lux)/g, '\u00a0') || 'Aucune valeur reçue';
 }
 
 /** La température et l'humidité d'une pièce, d'abord selon un capteur de climat. */

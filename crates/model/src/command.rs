@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::{Celsius, CommandId, DeviceId, Mired, Percent, State};
+use crate::{Celsius, CommandId, DeviceId, HeatingMode, Mired, Percent, State};
 
 /// Un ordre pour un appareil. Un capteur n'a aucune commande.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -17,6 +17,8 @@ pub enum Command {
     SetCoverPosition(Percent),
     /// Règle la consigne de chauffage.
     SetTargetTemperature(Celsius),
+    /// Choisit le mode de chauffage.
+    SetHeatingMode(HeatingMode),
     /// Verrouille avec `true`, déverrouille avec `false`.
     SetLock(bool),
 }
@@ -30,6 +32,7 @@ impl Command {
             Self::SetColorTemperature(mired) => State::ColorTemperature(mired),
             Self::SetCoverPosition(open) => State::CoverPosition(open),
             Self::SetTargetTemperature(target) => State::TargetTemperature(target),
+            Self::SetHeatingMode(mode) => State::HeatingMode(mode),
             Self::SetLock(locked) => State::Lock(locked),
         }
     }

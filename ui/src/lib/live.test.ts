@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { describe as text } from './format';
+import { gesture, lastPress, describe as text } from './format';
 import { apply, emptyHome, isOn, numberOf, type LiveHome } from './live';
-import type { CommandStatus, HomeEvent } from './model';
+import type { CommandStatus, HomeEvent, State } from './model';
 
 function lampHome(): LiveHome {
 	const live = emptyHome();
@@ -16,6 +16,7 @@ function lampHome(): LiveHome {
 		},
 		states: { a: [{ capability: 'power', value: false }] },
 		unavailable: [],
+		actions: {},
 		network: null
 	});
 	return live;
@@ -84,6 +85,36 @@ describe('état en direct', () => {
 		command(live, 1, { status: 'sent' });
 		apply(live, { type: 'snapshot', ...lampHome(), network: null });
 		expect(live.pending).toEqual({});
+	});
+
+	it('reçoit la première valeur d’un appareil dans un état suivi par Svelte', () => {
+		const live = lampHome();
+		// Comme `$state` : le tableau gardé n'est pas celui qui a été donné.
+		live.states = new Proxy<LiveHome['states']>(
+			{},
+			{ set: (target, key, value) => Reflect.set(target, key, [...(value as State[])]) }
+		);
+		const data = { capability: 'water_leak', value: true } as const;
+		send(live, { at_ms: 0, device: 'a', event: 'state_changed', data });
+		expect(live.states.a).toEqual([data]);
+	});
+
+	it('garde le dernier appui sur un bouton', () => {
+		const live = lampHome();
+		send(live, { at_ms: 5, device: 'a', event: 'action_triggered', data: 'hold' });
+		send(live, { at_ms: 9, device: 'a', event: 'action_triggered', data: 'single' });
+		expect(live.actions).toEqual({ a: { at_ms: 9, action: 'single' } });
+	});
+
+	it('écrit les actions en français', () => {
+		expect(gesture('single')).toBe('Appui simple');
+		expect(gesture('1_double')).toBe('Bouton 1, appui double');
+		expect(gesture('brightness_move_up')).toBe('Luminosité plus');
+		expect(gesture('flip90')).toBe('Flip90');
+		const noon = new Date(2026, 11, 28, 12, 5);
+		const press = { at_ms: noon.getTime(), action: 'on' };
+		expect(lastPress(press, noon)).toBe('Marche, à 12:05');
+		expect(lastPress(press, new Date(2026, 11, 30))).toBe('Marche, le 28 décembre à 12:05');
 	});
 
 	it('écrit les valeurs en français', () => {

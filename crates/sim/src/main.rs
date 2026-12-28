@@ -64,7 +64,7 @@ fn print_events(count: usize) -> Result<(), Box<dyn Error>> {
     let mut out = BufWriter::new(io::stdout().lock());
     let mut printed = 0;
     while printed < count {
-        if let Some(event) = simulation.tick(250) {
+        for event in simulation.tick(250) {
             serde_json::to_writer(&mut out, &event)?;
             writeln!(out)?;
             printed += 1;

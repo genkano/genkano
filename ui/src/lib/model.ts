@@ -1,10 +1,23 @@
 /** Types JSON de `crates/model`. Les distances sont en centimètres. */
 
+/** Arrêté, selon le programme de l'appareil, ou selon la consigne. */
+export type HeatingMode = 'off' | 'auto' | 'heat';
+
 export type State =
 	| {
-			capability: 'power' | 'lock' | 'occupancy' | 'contact';
+			capability:
+				| 'power'
+				| 'lock'
+				| 'heating'
+				| 'lock_jammed'
+				| 'occupancy'
+				| 'contact'
+				| 'smoke'
+				| 'carbon_monoxide'
+				| 'water_leak';
 			value: boolean;
 	  }
+	| { capability: 'heating_mode'; value: HeatingMode }
 	| {
 			capability:
 				| 'brightness'
@@ -13,6 +26,7 @@ export type State =
 				| 'target_temperature'
 				| 'temperature'
 				| 'humidity'
+				| 'illuminance'
 				| 'consumption'
 				| 'battery';
 			value: number;
@@ -51,11 +65,23 @@ export interface Placement {
 	position: Position;
 }
 
+/** Les limites d'un chauffage, en dixièmes de degré. */
+export interface Thermostat {
+	min: number;
+	max: number;
+	step: number;
+	/** Vide si le mode ne se choisit pas. */
+	modes: HeatingMode[];
+}
+
 export interface Device {
 	id: string;
 	name: string;
 	placement: Placement | null;
 	capabilities: Capability[];
+	thermostat?: Thermostat;
+	/** Ce que ses boutons peuvent annoncer, par exemple `single`. */
+	actions?: string[];
 }
 
 export interface Snapshot {
@@ -65,6 +91,7 @@ export interface Snapshot {
 
 export type Command =
 	| { command: 'set_power' | 'set_lock'; value: boolean }
+	| { command: 'set_heating_mode'; value: HeatingMode }
 	| {
 			command:
 				| 'set_brightness'
@@ -79,6 +106,7 @@ export type CommandStatus =
 
 export type HomeEvent = { at_ms: number; device: string } & (
 	| { event: 'state_changed'; data: State }
+	| { event: 'action_triggered'; data: string }
 	| { event: 'availability_changed'; data: boolean }
 	| { event: 'command_updated'; data: { id: number; status: CommandStatus } }
 );
@@ -111,6 +139,12 @@ export interface Network {
 	nodes: Node[];
 }
 
+/** Un appui sur un bouton. */
+export interface LastAction {
+	at_ms: number;
+	action: string;
+}
+
 /** Messages de `/api/v1/live`, écrits par `crates/server`. */
 export type ServerMessage =
 	| ({
@@ -119,6 +153,8 @@ export type ServerMessage =
 			online: boolean;
 			revision: number;
 			unavailable: string[];
+			/** Le dernier appui sur les boutons de chaque appareil. */
+			actions: Record<string, LastAction>;
 			/** Absent pour une maison simulée. */
 			network: Network | null;
 	  } & Snapshot)
