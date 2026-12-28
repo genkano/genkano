@@ -67,15 +67,15 @@ cargo test --workspace -- --ignored # avec Mosquitto installé
 cd ui && npm run lint && npm run check && npm test && npm run build
 ```
 
-## Performance
-
-GitHub vérifie à chaque envoi que le programme réel reste sous ces limites, avec 600 entités, 5 écrans ouverts et un courtier Mosquitto. Les mesures viennent d'une machine x86-64 de 4 cœurs ; celles d'un Raspberry Pi 4 restent à faire.
-
 Les essais de panne, dans `crates/server/tests/failures.rs`, coupent le courtier, le réseau, Zigbee2MQTT et le courant, puis vérifient que la maison se rétablit seule. Ils demandent `mosquitto` :
 
 ```sh
 cargo test -p rusty-home-server --test failures -- --ignored
 ```
+
+## Performance
+
+GitHub vérifie à chaque envoi que le programme réel reste sous ces limites, avec 600 entités, 5 écrans ouverts et un courtier Mosquitto. Les mesures viennent d'une machine x86-64 de 4 cœurs ; celles d'un Raspberry Pi 4 restent à faire.
 
 | Mesure | Objectif de la v1 | Limite vérifiée | Mesuré |
 | --- | --- | --- | --- |
