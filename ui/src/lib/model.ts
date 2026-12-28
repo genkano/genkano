@@ -55,3 +55,21 @@ export interface Snapshot {
 	home: { floors: Floor[]; devices: Device[] };
 	states: Record<string, State[]>;
 }
+
+export type Command = { command: 'set_power'; value: boolean };
+
+export type CommandStatus =
+	{ status: 'requested' | 'sent' | 'confirmed' } | { status: 'failed'; reason: string };
+
+export type HomeEvent = { at_ms: number; device: string } & (
+	| { event: 'state_changed'; data: State }
+	| { event: 'availability_changed'; data: boolean }
+	| { event: 'command_updated'; data: { id: number; status: CommandStatus } }
+);
+
+/** Messages de `/api/v1/live`, écrits par `crates/server`. */
+export type ServerMessage =
+	| ({ type: 'snapshot'; simulated: boolean; online: boolean; unavailable: string[] } & Snapshot)
+	| { type: 'online'; online: boolean }
+	| { type: 'event'; event: HomeEvent }
+	| { type: 'rejected'; reason: string };

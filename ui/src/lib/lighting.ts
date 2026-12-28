@@ -1,4 +1,5 @@
-import type { Position, Snapshot } from './model';
+import { brightnessOf, isOn, type LiveHome } from './live';
+import type { Position } from './model';
 
 export interface Lamp {
 	id: string;
@@ -8,27 +9,28 @@ export interface Lamp {
 	on: boolean;
 	/** Luminosité réglée, de 0 à 100, gardée quand la lampe est éteinte. */
 	brightness: number;
+	available: boolean;
+	/** Une commande attend la confirmation de la lampe. */
+	busy: boolean;
 }
 
 /** Les lampes posées sur le plan : ce qui s'allume et se tamise. */
-export function lampsOf({ home, states }: Snapshot): Lamp[] {
-	return home.devices.flatMap(({ id, name, placement, capabilities }) => {
+export function lampsOf(live: LiveHome): Lamp[] {
+	const busy = new Set(Object.values(live.pending));
+	return live.home.devices.flatMap(({ id, name, placement, capabilities }) => {
 		if (!placement || !capabilities.includes('power') || !capabilities.includes('brightness')) {
 			return [];
 		}
-		const lamp: Lamp = {
+		return {
 			id,
 			name,
 			room: placement.room,
 			position: placement.position,
-			on: false,
-			brightness: 0
+			on: isOn(live, id),
+			brightness: brightnessOf(live, id),
+			available: !live.unavailable.includes(id),
+			busy: busy.has(id)
 		};
-		for (const state of states[id] ?? []) {
-			if (state.capability === 'power') lamp.on = state.value;
-			if (state.capability === 'brightness') lamp.brightness = state.value;
-		}
-		return [lamp];
 	});
 }
 

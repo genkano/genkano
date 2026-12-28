@@ -1,0 +1,87 @@
+import type { ServerMessage, Snapshot } from './model';
+
+/** La maison telle que le serveur la décrit. */
+export interface LiveHome extends Snapshot {
+	simulated: boolean;
+	/** Le serveur joint les appareils. */
+	online: boolean;
+	unavailable: string[];
+	/** Commandes en attente de confirmation : l'appareil, par numéro de commande. */
+	pending: Record<number, string>;
+	/** Le dernier problème à montrer. */
+	problem: string | null;
+}
+
+export function emptyHome(): LiveHome {
+	return {
+		simulated: false,
+		online: false,
+		home: { floors: [], devices: [] },
+		states: {},
+		unavailable: [],
+		pending: {},
+		problem: null
+	};
+}
+
+/** Applique un message du serveur. */
+export function apply(live: LiveHome, message: ServerMessage): void {
+	switch (message.type) {
+		case 'snapshot': {
+			const { simulated, online, home, states, unavailable } = message;
+			Object.assign(live, { simulated, online, home, states, unavailable, pending: {} });
+			return;
+		}
+		case 'online':
+			live.online = message.online;
+			return;
+		case 'rejected':
+			live.problem = `Commande refusée : ${message.reason}.`;
+			return;
+		case 'event':
+			applyEvent(live, message.event);
+	}
+}
+
+function applyEvent(live: LiveHome, event: Extract<ServerMessage, { type: 'event' }>['event']) {
+	const { device } = event;
+	switch (event.event) {
+		case 'state_changed': {
+			const state = event.data;
+			const states = (live.states[device] ??= []);
+			const index = states.findIndex((known) => known.capability === state.capability);
+			if (index === -1) states.push(state);
+			else states[index] = state;
+			return;
+		}
+		case 'availability_changed':
+			live.unavailable = live.unavailable.filter((id) => id !== device);
+			if (!event.data) live.unavailable.push(device);
+			return;
+		case 'command_updated': {
+			const { id, status } = event.data;
+			if (status.status === 'requested' || status.status === 'sent') {
+				live.pending[id] = device;
+				return;
+			}
+			delete live.pending[id];
+			// Une commande plus récente attend encore : elle a remplacé celle-ci.
+			if (status.status === 'failed' && !Object.values(live.pending).includes(device)) {
+				const name = live.home.devices.find((known) => known.id === device)?.name ?? device;
+				live.problem = `${name} : ${status.reason}.`;
+			}
+		}
+	}
+}
+
+export function isOn({ states }: Snapshot, device: string): boolean {
+	return (states[device] ?? []).some((state) => state.capability === 'power' && state.value);
+}
+
+/** La luminosité réglée, ou 0 si la lampe ne l'a pas encore donnée. */
+export function brightnessOf({ states }: Snapshot, device: string): number {
+	for (const state of states[device] ?? []) {
+		if (state.capability === 'brightness') return state.value;
+	}
+	return 0;
+}

@@ -36,3 +36,10 @@ a {
 	outline: var(--line) solid var(--ink);
 	outline-offset: 2px;
 }
+
+/* Une commande attend la réponse de l'appareil. */
+@keyframes waiting {
+	to {
+		opacity: 0.5;
+	}
+}

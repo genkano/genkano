@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/model", "crates/sim", "crates/zigbee"]
+members = ["crates/model", "crates/server", "crates/sim", "crates/zigbee"]
 
 [workspace.package]
 version = "0.1.0"
@@ -10,13 +10,18 @@ repository = "https://github.com/vtalbot/rusty-home"
 publish = false
 
 [workspace.dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "ws"] }
 rusty-home-model = { path = "crates/model" }
+rusty-home-sim = { path = "crates/sim" }
+rusty-home-zigbee = { path = "crates/zigbee" }
 rumqttc = { version = "0.25", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+tower-http = { version = "0.7", features = ["fs"] }
 tracing = "0.1"
+tracing-subscriber = "0.3"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

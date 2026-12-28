@@ -6,11 +6,13 @@
 	interface Props {
 		floor: Floor;
 		lamps: Lamp[];
+		/** Les commandes peuvent partir. */
+		ready: boolean;
 		/** Appelé quand on touche la lampe d'une pièce. */
 		ontoggle: (room: Room, on: boolean) => void;
 	}
 
-	let { floor, lamps, ontoggle }: Props = $props();
+	let { floor, lamps, ready, ontoggle }: Props = $props();
 
 	const uid = $props.id();
 
@@ -18,7 +20,15 @@
 		floor.rooms.map((room) => {
 			const own = lamps.filter((lamp) => lamp.room === room.id);
 			const light = roomLight(own);
-			return { room, ...room.area, lamps: own, light, share: lightShare(light) };
+			return {
+				room,
+				...room.area,
+				lamps: own,
+				light,
+				share: lightShare(light),
+				available: own.some((lamp) => lamp.available),
+				busy: own.some((lamp) => lamp.busy)
+			};
 		})
 	);
 
@@ -45,7 +55,7 @@
 		{/each}
 	</svg>
 
-	{#each rooms as { room, x, y, width, length, light, lamps } (room.id)}
+	{#each rooms as { room, x, y, width, length, light, lamps, available, busy } (room.id)}
 		<div
 			class={['room', { lit: light > 0 }]}
 			style:left={percent(x, floor.width)}
@@ -54,11 +64,13 @@
 			style:height={percent(length, floor.length)}
 		>
 			<h2>{room.name}</h2>
-			<p>{light > 0 ? `${light} %` : 'Éteint'}</p>
 			{#if lamps.length > 0}
+				<p>{!available ? 'Injoignable' : light > 0 ? `${light} %` : 'Éteint'}</p>
 				<button
 					type="button"
 					aria-pressed={light > 0}
+					aria-busy={busy}
+					disabled={!ready || !available}
 					aria-label="Lumière, {room.name}"
 					onclick={() => ontoggle(room, light === 0)}
 				>
@@ -147,6 +159,15 @@
 
 	.lit button {
 		background: var(--lamp-on);
+	}
+
+	button[aria-busy='true'] {
+		animation: waiting var(--waiting) var(--ease) infinite alternate;
+	}
+
+	button:disabled {
+		opacity: 0.55;
+		cursor: default;
 	}
 
 	button:active {

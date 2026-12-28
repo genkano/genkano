@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import demo from './demo/home.json';
 import { lampsOf, lightShare, roomLight, summary, type Lamp } from './lighting';
+import { emptyHome, type LiveHome } from './live';
 import type { Snapshot } from './model';
 
 const lamp = (on: boolean, brightness: number): Lamp => ({
@@ -9,12 +10,16 @@ const lamp = (on: boolean, brightness: number): Lamp => ({
 	room: 'salon',
 	position: { x: 0, y: 0 },
 	on,
-	brightness
+	brightness,
+	available: true,
+	busy: false
 });
+
+const live: LiveHome = { ...emptyHome(), ...(demo as Snapshot) };
 
 describe('éclairage', () => {
 	it('trouve les lampes de la maison simulée, sans les prises', () => {
-		const lamps = lampsOf(demo as Snapshot);
+		const lamps = lampsOf(live);
 		expect(lamps).toHaveLength(60);
 		expect(lamps.every((item) => !item.id.endsWith('.prise'))).toBe(true);
 		expect(lamps.every((item) => item.brightness > 0)).toBe(true);

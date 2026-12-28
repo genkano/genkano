@@ -13,6 +13,8 @@ export default defineConfig({
 			adapter: adapter()
 		})
 	],
+	// Le serveur Rusty Home, pendant le développement de l'interface.
+	server: { proxy: { '/api': { target: 'http://127.0.0.1:8420', ws: true } } },
 	test: {
 		expect: { requireAssertions: true },
 		projects: [

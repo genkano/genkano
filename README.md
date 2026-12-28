@@ -2,32 +2,33 @@
 
 Domotique locale en Rust, pilotée depuis le plan de la maison.
 
-Le projet en est à la phase 1 : la connexion à Zigbee2MQTT existe, mais l'interface affiche encore une maison simulée.
+Le projet en est à la phase 1 : l'interface pilote une maison simulée ou les appareils d'un Zigbee2MQTT. Il n'y a pas encore de compte ni de sauvegarde.
 
 - [Plan du projet](https://claude.ai/artifact/HbXZ3NfP6H2QoCuydKLMow)
 - [Maquettes, direction Plan vivant](https://claude.ai/artifact/SA1jmuQwtnKMBAQBeTsMHF)
 
 ## Essayer
 
-Avec Rust 1.100 ou plus récent :
+Avec Rust 1.100 et Node.js 22, ou plus récents :
 
 ```sh
-cargo run -p rusty-home-sim -- maison
+npm --prefix ui ci && npm --prefix ui run build
+cargo run --release -p rusty-home-server
+```
+
+La maison simulée s'ouvre sur http://127.0.0.1:8420. Pour relier de vrais appareils Zigbee :
+
+```sh
+cargo run --release -p rusty-home-server -- --zigbee2mqtt adresse-du-courtier
+```
+
+Le serveur n'écoute que sur cette machine. `--adresse 0.0.0.0:8420` l'ouvre au réseau local, où tout le monde peut alors piloter la maison tant que les comptes n'existent pas.
+
+Pour travailler sur l'interface, laisser le serveur ouvert et lancer `npm run dev` dans `ui`. Deux autres commandes aident à chercher un problème :
+
+```sh
 cargo run -p rusty-home-sim -- evenements 50
-```
-
-Pour afficher les appareils d'un Zigbee2MQTT et leurs changements :
-
-```sh
 cargo run -p rusty-home-zigbee --example ecouter -- adresse-du-courtier
-```
-
-Pour voir l'interface, avec Node.js 22 ou plus récent :
-
-```sh
-cd ui
-npm ci
-npm run dev
 ```
 
 ## Organisation
@@ -35,6 +36,7 @@ npm run dev
 | Dossier | Contenu |
 | --- | --- |
 | `crates/model` | Plan, pièces, appareils, capacités, états, commandes et événements |
+| `crates/server` | Programme `rusty-home` : état de la maison, WebSocket `/api/v1/live` et interface |
 | `crates/sim` | Maison simulée de 20 pièces et 502 entités, toujours identique pour une même graine |
 | `crates/zigbee` | Connexion à Zigbee2MQTT par MQTT : appareils, valeurs, commandes et reconnexion |
 | `ui` | Interface SvelteKit et système visuel Plan vivant |

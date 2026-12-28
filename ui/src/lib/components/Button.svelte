@@ -35,6 +35,10 @@
 		scale: 0.97;
 	}
 
+	button[aria-busy='true'] {
+		animation: waiting var(--waiting) var(--ease) infinite alternate;
+	}
+
 	button:disabled {
 		opacity: 0.55;
 		cursor: default;
