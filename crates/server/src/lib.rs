@@ -12,5 +12,5 @@ pub use accounts::Accounts;
 pub use api::{Api, router};
 pub use hub::Hub;
 pub use source::{real, simulate};
-pub use store::{Store, StoreError};
+pub use store::{Store, StoreError, private_file};
 pub use tls::{Certificate, own_certificate};

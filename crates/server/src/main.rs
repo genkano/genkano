@@ -1,15 +1,16 @@
 //! Lance Rusty Home.
 
 use std::error::Error;
+use std::io::Write as _;
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
 use axum::serve::ListenerExt;
 use axum_server::accept::NoDelayAcceptor;
 use axum_server::tls_rustls::{RustlsAcceptor, RustlsConfig};
-use rusty_home_server::{Accounts, Api, Certificate, Store, own_certificate, real, router, simulate};
+use rusty_home_server::{Accounts, Api, Certificate, Store, own_certificate, private_file, real, router, simulate};
 use rusty_home_zigbee::Credentials;
 use tokio::net::{TcpListener, TcpStream};
 
@@ -24,6 +25,9 @@ const USAGE: &str = "Usage : rusty-home [options]
   --cle FICHIER            clé PEM de ce certificat
   --sans-chiffrement       n'en crée pas un quand le serveur est ouvert au réseau
   --interface DOSSIER      interface compilée (ui/build par défaut)
+  --fichier-code FICHIER   y écrit le code du premier compte au lieu de l'afficher,
+                           pour un service dont l'affichage part dans le journal
+  --version                affiche la version
 
 Si le courtier demande un compte : variables MQTT_USERNAME et MQTT_PASSWORD.";
 
@@ -37,6 +41,7 @@ struct Options {
     key: Option<PathBuf>,
     plain: bool,
     interface: PathBuf,
+    code_file: Option<PathBuf>,
 }
 
 #[tokio::main]
@@ -45,6 +50,10 @@ async fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|arg| arg == "--help" || arg == "--aide") {
         println!("{USAGE}");
+        return ExitCode::SUCCESS;
+    }
+    if args.iter().any(|arg| arg == "--version") {
+        println!("rusty-home {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
     let options = match parse(&args) {
@@ -73,6 +82,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
         key: None,
         plain: false,
         interface: "ui/build".into(),
+        code_file: None,
     };
     let mut args = args.iter();
     while let Some(name) = args.next() {
@@ -89,6 +99,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
             "--cle" => options.key = Some(value()?.into()),
             "--sans-chiffrement" => options.plain = true,
             "--interface" => options.interface = value()?.into(),
+            "--fichier-code" => options.code_file = Some(value()?.into()),
             _ => return Err(format!("option inconnue : {name}")),
         }
     }
@@ -132,10 +143,8 @@ async fn run(options: Options) -> Result<(), Box<dyn Error>> {
 
     let scheme = if certificate.is_some() { "https" } else { "http" };
     println!("Rusty Home est prêt : {scheme}://{address}");
-    if let Some(accounts) = &accounts
-        && let Some(code) = accounts.setup_code().await?
-    {
-        println!("Pour créer le premier compte, saisir ce code dans l'interface : {code}");
+    if let Some(accounts) = &accounts {
+        announce_code(accounts.setup_code().await?, options.code_file.as_deref())?;
     }
     let api = Api { hub, accounts, encrypted: certificate.is_some() };
     let service = router(api, &options.interface).into_make_service_with_connect_info::<SocketAddr>();
@@ -153,6 +162,26 @@ async fn run(options: Options) -> Result<(), Box<dyn Error>> {
         result = serve => Ok(result?),
         result = stopped() => Ok(result?),
     }
+}
+
+/// Donne le code du premier compte. Dans un fichier, seul le compte système du
+/// service le lit, et il disparaît au démarrage suivant s'il ne sert plus.
+fn announce_code(code: Option<&str>, file: Option<&Path>) -> std::io::Result<()> {
+    let Some(path) = file else {
+        if let Some(code) = code {
+            println!("Pour créer le premier compte, saisir ce code dans l'interface : {code}");
+        }
+        return Ok(());
+    };
+    match std::fs::remove_file(path) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
+    if let Some(code) = code {
+        writeln!(private_file(path)?, "{code}")?;
+        println!("Le code du premier compte est dans {}", path.display());
+    }
+    Ok(())
 }
 
 /// Envoie chaque message sans attendre le suivant. Sinon, le système retient un
@@ -217,5 +246,22 @@ mod tests {
         {
             assert!(parsed(wrong).is_err(), "{wrong:?}");
         }
+    }
+
+    #[test]
+    fn the_code_file_follows_the_code() {
+        let path = std::env::temp_dir().join(format!("rusty-home-{}-code", std::process::id()));
+        for code in ["ancien", "nouveau"] {
+            announce_code(Some(code), Some(&path)).unwrap();
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), format!("{code}\n"));
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        announce_code(None, Some(&path)).unwrap();
+        assert!(!path.exists());
+        announce_code(None, Some(&path)).unwrap();
     }
 }

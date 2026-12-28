@@ -154,7 +154,7 @@ impl Store {
 }
 
 /// Ouvre un fichier que seul son propriétaire peut lire, en le créant au besoin.
-pub(crate) fn private_file(path: &Path) -> std::io::Result<File> {
+pub fn private_file(path: &Path) -> std::io::Result<File> {
     let mut options = OpenOptions::new();
     options.append(true).create(true);
     #[cfg(unix)]
