@@ -44,10 +44,15 @@ export interface Floor {
 	rooms: Room[];
 }
 
+export interface Placement {
+	room: string;
+	position: Position;
+}
+
 export interface Device {
 	id: string;
 	name: string;
-	placement: { room: string; position: Position } | null;
+	placement: Placement | null;
 	capabilities: Capability[];
 }
 
@@ -67,9 +72,22 @@ export type HomeEvent = { at_ms: number; device: string } & (
 	| { event: 'command_updated'; data: { id: number; status: CommandStatus } }
 );
 
+/** Le plan envoyé à `/api/v1/plan`. */
+export interface Plan {
+	floors: Floor[];
+	/** La place des appareils, par identifiant. */
+	placements: Record<string, Placement>;
+}
+
 /** Messages de `/api/v1/live`, écrits par `crates/server`. */
 export type ServerMessage =
-	| ({ type: 'snapshot'; simulated: boolean; online: boolean; unavailable: string[] } & Snapshot)
+	| ({
+			type: 'snapshot';
+			simulated: boolean;
+			online: boolean;
+			revision: number;
+			unavailable: string[];
+	  } & Snapshot)
 	| { type: 'online'; online: boolean }
 	| { type: 'event'; event: HomeEvent }
 	| { type: 'rejected'; reason: string };

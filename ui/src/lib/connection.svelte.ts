@@ -1,5 +1,6 @@
+import { createContext } from 'svelte';
 import { apply, emptyHome } from './live';
-import type { Command, ServerMessage } from './model';
+import type { Command, Plan, ServerMessage } from './model';
 
 const FIRST_RETRY = 500;
 const LONGEST_RETRY = 10_000;
@@ -38,6 +39,26 @@ export class Connection {
 		if (this.ready) this.#socket?.send(JSON.stringify({ device, ...command }));
 	}
 
+	/** Allume ou éteint un appareil. */
+	power(device: string, on: boolean) {
+		this.live.problem = null;
+		this.send(device, { command: 'set_power', value: on });
+	}
+
+	/** Enregistre un plan dessiné à partir de `revision`. Rend le problème à montrer, ou `null`. */
+	async savePlan(revision: number, plan: Plan): Promise<string | null> {
+		try {
+			const response = await fetch('/api/v1/plan', {
+				method: 'PUT',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ revision, ...plan })
+			});
+			return response.ok ? null : await response.text();
+		} catch {
+			return 'Le serveur ne répond pas. Le plan n’est pas enregistré.';
+		}
+	}
+
 	#close() {
 		clearTimeout(this.#timer);
 		if (this.#socket) {
@@ -46,3 +67,6 @@ export class Connection {
 		}
 	}
 }
+
+/** La connexion ouverte par la page racine, partagée par tous les écrans. */
+export const [getConnection, setConnection] = createContext<Connection>();

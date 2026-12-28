@@ -1,14 +1,13 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
 	import Button from '#lib/components/Button.svelte';
 	import DeviceList from '#lib/components/DeviceList.svelte';
 	import FloorPlan from '#lib/components/FloorPlan.svelte';
-	import { Connection } from '#lib/connection.svelte.ts';
+	import Notices from '#lib/components/Notices.svelte';
+	import { getConnection } from '#lib/connection.svelte.ts';
 	import { lampsOf, roomLight, summary } from '#lib/lighting.ts';
 	import type { Room } from '#lib/model.ts';
 
-	const connection = new Connection();
-	onMount(() => connection.open());
+	const connection = getConnection();
 
 	const { live, status, ready } = $derived(connection);
 	const floors = $derived(live.home.floors);
@@ -24,27 +23,14 @@
 			.filter((room) => roomLight(lamps.filter((lamp) => lamp.room === room.id)) > 0).length
 	);
 
-	const notice = $derived(
-		status === 'lost'
-			? 'Connexion au serveur perdue. Nouvel essai en cours.'
-			: status === 'open' && !live.online
-				? 'Zigbee2MQTT ne répond pas. Les valeurs affichées peuvent être anciennes.'
-				: null
-	);
-
-	function power(id: string, on: boolean) {
-		live.problem = null;
-		connection.send(id, { command: 'set_power', value: on });
-	}
-
 	function toggle(room: Room, on: boolean) {
 		for (const lamp of lamps) {
-			if (lamp.room === room.id && lamp.available && lamp.on !== on) power(lamp.id, on);
+			if (lamp.room === room.id && lamp.available && lamp.on !== on) connection.power(lamp.id, on);
 		}
 	}
 
 	function turnOff() {
-		for (const lamp of lamps) if (lamp.available && lamp.on) power(lamp.id, false);
+		for (const lamp of lamps) if (lamp.available && lamp.on) connection.power(lamp.id, false);
 	}
 </script>
 
@@ -64,17 +50,7 @@
 	{/if}
 </header>
 
-<div class="notices" role="status">
-	{#if notice}
-		<p>{notice}</p>
-	{/if}
-	{#if live.problem}
-		<p>
-			{live.problem}
-			<button type="button" onclick={() => (live.problem = null)}>Fermer</button>
-		</p>
-	{/if}
-</div>
+<div class="notices"><Notices /></div>
 
 {#if floors.length > 1}
 	<fieldset>
@@ -111,7 +87,7 @@
 				devices={unplaced}
 				{live}
 				{ready}
-				onpower={(device, on) => power(device.id, on)}
+				onpower={(device, on) => connection.power(device.id, on)}
 			/>
 		</section>
 	{:else if status === 'open' && live.online && live.home.devices.length === 0}
@@ -120,7 +96,8 @@
 </main>
 
 <footer>
-	{#if live.simulated}Maison simulée, aucun appareil réel n’est relié.{/if}
+	{#if live.simulated}<span>Maison simulée, aucun appareil réel n’est relié.</span>{/if}
+	<a href="/plan/">Dessiner le plan</a>
 	<a href="/systeme/">Système visuel</a>
 </footer>
 
@@ -185,32 +162,6 @@
 		opacity: 0;
 	}
 
-	.notices p {
-		display: flex;
-		justify-content: space-between;
-		align-items: center;
-		gap: var(--space-4);
-		min-height: calc(var(--touch) + var(--space-2));
-		margin-bottom: var(--space-4);
-		padding: var(--space-1) var(--space-4);
-		border-radius: var(--radius);
-		background: var(--panel);
-		color: var(--on-panel);
-	}
-
-	.notices button {
-		min-height: var(--touch);
-		border: 0;
-		background: transparent;
-		color: inherit;
-		font-weight: var(--strong);
-		text-decoration: underline;
-	}
-
-	.notices button:focus-visible {
-		outline-color: var(--on-panel);
-	}
-
 	h2 {
 		margin-bottom: var(--space-3);
 		font-size: var(--text-l);
@@ -233,8 +184,18 @@
 	}
 
 	footer {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0 var(--space-5);
+		align-items: center;
 		padding-block: var(--space-5);
 		font-size: var(--text-s);
+	}
+
+	footer a {
+		display: grid;
+		min-height: var(--touch);
+		place-items: center;
 	}
 
 	@media (min-width: 48rem) {

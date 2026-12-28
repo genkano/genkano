@@ -41,6 +41,7 @@ describe.each([
 ])('contrastes, %s', (_, theme) => {
 	it.each([
 		['ink', 'ground'],
+		['ink', 'paper'],
 		['on-floor', 'floor'],
 		['on-light', 'light'],
 		['on-light', 'glow'],

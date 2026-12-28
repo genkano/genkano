@@ -5,7 +5,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use rusty_home_server::{router, simulate, zigbee};
+use rusty_home_server::{Store, router, simulate, zigbee};
 use rusty_home_zigbee::{Config, Credentials};
 use tokio::net::TcpListener;
 
@@ -14,6 +14,7 @@ const USAGE: &str = "Usage : rusty-home [options]
   --zigbee2mqtt COURTIER   relie les appareils de ce courtier MQTT, « hôte » ou « hôte:port »
                            (sans cette option, la maison est simulée)
   --adresse IP:PORT        adresse d'écoute (127.0.0.1:8420 par défaut)
+  --donnees FICHIER        sauvegarde du plan (rusty-home.db par défaut, inutilisée si la maison est simulée)
   --interface DOSSIER      interface compilée (ui/build par défaut)
 
 Si le courtier demande un compte : variables MQTT_USERNAME et MQTT_PASSWORD.";
@@ -22,6 +23,7 @@ Si le courtier demande un compte : variables MQTT_USERNAME et MQTT_PASSWORD.";
 struct Options {
     broker: Option<(String, u16)>,
     address: SocketAddr,
+    data: PathBuf,
     interface: PathBuf,
 }
 
@@ -50,8 +52,12 @@ async fn main() -> ExitCode {
 }
 
 fn parse(args: &[String]) -> Result<Options, String> {
-    let mut options =
-        Options { broker: None, address: SocketAddr::from(([127, 0, 0, 1], 8420)), interface: "ui/build".into() };
+    let mut options = Options {
+        broker: None,
+        address: SocketAddr::from(([127, 0, 0, 1], 8420)),
+        data: "rusty-home.db".into(),
+        interface: "ui/build".into(),
+    };
     let mut args = args.iter();
     while let Some(name) = args.next() {
         let mut value = || args.next().ok_or_else(|| format!("il manque la valeur de {name}"));
@@ -61,6 +67,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
                 let text = value()?;
                 options.address = text.parse().map_err(|_| format!("adresse invalide : {text}"))?;
             }
+            "--donnees" => options.data = value()?.into(),
             "--interface" => options.interface = value()?.into(),
             _ => return Err(format!("option inconnue : {name}")),
         }
@@ -92,7 +99,7 @@ async fn run(options: Options) -> Result<(), Box<dyn Error>> {
         Some((host, port)) => {
             let account = std::env::var("MQTT_USERNAME").ok().zip(std::env::var("MQTT_PASSWORD").ok());
             let credentials = account.map(|(username, password)| Credentials { username, password });
-            zigbee(Config { port, credentials, ..Config::new(host) })
+            zigbee(Config { port, credentials, ..Config::new(host) }, Store::open(&options.data)?)?
         }
     };
     println!("Rusty Home est prêt : http://{}", listener.local_addr()?);

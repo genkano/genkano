@@ -1,13 +1,15 @@
 //! L'état de la maison en mémoire, partagé avec toutes les interfaces.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use axum::extract::ws::Utf8Bytes;
-use rusty_home_model::{Command, Device, DeviceId, DeviceStates, Event, EventKind, Home, State};
+use rusty_home_model::{Command, Device, DeviceId, DeviceStates, Event, EventKind, Home, Plan, State};
 use rusty_home_zigbee::Update;
 use serde::Serialize;
 use tokio::sync::{broadcast, mpsc};
+
+use crate::store::{Store, StoreError};
 
 /// Messages gardés pour une interface lente. Au-delà, elle reçoit l'état complet.
 const BACKLOG: usize = 1024;
@@ -22,6 +24,8 @@ enum Message<'a> {
         simulated: bool,
         /// Les appareils sont joignables par le serveur.
         online: bool,
+        /// Le numéro du plan, à renvoyer pour le modifier.
+        revision: u32,
         home: &'a Home,
         states: BTreeMap<&'a str, Vec<State>>,
         unavailable: &'a BTreeSet<DeviceId>,
@@ -40,6 +44,8 @@ enum Message<'a> {
 struct World {
     simulated: bool,
     online: bool,
+    revision: u32,
+    plan: Plan,
     home: Home,
     states: BTreeMap<DeviceId, DeviceStates>,
     unavailable: BTreeSet<DeviceId>,
@@ -50,18 +56,78 @@ pub struct Hub {
     world: Mutex<World>,
     messages: broadcast::Sender<Utf8Bytes>,
     commands: mpsc::Sender<(DeviceId, Command)>,
+    /// Absente pour une maison simulée.
+    store: Option<Arc<Store>>,
+    /// Un seul plan s'enregistre à la fois.
+    saving: tokio::sync::Mutex<()>,
+}
+
+/// Le nouveau plan n'a pas été enregistré.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum PlanRefused {
+    #[error("Le plan a été modifié sur un autre écran.")]
+    Outdated,
+    #[error("Le plan n'a pas pu être enregistré sur le disque.")]
+    Store(#[from] StoreError),
 }
 
 impl Hub {
-    /// Crée l'état d'une maison. Les commandes acceptées partent dans `commands`.
-    pub(crate) fn new(
-        simulated: bool,
+    /// Une maison simulée, dont le plan ne quitte pas la mémoire. Les commandes
+    /// acceptées partent dans `commands`.
+    pub(crate) fn simulated(
         home: Home,
         states: BTreeMap<DeviceId, DeviceStates>,
         commands: mpsc::Sender<(DeviceId, Command)>,
     ) -> Self {
-        let world = World { simulated, online: simulated, home, states, unavailable: BTreeSet::new() };
-        Self { world: Mutex::new(world), messages: broadcast::channel(BACKLOG).0, commands }
+        let plan = Plan::from(&home);
+        let unavailable = BTreeSet::new();
+        Self::new(World { simulated: true, online: true, revision: 0, plan, home, states, unavailable }, commands, None)
+    }
+
+    /// Une maison réelle, avec son plan enregistré. Les appareils arrivent ensuite.
+    pub(crate) fn real(store: Store, commands: mpsc::Sender<(DeviceId, Command)>) -> Result<Self, StoreError> {
+        let (revision, plan) = store.plan()?.unwrap_or_default();
+        let mut world = World {
+            simulated: false,
+            online: false,
+            revision,
+            plan,
+            home: Home::default(),
+            states: BTreeMap::new(),
+            unavailable: BTreeSet::new(),
+        };
+        world.set_devices(Vec::new());
+        Ok(Self::new(world, commands, Some(Arc::new(store))))
+    }
+
+    fn new(world: World, commands: mpsc::Sender<(DeviceId, Command)>, store: Option<Arc<Store>>) -> Self {
+        let messages = broadcast::channel(BACKLOG).0;
+        Self { world: Mutex::new(world), messages, commands, store, saving: tokio::sync::Mutex::new(()) }
+    }
+
+    /// Remplace le plan, si `revision` est bien celle du plan actuel.
+    pub(crate) async fn set_plan(&self, revision: u32, mut plan: Plan) -> Result<(), PlanRefused> {
+        let _saving = self.saving.lock().await;
+        {
+            let world = self.world();
+            if world.revision != revision {
+                return Err(PlanRefused::Outdated);
+            }
+            plan.keep_absent(&world.plan, &world.home);
+        }
+        let revision = revision.wrapping_add(1);
+        if let Some(store) = self.store.clone() {
+            let saved = plan.clone();
+            let task = tokio::task::spawn_blocking(move || store.save_plan(revision, &saved));
+            task.await.unwrap_or(Err(StoreError::Sqlite(rusqlite::Error::InvalidQuery)))?;
+        }
+        let mut world = self.world();
+        world.revision = revision;
+        world.plan = plan;
+        let devices = world.home.devices().cloned().collect();
+        world.set_devices(devices);
+        let _ = self.messages.send(world.snapshot());
+        Ok(())
     }
 
     /// L'état complet, puis tous les changements qui le suivent, sans trou.
@@ -123,25 +189,19 @@ impl World {
         encode(&Message::Snapshot {
             simulated: self.simulated,
             online: self.online,
+            revision: self.revision,
             home: &self.home,
             states: self.states.iter().map(|(id, states)| (id.as_str(), states.iter().collect())).collect(),
             unavailable: &self.unavailable,
         })
     }
 
-    /// Remplace les appareils. Ceux qui restent gardent leur place et leurs valeurs.
+    /// Remplace les appareils et les pose sur le plan. Ceux qui restent gardent
+    /// leurs valeurs.
     fn set_devices(&mut self, devices: Vec<Device>) {
-        let old = std::mem::take(&mut self.home);
-        for floor in old.floors() {
-            if let Err(error) = self.home.add_floor(floor.clone()) {
-                tracing::error!(%error, "étage perdu");
-            }
-        }
-        for mut device in devices {
-            device.placement = old.device(&device.id).and_then(|known| known.placement.clone());
-            if let Err(error) = self.home.add_device(device) {
-                tracing::warn!(%error, "appareil ignoré");
-            }
+        match self.plan.furnish(devices) {
+            Ok(home) => self.home = home,
+            Err(error) => tracing::error!(%error, "liste d'appareils refusée"),
         }
         self.states.retain(|id, _| self.home.device(id).is_some());
         self.unavailable.retain(|id| self.home.device(id).is_some());
@@ -188,7 +248,7 @@ mod tests {
         home.add_device(Device { placement: Some(place), ..lamp("a", "A") }).unwrap();
         home.add_device(lamp("b", "B")).unwrap();
         let (commands, received) = mpsc::channel(4);
-        (Hub::new(false, home, BTreeMap::new(), commands), received)
+        (Hub::simulated(home, BTreeMap::new(), commands), received)
     }
 
     fn json(message: &Utf8Bytes) -> Value {
@@ -243,5 +303,44 @@ mod tests {
         assert_eq!(json(&refused)["type"], "rejected");
         assert!(hub.command(id("z"), Command::SetPower(true)).await.is_err());
         assert!(commands.try_recv().is_err());
+    }
+
+    fn plan(room: &str, placed: &str) -> Plan {
+        serde_json::from_value(json!({
+            "floors": [{"id": "rdc", "name": "Rez-de-chaussée", "width": 500, "length": 500, "rooms": [
+                {"id": room, "name": room, "area": {"x": 0, "y": 0, "width": 200, "length": 200}}
+            ]}],
+            "placements": {placed: {"room": room, "position": {"x": 10, "y": 20}}}
+        }))
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn the_plan_survives_a_restart() {
+        let path = std::env::temp_dir().join(format!("rusty-home-{}-plan.db", std::process::id()));
+        let open = || Hub::real(Store::open(&path).unwrap(), mpsc::channel(1).0).unwrap();
+        let hub = open();
+        hub.set_plan(0, plan("bureau", "a")).await.unwrap();
+        drop(hub);
+
+        let hub = open();
+        // Un plan modifié avant l'arrivée des appareils ne perd pas leur place.
+        hub.set_plan(1, plan("bureau", "autre")).await.unwrap();
+        hub.apply(Update::Devices(vec![lamp("a", "A")]));
+        let snapshot = json(&hub.subscribe().0);
+        assert_eq!(snapshot["revision"], 2);
+        assert_eq!(snapshot["home"]["devices"][0]["placement"]["room"], "bureau");
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_outdated_plan_is_refused() {
+        let (hub, _commands) = hub();
+        let (_, mut messages) = hub.subscribe();
+        hub.set_plan(0, plan("bureau", "b")).await.unwrap();
+        let snapshot = json(&messages.try_recv().unwrap());
+        assert_eq!(snapshot["home"]["devices"][0]["placement"], Value::Null);
+        assert_eq!(snapshot["home"]["devices"][1]["placement"]["room"], "bureau");
+        assert!(matches!(hub.set_plan(0, plan("cave", "b")).await, Err(PlanRefused::Outdated)));
     }
 }

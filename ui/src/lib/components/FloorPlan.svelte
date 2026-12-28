@@ -63,7 +63,7 @@
 			style:width={percent(width, floor.width)}
 			style:height={percent(length, floor.length)}
 		>
-			<h2>{room.name}</h2>
+			<h2><a href="/piece/?id={encodeURIComponent(room.id)}">{room.name}</a></h2>
 			{#if lamps.length > 0}
 				<p>{!available ? 'Injoignable' : light > 0 ? `${light} %` : 'Éteint'}</p>
 				<button
@@ -134,12 +134,33 @@
 		line-height: 1.2;
 	}
 
+	a {
+		text-decoration: none;
+	}
+
+	/* Toute la pièce mène à ses appareils, sauf le bouton de lumière. */
+	a::after {
+		position: absolute;
+		inset: 0;
+		content: '';
+	}
+
+	a:focus-visible {
+		outline: none;
+	}
+
+	a:focus-visible::after {
+		outline: var(--line) solid currentColor;
+		outline-offset: calc(var(--line) * -3);
+	}
+
 	p {
 		font-size: var(--text-s);
 		line-height: 1.2;
 	}
 
 	button {
+		z-index: 1;
 		position: absolute;
 		top: var(--space-1);
 		right: var(--space-1);

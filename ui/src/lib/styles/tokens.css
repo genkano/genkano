@@ -4,6 +4,7 @@
 
 	/* Fond de l'écran */
 	--ground: light-dark(#d9d2f7, #171238);
+	--paper: light-dark(#ebe7fc, #211a4c);
 	--ink: light-dark(#2a1f66, #ece8ff);
 
 	/* Le plan : une pièce éteinte prend la couleur du sol, une pièce allumée celle de la lumière */

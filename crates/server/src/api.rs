@@ -6,20 +6,21 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
+use axum::body::Bytes;
 use axum::extract::State;
 use axum::extract::ws::{Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
 use axum::http::uri::Authority;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{any, get};
-use rusty_home_model::{Command, DeviceId};
+use axum::routing::{any, get, put};
+use rusty_home_model::{Command, DeviceId, Plan};
 use serde::Deserialize;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::time::{Instant, interval, timeout};
 use tower_http::services::ServeDir;
 
 use crate::Hub;
-use crate::hub::rejected;
+use crate::hub::{PlanRefused, rejected};
 
 /// Une commande tient largement dans cette taille.
 const MAX_REQUEST: usize = 4 * 1024;
@@ -36,10 +37,20 @@ struct Request {
     command: Command,
 }
 
+/// Un plan dessiné dans l'interface.
+#[derive(Deserialize)]
+struct NewPlan {
+    /// Le numéro du plan modifié.
+    revision: u32,
+    #[serde(flatten)]
+    plan: Plan,
+}
+
 /// Les adresses du serveur. `interface` est le dossier de l'interface compilée.
 pub fn router(hub: Arc<Hub>, interface: &Path) -> Router {
     Router::new()
         .route("/api/v1/live", get(live))
+        .route("/api/v1/plan", put(save_plan))
         .route("/api/{*path}", any(StatusCode::NOT_FOUND))
         .with_state(hub)
         .fallback_service(ServeDir::new(interface))
@@ -50,6 +61,26 @@ async fn live(State(hub): State<Arc<Hub>>, headers: HeaderMap, upgrade: WebSocke
         return (StatusCode::FORBIDDEN, "Cette page ne peut pas piloter la maison.").into_response();
     }
     upgrade.max_message_size(MAX_REQUEST).on_upgrade(move |socket| serve(hub, socket))
+}
+
+async fn save_plan(State(hub): State<Arc<Hub>>, headers: HeaderMap, body: Bytes) -> Response {
+    if !same_site(&headers) {
+        return (StatusCode::FORBIDDEN, "Cette page ne peut pas modifier la maison.").into_response();
+    }
+    let NewPlan { revision, plan } = match serde_json::from_slice(&body) {
+        Ok(new) => new,
+        Err(error) => {
+            return (StatusCode::UNPROCESSABLE_ENTITY, format!("Plan refusé : {error}.")).into_response();
+        }
+    };
+    match hub.set_plan(revision, plan).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(refused @ PlanRefused::Outdated) => (StatusCode::CONFLICT, refused.to_string()).into_response(),
+        Err(refused @ PlanRefused::Store(_)) => {
+            tracing::error!(error = ?refused, "plan non enregistré");
+            (StatusCode::INTERNAL_SERVER_ERROR, refused.to_string()).into_response()
+        }
+    }
 }
 
 /// Refuse les autres sites ouverts dans le même navigateur.

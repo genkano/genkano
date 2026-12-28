@@ -5,13 +5,14 @@ use std::error::Error;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use rusty_home_model::{CommandId, DeviceStates, Home};
+use rusty_home_model::{CommandId, DeviceStates};
 use rusty_home_sim::SimulatedHome;
 use rusty_home_zigbee::{Config, Update, connect};
 use tokio::sync::mpsc;
 use tokio::time::{MissedTickBehavior, interval};
 
 use crate::Hub;
+use crate::store::{Store, StoreError};
 
 const QUEUE: usize = 256;
 /// Temps entre deux mesures de la maison simulée.
@@ -30,7 +31,7 @@ pub fn simulate() -> Result<Arc<Hub>, Box<dyn Error>> {
         states.insert(device.id.clone(), known);
     }
     let (commands, mut requested) = mpsc::channel(QUEUE);
-    let hub = Arc::new(Hub::new(true, simulation.home().clone(), states, commands));
+    let hub = Arc::new(Hub::simulated(simulation.home().clone(), states, commands));
     let shared = Arc::downgrade(&hub);
     tokio::spawn(async move {
         let mut clock = interval(SIMULATION_STEP);
@@ -58,11 +59,11 @@ pub fn simulate() -> Result<Arc<Hub>, Box<dyn Error>> {
     Ok(hub)
 }
 
-/// Relie les appareils d'un Zigbee2MQTT. Ils n'ont pas encore de place sur le plan.
-pub fn zigbee(config: Config) -> Arc<Hub> {
-    let (zigbee, mut updates) = connect(config);
+/// Relie les appareils d'un Zigbee2MQTT et les pose sur le plan enregistré.
+pub fn zigbee(config: Config, store: Store) -> Result<Arc<Hub>, StoreError> {
     let (commands, mut requested) = mpsc::channel(QUEUE);
-    let hub = Arc::new(Hub::new(false, Home::default(), BTreeMap::new(), commands));
+    let hub = Arc::new(Hub::real(store, commands)?);
+    let (zigbee, mut updates) = connect(config);
     tokio::spawn(async move {
         let mut next = 1;
         while let Some((device, command)) = requested.recv().await {
@@ -79,5 +80,5 @@ pub fn zigbee(config: Config) -> Arc<Hub> {
             hub.apply(update);
         }
     });
-    hub
+    Ok(hub)
 }

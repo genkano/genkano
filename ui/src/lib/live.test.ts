@@ -9,6 +9,7 @@ function lampHome(): LiveHome {
 		type: 'snapshot',
 		simulated: false,
 		online: true,
+		revision: 0,
 		home: {
 			floors: [],
 			devices: [{ id: 'a', name: 'Lustre', placement: null, capabilities: ['power'] }]

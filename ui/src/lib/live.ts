@@ -5,6 +5,8 @@ export interface LiveHome extends Snapshot {
 	simulated: boolean;
 	/** Le serveur joint les appareils. */
 	online: boolean;
+	/** Le numéro du plan, à renvoyer pour le modifier. */
+	revision: number;
 	unavailable: string[];
 	/** Commandes en attente de confirmation : l'appareil, par numéro de commande. */
 	pending: Record<number, string>;
@@ -16,6 +18,7 @@ export function emptyHome(): LiveHome {
 	return {
 		simulated: false,
 		online: false,
+		revision: 0,
 		home: { floors: [], devices: [] },
 		states: {},
 		unavailable: [],
@@ -28,8 +31,8 @@ export function emptyHome(): LiveHome {
 export function apply(live: LiveHome, message: ServerMessage): void {
 	switch (message.type) {
 		case 'snapshot': {
-			const { simulated, online, home, states, unavailable } = message;
-			Object.assign(live, { simulated, online, home, states, unavailable, pending: {} });
+			const { simulated, online, revision, home, states, unavailable } = message;
+			Object.assign(live, { simulated, online, revision, home, states, unavailable, pending: {} });
 			return;
 		}
 		case 'online':
