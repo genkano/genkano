@@ -12,16 +12,43 @@ use tokio::sync::mpsc;
 use tokio::time::{MissedTickBehavior, interval};
 
 use crate::Hub;
+use crate::history::{Measure, Recorder, measured, record};
 use crate::store::{Store, StoreError};
 
 const QUEUE: usize = 256;
 /// Temps entre deux mesures de la maison simulée.
 const SIMULATION_STEP: Duration = Duration::from_millis(500);
 
+/// Le passé inventé de la maison simulée.
+const PAST_MS: u64 = 24 * 60 * 60 * 1000;
+const PAST_STEP_MS: u64 = 5000;
+
+fn simulated_measures(simulation: &SimulatedHome) -> Vec<Measure> {
+    let devices = simulation.home().devices();
+    devices
+        .flat_map(|device| device.capabilities.iter().map(move |&capability| (&device.id, capability)))
+        .filter_map(|(id, capability)| Some((id.clone(), capability, measured(simulation.state(id, capability)?)?)))
+        .collect()
+}
+
 /// Démarre une maison simulée.
 pub fn simulate() -> Result<Arc<Hub>, Box<dyn Error>> {
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
-    let mut simulation = SimulatedHome::new(1, u64::try_from(now)?)?;
+    let now = u64::try_from(now)?;
+    let store = Arc::new(Store::open(":memory:".as_ref())?);
+    let mut simulation = SimulatedHome::new(1, now.saturating_sub(PAST_MS))?;
+    // Une journée passée d'avance, pour que les courbes ne soient pas vides.
+    let mut recorder = Recorder::default();
+    for step in 0..PAST_MS / PAST_STEP_MS {
+        let _ = simulation.tick(PAST_STEP_MS);
+        if step % 6 > 0 {
+            continue;
+        }
+        let at_s = i64::try_from((now - PAST_MS + step * PAST_STEP_MS) / 1000)?;
+        if let Some((at_s, slots)) = recorder.sample(at_s, simulated_measures(&simulation)) {
+            store.save_slots_now(at_s, &slots)?;
+        }
+    }
     let mut states = BTreeMap::new();
     for device in simulation.home().devices() {
         let mut known = DeviceStates::default();
@@ -31,7 +58,8 @@ pub fn simulate() -> Result<Arc<Hub>, Box<dyn Error>> {
         states.insert(device.id.clone(), known);
     }
     let (commands, mut requested) = mpsc::channel(QUEUE);
-    let hub = Arc::new(Hub::simulated(simulation.home().clone(), states, commands));
+    let hub = Arc::new(Hub::simulated(store, simulation.home().clone(), states, commands));
+    tokio::spawn(record(Arc::downgrade(&hub)));
     let shared = Arc::downgrade(&hub);
     tokio::spawn(async move {
         let mut clock = interval(SIMULATION_STEP);
@@ -73,6 +101,7 @@ pub fn zigbee(config: Config, store: Arc<Store>) -> Result<Arc<Hub>, StoreError>
             next += 1;
         }
     });
+    tokio::spawn(record(Arc::downgrade(&hub)));
     let shared = Arc::downgrade(&hub);
     tokio::spawn(async move {
         while let Some(update) = updates.recv().await {

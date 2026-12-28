@@ -24,7 +24,7 @@ cargo run --release -p rusty-home-server -- --zigbee2mqtt adresse-du-courtier
 
 Le programme affiche alors un code : l'interface le demande pour créer le premier compte, administrateur. Un administrateur dessine le plan et gère les comptes, un membre pilote la maison. La maison simulée n'a pas de compte.
 
-Le plan et les comptes sont gardés dans `rusty-home.db`, dans le dossier courant ; `--donnees` choisit un autre fichier. Celui de la maison simulée est oublié à l'arrêt.
+Le plan, les comptes et l'historique sont gardés dans `rusty-home.db`, dans le dossier courant ; `--donnees` choisit un autre fichier. Celui de la maison simulée est oublié à l'arrêt.
 
 Le serveur n'écoute que sur cette machine. Pour l'ouvrir au réseau local :
 
@@ -33,6 +33,8 @@ cargo run --release -p rusty-home-server -- --zigbee2mqtt adresse-du-courtier --
 ```
 
 La connexion est alors chiffrée avec un certificat créé une seule fois à côté de la sauvegarde. Aucune autorité ne le connaît : chaque navigateur demande une confirmation, et l'empreinte affichée au démarrage permet de vérifier que c'est le bon. `--certificat` et `--cle` utilisent un autre certificat. `--sans-chiffrement` laisse passer les mots de passe en clair.
+
+La température, l'humidité et la consommation sont relevées toutes les 10 secondes et résumées toutes les 5 minutes : minimum, moyenne et maximum. Après 31 jours, une ligne par heure suffit, et tout s'efface après 2 ans. Une coupure perd 5 minutes de mesures au plus.
 
 Pour travailler sur l'interface, laisser le serveur ouvert et lancer `npm run dev` dans `ui`. Deux autres commandes aident à chercher un problème :
 
@@ -46,7 +48,7 @@ cargo run -p rusty-home-zigbee --example ecouter -- adresse-du-courtier
 | Dossier | Contenu |
 | --- | --- |
 | `crates/model` | Plan, pièces, appareils, capacités, états, commandes et événements |
-| `crates/server` | Programme `rusty-home` : état de la maison, comptes, sauvegarde SQLite, connexion chiffrée, API `/api/v1` et interface |
+| `crates/server` | Programme `rusty-home` : état de la maison, comptes, sauvegarde SQLite, historique, connexion chiffrée, API `/api/v1` et interface |
 | `crates/sim` | Maison simulée de 20 pièces et 502 entités, toujours identique pour une même graine |
 | `crates/zigbee` | Connexion à Zigbee2MQTT par MQTT : appareils, valeurs, commandes et reconnexion |
 | `ui` | Interface SvelteKit et système visuel Plan vivant |

@@ -115,3 +115,17 @@ export interface Account {
 /** Réponse de `/api/v1/session`, écrite aussi dans `crates/server/src/api.rs`. */
 export type Session =
 	{ status: 'open' | 'setup' | 'signed_out' } | { status: 'signed_in'; account: Account };
+
+/** Les mesures gardées dans l'historique, choisies dans `crates/server/src/history.rs`. */
+export type MeasureCapability = 'temperature' | 'humidity' | 'consumption';
+
+export type Period = 'day' | 'week' | 'month';
+
+/** Réponse de `/api/v1/history`. Une durée sans mesure n'a pas de point. */
+export interface Curve {
+	start_s: number;
+	end_s: number;
+	step_s: number;
+	/** Début du point, puis valeurs la plus basse, moyenne et la plus haute. */
+	points: [at_s: number, low: number, mean: number, high: number][];
+}

@@ -1,9 +1,21 @@
-import type { State } from './model';
+import type { MeasureCapability, State } from './model';
 
 const decimal = new Intl.NumberFormat('fr', {
 	minimumFractionDigits: 1,
 	maximumFractionDigits: 1
 });
+
+/** Une mesure et son unité, par exemple « 48 % ». */
+export function amount(capability: MeasureCapability, value: number): string {
+	switch (capability) {
+		case 'temperature':
+			return `${decimal.format(value / 10)} °C`;
+		case 'humidity':
+			return `${value} %`;
+		case 'consumption':
+			return `${value} W`;
+	}
+}
 
 /** Une valeur en quelques mots, par exemple « 21,4 °C ». */
 export function describe(state: State): string {
@@ -25,11 +37,10 @@ export function describe(state: State): string {
 		case 'target_temperature':
 			return `Consigne ${decimal.format(state.value / 10)} °C`;
 		case 'temperature':
-			return `${decimal.format(state.value / 10)} °C`;
-		case 'humidity':
-			return `Humidité ${state.value} %`;
 		case 'consumption':
-			return `${state.value} W`;
+			return amount(state.capability, state.value);
+		case 'humidity':
+			return `Humidité ${amount(state.capability, state.value)}`;
 		case 'battery':
 			return `Pile ${state.value} %`;
 	}

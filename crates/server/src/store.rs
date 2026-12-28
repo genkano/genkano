@@ -8,7 +8,7 @@ use rusqlite::{Connection, OptionalExtension};
 use rusty_home_model::Plan;
 use thiserror::Error;
 
-const VERSION: i64 = 2;
+const VERSION: i64 = 3;
 
 /// La sauvegarde ne peut pas être lue ou écrite.
 #[derive(Debug, Error)]
@@ -76,6 +76,28 @@ impl Store {
             )?;
             change.commit()?;
         }
+        if version < 3 {
+            let change = connection.transaction()?;
+            // Rangées par date, les mesures d'une tranche s'écrivent côte à côte.
+            change.execute_batch(
+                "CREATE TABLE series (
+                    id INTEGER PRIMARY KEY,
+                    device TEXT NOT NULL,
+                    capability TEXT NOT NULL,
+                    UNIQUE (device, capability)
+                ) STRICT;
+                CREATE TABLE measure (
+                    at_s INTEGER NOT NULL,
+                    series INTEGER NOT NULL REFERENCES series (id),
+                    low INTEGER NOT NULL,
+                    high INTEGER NOT NULL,
+                    mean INTEGER NOT NULL,
+                    PRIMARY KEY (at_s, series)
+                ) STRICT, WITHOUT ROWID;
+                PRAGMA user_version = 3;",
+            )?;
+            change.commit()?;
+        }
         Ok(Self(Mutex::new(connection)))
     }
 
@@ -109,7 +131,7 @@ impl Store {
         task.await.unwrap_or(Err(StoreError::Interrupted))
     }
 
-    fn connection(&self) -> std::sync::MutexGuard<'_, Connection> {
+    pub(crate) fn connection(&self) -> std::sync::MutexGuard<'_, Connection> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }

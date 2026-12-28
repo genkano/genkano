@@ -8,12 +8,12 @@ use std::time::Duration;
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::ws::{Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
-use axum::extract::{ConnectInfo, Path as UrlPath, Request, State};
+use axum::extract::{ConnectInfo, Path as UrlPath, Query, Request, State};
 use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, delete, get, post, put};
-use rusty_home_model::{Command, DeviceId, Plan};
+use rusty_home_model::{Capability, Command, DeviceId, Plan};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast::error::RecvError;
@@ -22,6 +22,7 @@ use tokio::time::{Instant, interval, timeout};
 use tower_http::services::ServeDir;
 
 use crate::accounts::{Account, AccountError, Accounts, NewAccount, Role, Token};
+use crate::history::{Period, now_s, recorded};
 use crate::hub::{Hub, PlanRefused, rejected};
 use crate::store::StoreError;
 
@@ -72,6 +73,7 @@ pub fn router(api: Api, interface: &Path) -> Router {
     let routes = Router::new()
         .route("/live", get(live))
         .route("/plan", put(save_plan))
+        .route("/history", get(history))
         .route("/session", get(session).post(log_in).delete(log_out))
         .route("/setup", post(set_up))
         .route("/password", put(change_password))
@@ -103,7 +105,7 @@ impl From<AccountError> for Refused {
             AccountError::AlreadySetUp | AccountError::NameTaken | AccountError::OwnAccount => StatusCode::CONFLICT,
             AccountError::InvalidName | AccountError::InvalidPassword => StatusCode::UNPROCESSABLE_ENTITY,
             AccountError::Store(_) | AccountError::Crypto => {
-                tracing::error!(?error, "compte");
+                tracing::error!(?error, "demande échouée");
                 StatusCode::INTERNAL_SERVER_ERROR
             }
         };
@@ -196,6 +198,25 @@ async fn save_plan(State(api): State<Api>, headers: HeaderMap, body: Bytes) -> R
     let NewPlan { revision, plan } = read(&body)?;
     api.hub.set_plan(revision, plan).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// La courbe demandée.
+#[derive(Deserialize)]
+struct Wanted {
+    device: DeviceId,
+    capability: Capability,
+    period: Period,
+}
+
+async fn history(
+    State(api): State<Api>,
+    headers: HeaderMap,
+    Query(Wanted { device, capability, period }): Query<Wanted>,
+) -> Result<Response, Refused> {
+    api.visitor(&headers).await?;
+    let measure = recorded(capability)
+        .ok_or_else(|| Refused(StatusCode::UNPROCESSABLE_ENTITY, "Cette valeur n'a pas d'historique.".into()))?;
+    Ok(json(&api.hub.store().curve(device, measure, period, now_s()).await?))
 }
 
 /// Ce que l'interface doit montrer en s'ouvrant.

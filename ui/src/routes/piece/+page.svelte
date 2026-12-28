@@ -2,11 +2,13 @@
 	import { page } from '$app/state';
 	import { browser } from '$app/env';
 	import DevicePanel from '#lib/components/DevicePanel.svelte';
+	import History from '#lib/components/History.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import Notices from '#lib/components/Notices.svelte';
 	import RoomPlan from '#lib/components/RoomPlan.svelte';
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import { lampsOf } from '#lib/lighting.ts';
+	import { measuresOf } from '#lib/history.ts';
 	import { climateOf, controlIcon, valuesOf } from '#lib/room.ts';
 
 	const connection = getConnection();
@@ -20,6 +22,8 @@
 	const devices = $derived(live.home.devices.filter(({ placement }) => placement?.room === id));
 	const lamps = $derived(lampsOf(live).filter((lamp) => lamp.room === id));
 	const climate = $derived(climateOf(live, devices));
+
+	const measures = $derived(measuresOf(devices));
 
 	let chosen = $state<string>();
 	const controls = $derived(devices.filter(controlIcon));
@@ -84,6 +88,11 @@
 					{/each}
 				</ul>
 			</div>
+			{#if measures.length > 0}
+				<div class="history">
+					{#key id}<History {measures} />{/key}
+				</div>
+			{/if}
 		</div>
 	{/if}
 </main>
@@ -139,6 +148,10 @@
 		align-content: start;
 	}
 
+	.history {
+		min-width: 0;
+	}
+
 	ul {
 		display: grid;
 		gap: var(--space-2);
@@ -172,8 +185,19 @@
 
 	@media (min-width: 48rem) {
 		.columns {
+			grid-template-rows: auto 1fr;
 			grid-template-columns: minmax(0, 1fr) 24rem;
 			align-items: start;
+		}
+
+		.side {
+			grid-row: 1 / 3;
+			grid-column: 2;
+		}
+
+		.history {
+			grid-row: 2;
+			grid-column: 1;
 		}
 	}
 </style>

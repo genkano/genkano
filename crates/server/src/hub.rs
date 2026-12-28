@@ -9,6 +9,7 @@ use rusty_home_zigbee::Update;
 use serde::Serialize;
 use tokio::sync::{broadcast, mpsc};
 
+use crate::history::{Measure, measured};
 use crate::store::{Store, StoreError};
 
 /// Messages gardés pour une interface lente. Au-delà, elle reçoit l'état complet.
@@ -56,8 +57,8 @@ pub struct Hub {
     world: Mutex<World>,
     messages: broadcast::Sender<Utf8Bytes>,
     commands: mpsc::Sender<(DeviceId, Command)>,
-    /// Absente pour une maison simulée.
-    store: Option<Arc<Store>>,
+    /// En mémoire seulement pour une maison simulée.
+    store: Arc<Store>,
     /// Un seul plan s'enregistre à la fois.
     saving: tokio::sync::Mutex<()>,
 }
@@ -72,16 +73,21 @@ pub(crate) enum PlanRefused {
 }
 
 impl Hub {
-    /// Une maison simulée, dont le plan ne quitte pas la mémoire. Les commandes
+    /// Une maison simulée. Les commandes
     /// acceptées partent dans `commands`.
     pub(crate) fn simulated(
+        store: Arc<Store>,
         home: Home,
         states: BTreeMap<DeviceId, DeviceStates>,
         commands: mpsc::Sender<(DeviceId, Command)>,
     ) -> Self {
         let plan = Plan::from(&home);
         let unavailable = BTreeSet::new();
-        Self::new(World { simulated: true, online: true, revision: 0, plan, home, states, unavailable }, commands, None)
+        Self::new(
+            World { simulated: true, online: true, revision: 0, plan, home, states, unavailable },
+            commands,
+            store,
+        )
     }
 
     /// Une maison réelle, avec son plan enregistré. Les appareils arrivent ensuite.
@@ -97,10 +103,10 @@ impl Hub {
             unavailable: BTreeSet::new(),
         };
         world.set_devices(Vec::new());
-        Ok(Self::new(world, commands, Some(store)))
+        Ok(Self::new(world, commands, store))
     }
 
-    fn new(world: World, commands: mpsc::Sender<(DeviceId, Command)>, store: Option<Arc<Store>>) -> Self {
+    fn new(world: World, commands: mpsc::Sender<(DeviceId, Command)>, store: Arc<Store>) -> Self {
         let messages = broadcast::channel(BACKLOG).0;
         Self { world: Mutex::new(world), messages, commands, store, saving: tokio::sync::Mutex::new(()) }
     }
@@ -116,9 +122,7 @@ impl Hub {
             plan.keep_absent(&world.plan, &world.home);
         }
         let revision = revision.wrapping_add(1);
-        if let Some(store) = &self.store {
-            store.save_plan(revision, &plan).await?;
-        }
+        self.store.save_plan(revision, &plan).await?;
         let mut world = self.world();
         world.revision = revision;
         world.plan = plan;
@@ -175,6 +179,24 @@ impl Hub {
         };
         checked.map_err(|reason| rejected(&reason))?;
         self.commands.send((device, command)).await.map_err(|_| rejected("le serveur s'arrête"))
+    }
+
+    /// Les mesures actuelles à garder dans l'historique. Une valeur qui n'est
+    /// plus à jour n'y entre pas.
+    pub(crate) fn measures(&self) -> Vec<Measure> {
+        let world = self.world();
+        if !world.online {
+            return Vec::new();
+        }
+        let present = world.states.iter().filter(|(id, _)| !world.unavailable.contains(*id));
+        present
+            .flat_map(|(id, states)| states.iter().map(move |state| (id, state)))
+            .filter_map(|(id, state)| Some((id.clone(), state.capability(), measured(state)?)))
+            .collect()
+    }
+
+    pub(crate) fn store(&self) -> &Arc<Store> {
+        &self.store
     }
 
     fn world(&self) -> MutexGuard<'_, World> {
@@ -246,7 +268,7 @@ mod tests {
         home.add_device(Device { placement: Some(place), ..lamp("a", "A") }).unwrap();
         home.add_device(lamp("b", "B")).unwrap();
         let (commands, received) = mpsc::channel(4);
-        (Hub::simulated(home, BTreeMap::new(), commands), received)
+        (Hub::simulated(Arc::new(Store::open(":memory:".as_ref()).unwrap()), home, BTreeMap::new(), commands), received)
     }
 
     fn json(message: &Utf8Bytes) -> Value {
@@ -264,6 +286,19 @@ mod tests {
         assert_eq!(snapshot["online"], true);
         assert_eq!(snapshot["states"], json!({"a": [{"capability": "power", "value": true}]}));
         assert_eq!(snapshot["unavailable"], json!(["b"]));
+    }
+
+    #[test]
+    fn only_current_measures_are_recorded() {
+        let (hub, _commands) = hub();
+        let warm = State::Temperature(rusty_home_model::Celsius::new(214).unwrap());
+        hub.apply(event("a", EventKind::StateChanged(warm)));
+        hub.apply(event("a", EventKind::StateChanged(State::Power(true))));
+        hub.apply(event("b", EventKind::StateChanged(warm)));
+        hub.apply(event("b", EventKind::AvailabilityChanged(false)));
+        assert_eq!(hub.measures(), [(DeviceId::new("a").unwrap(), Capability::Temperature, 214)]);
+        hub.apply(Update::Online(false));
+        assert!(hub.measures().is_empty());
     }
 
     #[test]

@@ -18,6 +18,11 @@
 	--lamp-off: light-dark(#a99ddf, #463b8c);
 	--lamp-on: #ffffff;
 
+	/* Courbes : la moyenne en trait, les extrêmes en voile, la grille à peine visible */
+	--curve: var(--ink);
+	--range: color-mix(in srgb, var(--ink) 18%, transparent);
+	--grid: var(--floor);
+
 	/* Panneaux et actions */
 	--panel: light-dark(#2a1f66, #251d58);
 	--on-panel: #ffffff;
@@ -53,6 +58,9 @@
 	--radius: 0.875rem;
 	--round: 50%;
 	--line: 3px;
+	--curve-line: 2px;
+	--hairline: 1px;
+	--chart: 15rem;
 
 	/* Mouvements : un geste répond vite, la lumière monte plus doucement */
 	--fast: 120ms;

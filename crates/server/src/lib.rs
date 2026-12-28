@@ -2,6 +2,7 @@
 
 mod accounts;
 mod api;
+mod history;
 mod hub;
 mod source;
 mod store;
