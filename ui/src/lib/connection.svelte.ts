@@ -1,6 +1,7 @@
 import { createContext } from 'svelte';
+import { read, request } from './api';
 import { apply, emptyHome } from './live';
-import type { Command, Plan, ServerMessage } from './model';
+import type { Command, Plan, ServerMessage, Session } from './model';
 
 const FIRST_RETRY = 500;
 const LONGEST_RETRY = 10_000;
@@ -11,6 +12,17 @@ export class Connection {
 	/** `connecting` avant la première réponse, `lost` après une coupure. */
 	status = $state<'connecting' | 'open' | 'lost'>('connecting');
 
+	/** Inconnue avant la première réponse du serveur. */
+	session = $state.raw<Session>();
+
+	/** La personne doit d'abord se connecter ou créer le premier compte. */
+	locked = $derived(this.session?.status === 'setup' || this.session?.status === 'signed_out');
+
+	account = $derived(this.session?.status === 'signed_in' ? this.session.account : null);
+
+	/** La maison simulée n'a pas de compte : tout y est permis. */
+	admin = $derived(this.session?.status === 'open' || this.account?.role === 'admin');
+
 	/** Les commandes peuvent partir. */
 	ready = $derived(this.status === 'open' && this.live.online);
 
@@ -18,8 +30,37 @@ export class Connection {
 	#timer: ReturnType<typeof setTimeout> | undefined;
 	#retry = FIRST_RETRY;
 
+	/** Change à chaque ouverture ou fermeture : une réponse tardive est ignorée. */
+	#attempt = 0;
+
 	/** Ouvre la connexion et rend de quoi la fermer. */
 	open(): () => void {
+		void this.#start();
+		return () => this.#close();
+	}
+
+	/** Reprend tout après une connexion ou une déconnexion de la personne. */
+	async restart() {
+		this.#close();
+		this.#retry = FIRST_RETRY;
+		await this.#start();
+	}
+
+	async #start() {
+		const attempt = ++this.#attempt;
+		try {
+			const session = await read<Session>('session');
+			if (attempt !== this.#attempt) return;
+			this.session = session;
+		} catch {
+			if (attempt === this.#attempt) this.#lose();
+			return;
+		}
+		if (this.locked) {
+			this.live = emptyHome();
+			this.status = 'connecting';
+			return;
+		}
 		const socket = new WebSocket('/api/v1/live');
 		this.#socket = socket;
 		socket.onmessage = ({ data }) => {
@@ -27,12 +68,13 @@ export class Connection {
 			this.status = 'open';
 			this.#retry = FIRST_RETRY;
 		};
-		socket.onclose = () => {
-			this.status = 'lost';
-			this.#timer = setTimeout(() => this.open(), this.#retry);
-			this.#retry = Math.min(this.#retry * 2, LONGEST_RETRY);
-		};
-		return () => this.#close();
+		socket.onclose = () => this.#lose();
+	}
+
+	#lose() {
+		this.status = 'lost';
+		this.#timer = setTimeout(() => void this.#start(), this.#retry);
+		this.#retry = Math.min(this.#retry * 2, LONGEST_RETRY);
 	}
 
 	/** Envoie une commande et oublie le problème précédent. */
@@ -48,20 +90,12 @@ export class Connection {
 	}
 
 	/** Enregistre un plan dessiné à partir de `revision`. Rend le problème à montrer, ou `null`. */
-	async savePlan(revision: number, plan: Plan): Promise<string | null> {
-		try {
-			const response = await fetch('/api/v1/plan', {
-				method: 'PUT',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ revision, ...plan })
-			});
-			return response.ok ? null : await response.text();
-		} catch {
-			return 'Le serveur ne répond pas. Le plan n’est pas enregistré.';
-		}
+	savePlan(revision: number, plan: Plan): Promise<string | null> {
+		return request('PUT', 'plan', { revision, ...plan });
 	}
 
 	#close() {
+		this.#attempt++;
 		clearTimeout(this.#timer);
 		if (this.#socket) {
 			this.#socket.onclose = null;

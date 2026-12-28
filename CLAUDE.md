@@ -8,4 +8,5 @@
 - Avant de pousser : `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`.
 - Interface : couleurs, tailles et durées viennent de `ui/src/lib/styles/tokens.css`, jamais de valeurs en dur. Avant de pousser : `npm run lint`, `npm run check`, `npm test` et `npm run build` dans `ui`.
 - Après un changement de la maison simulée, régénérer `ui/src/lib/demo/home.json` (le test donne la commande).
-- Les messages de `/api/v1/live` sont écrits deux fois : `crates/server/src/hub.rs` et `ui/src/lib/model.ts`. Changer les deux ensemble.
+- Les messages de `/api/v1/live` sont écrits deux fois : `crates/server/src/hub.rs` et `ui/src/lib/model.ts`. Changer les deux ensemble. Même règle pour la réponse de `/api/v1/session` : `crates/server/src/api.rs` et `ui/src/lib/model.ts`.
+- Chaque adresse de l'API vérifie la session, et le rôle quand elle change le plan ou les comptes. Un mot de passe, un jeton ou un code n'apparaît jamais dans le journal.

@@ -85,7 +85,7 @@ impl Hub {
     }
 
     /// Une maison réelle, avec son plan enregistré. Les appareils arrivent ensuite.
-    pub(crate) fn real(store: Store, commands: mpsc::Sender<(DeviceId, Command)>) -> Result<Self, StoreError> {
+    pub(crate) fn real(store: Arc<Store>, commands: mpsc::Sender<(DeviceId, Command)>) -> Result<Self, StoreError> {
         let (revision, plan) = store.plan()?.unwrap_or_default();
         let mut world = World {
             simulated: false,
@@ -97,7 +97,7 @@ impl Hub {
             unavailable: BTreeSet::new(),
         };
         world.set_devices(Vec::new());
-        Ok(Self::new(world, commands, Some(Arc::new(store))))
+        Ok(Self::new(world, commands, Some(store)))
     }
 
     fn new(world: World, commands: mpsc::Sender<(DeviceId, Command)>, store: Option<Arc<Store>>) -> Self {
@@ -116,10 +116,8 @@ impl Hub {
             plan.keep_absent(&world.plan, &world.home);
         }
         let revision = revision.wrapping_add(1);
-        if let Some(store) = self.store.clone() {
-            let saved = plan.clone();
-            let task = tokio::task::spawn_blocking(move || store.save_plan(revision, &saved));
-            task.await.unwrap_or(Err(StoreError::Sqlite(rusqlite::Error::InvalidQuery)))?;
+        if let Some(store) = &self.store {
+            store.save_plan(revision, &plan).await?;
         }
         let mut world = self.world();
         world.revision = revision;
@@ -318,7 +316,7 @@ mod tests {
     #[tokio::test]
     async fn the_plan_survives_a_restart() {
         let path = std::env::temp_dir().join(format!("rusty-home-{}-plan.db", std::process::id()));
-        let open = || Hub::real(Store::open(&path).unwrap(), mpsc::channel(1).0).unwrap();
+        let open = || Hub::real(Arc::new(Store::open(&path).unwrap()), mpsc::channel(1).0).unwrap();
         let hub = open();
         hub.set_plan(0, plan("bureau", "a")).await.unwrap();
         drop(hub);

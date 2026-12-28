@@ -102,3 +102,16 @@ export type ServerMessage =
 	| { type: 'online'; online: boolean }
 	| { type: 'event'; event: HomeEvent }
 	| { type: 'rejected'; reason: string };
+
+/** Un administrateur dessine le plan et gère les comptes. Un membre pilote la maison. */
+export type Role = 'admin' | 'member';
+
+export interface Account {
+	id: number;
+	name: string;
+	role: Role;
+}
+
+/** Réponse de `/api/v1/session`, écrite aussi dans `crates/server/src/api.rs`. */
+export type Session =
+	{ status: 'open' | 'setup' | 'signed_out' } | { status: 'signed_in'; account: Account };

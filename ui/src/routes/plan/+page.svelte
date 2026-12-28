@@ -41,7 +41,7 @@
 
 	// Le dessin part du plan actuel, puis vit sa vie jusqu'à l'enregistrement.
 	$effect(() => {
-		if (connection.status !== 'open' || plan) return;
+		if (connection.status !== 'open' || !connection.admin || plan) return;
 		const { home, revision } = connection.live;
 		const placements = home.devices.flatMap(({ id, placement }) =>
 			placement ? [[id, placement] as const] : []
@@ -119,6 +119,8 @@
 		<h1>Dessiner le plan</h1>
 		{#if floor}
 			<p>{floor.name}, {planSummary(floor)}</p>
+		{:else if connection.account && !connection.admin}
+			<p>Seul un administrateur peut dessiner le plan.</p>
 		{:else}
 			<p>Connexion à la maison</p>
 		{/if}

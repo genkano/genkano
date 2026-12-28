@@ -1,11 +1,15 @@
 //! Serveur de Rusty Home : garde l'état de la maison et le partage en direct.
 
+mod accounts;
 mod api;
 mod hub;
 mod source;
 mod store;
+mod tls;
 
-pub use api::router;
+pub use accounts::Accounts;
+pub use api::{Api, router};
 pub use hub::Hub;
 pub use source::{simulate, zigbee};
 pub use store::{Store, StoreError};
+pub use tls::{Certificate, own_certificate};

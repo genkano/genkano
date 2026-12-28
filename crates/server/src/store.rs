@@ -1,13 +1,14 @@
 //! La sauvegarde sur disque, dans un fichier SQLite.
 
+use std::fs::{File, OpenOptions};
 use std::path::Path;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use rusqlite::{Connection, OptionalExtension};
 use rusty_home_model::Plan;
 use thiserror::Error;
 
-const VERSION: i64 = 1;
+const VERSION: i64 = 2;
 
 /// La sauvegarde ne peut pas être lue ou écrite.
 #[derive(Debug, Error)]
@@ -21,6 +22,12 @@ pub enum StoreError {
     /// Le fichier vient d'une version plus récente de Rusty Home.
     #[error("la sauvegarde vient d'une version plus récente de Rusty Home (format {0})")]
     Newer(i64),
+    /// Le fichier ne peut pas être créé.
+    #[error("fichier de sauvegarde : {0}")]
+    File(#[from] std::io::Error),
+    /// Le serveur s'arrête pendant l'opération.
+    #[error("sauvegarde interrompue")]
+    Interrupted,
 }
 
 /// Le fichier de sauvegarde.
@@ -29,7 +36,12 @@ pub struct Store(Mutex<Connection>);
 impl Store {
     /// Ouvre la sauvegarde, ou la crée.
     pub fn open(path: &Path) -> Result<Self, StoreError> {
+        // Le fichier contient les mots de passe hachés : seul son propriétaire le lit.
+        if path != Path::new(":memory:") {
+            private_file(path)?;
+        }
         let mut connection = Connection::open(path)?;
+        connection.pragma_update(None, "foreign_keys", true)?;
         let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
         if version > VERSION {
             return Err(StoreError::Newer(version));
@@ -46,6 +58,24 @@ impl Store {
             )?;
             change.commit()?;
         }
+        if version < 2 {
+            let change = connection.transaction()?;
+            change.execute_batch(
+                "CREATE TABLE account (
+                    id INTEGER PRIMARY KEY,
+                    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                    password TEXT NOT NULL,
+                    role TEXT NOT NULL CHECK (role IN ('admin', 'member'))
+                ) STRICT;
+                CREATE TABLE session (
+                    token BLOB PRIMARY KEY,
+                    account INTEGER NOT NULL REFERENCES account (id) ON DELETE CASCADE,
+                    used_at_s INTEGER NOT NULL
+                ) STRICT, WITHOUT ROWID;
+                PRAGMA user_version = 2;",
+            )?;
+            change.commit()?;
+        }
         Ok(Self(Mutex::new(connection)))
     }
 
@@ -59,16 +89,47 @@ impl Store {
     }
 
     /// Remplace le plan enregistré.
-    pub(crate) fn save_plan(&self, revision: u32, plan: &Plan) -> Result<(), StoreError> {
+    pub(crate) async fn save_plan(self: &Arc<Self>, revision: u32, plan: &Plan) -> Result<(), StoreError> {
         let data = serde_json::to_string(plan)?;
-        self.connection()
-            .execute("INSERT OR REPLACE INTO plan (id, revision, data) VALUES (1, ?1, ?2)", (revision, data))?;
-        Ok(())
+        self.run(move |connection| {
+            connection
+                .execute("INSERT OR REPLACE INTO plan (id, revision, data) VALUES (1, ?1, ?2)", (revision, data))?;
+            Ok(())
+        })
+        .await
+    }
+
+    /// Exécute une opération sans bloquer le serveur pendant l'accès au disque.
+    pub(crate) async fn run<T: Send + 'static>(
+        self: &Arc<Self>,
+        work: impl FnOnce(&mut Connection) -> Result<T, StoreError> + Send + 'static,
+    ) -> Result<T, StoreError> {
+        let store = Arc::clone(self);
+        let task = tokio::task::spawn_blocking(move || work(&mut store.connection()));
+        task.await.unwrap_or(Err(StoreError::Interrupted))
     }
 
     fn connection(&self) -> std::sync::MutexGuard<'_, Connection> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+/// Ouvre un fichier que seul son propriétaire peut lire, en le créant au besoin.
+pub(crate) fn private_file(path: &Path) -> std::io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.append(true).create(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let file = options.open(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        // Une sauvegarde créée avant les comptes était lisible par tous.
+        if file.metadata()?.permissions().mode() & 0o077 != 0 {
+            file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        }
+    }
+    Ok(file)
 }
 
 #[cfg(test)]

@@ -1,27 +1,34 @@
 //! L'interface web et sa connexion en direct, version 1.
 
-use std::net::IpAddr;
+use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
 use axum::body::Bytes;
-use axum::extract::State;
 use axum::extract::ws::{Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
-use axum::http::uri::Authority;
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::extract::{ConnectInfo, Path as UrlPath, Request, State};
+use axum::http::{HeaderMap, StatusCode, Uri, header};
+use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{any, get, put};
+use axum::routing::{any, delete, get, post, put};
 use rusty_home_model::{Command, DeviceId, Plan};
-use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::watch;
 use tokio::time::{Instant, interval, timeout};
 use tower_http::services::ServeDir;
 
-use crate::Hub;
-use crate::hub::{PlanRefused, rejected};
+use crate::accounts::{Account, AccountError, Accounts, NewAccount, Role, Token};
+use crate::hub::{Hub, PlanRefused, rejected};
+use crate::store::StoreError;
 
+const COOKIE: &str = "rusty_home_session";
+/// La durée la plus longue que les navigateurs acceptent : 400 jours. Le serveur
+/// ferme lui-même une session inutilisée.
+const COOKIE_AGE: u32 = 400 * 24 * 60 * 60;
 /// Une commande tient largement dans cette taille.
 const MAX_REQUEST: usize = 4 * 1024;
 const PING: Duration = Duration::from_secs(20);
@@ -31,7 +38,7 @@ const SEND: Duration = Duration::from_secs(10);
 
 /// Une commande venue de l'interface.
 #[derive(Deserialize)]
-struct Request {
+struct DeviceCommand {
     device: DeviceId,
     #[serde(flatten)]
     command: Command,
@@ -46,65 +53,300 @@ struct NewPlan {
     plan: Plan,
 }
 
+/// Ce que l'interface peut atteindre.
+#[derive(Clone)]
+pub struct Api {
+    /// L'état de la maison.
+    pub hub: Arc<Hub>,
+    /// Les comptes. Une maison simulée n'en a pas : elle est ouverte à tous.
+    pub accounts: Option<Arc<Accounts>>,
+    /// La connexion est chiffrée.
+    pub encrypted: bool,
+}
+
 /// Les adresses du serveur. `interface` est le dossier de l'interface compilée.
-pub fn router(hub: Arc<Hub>, interface: &Path) -> Router {
+///
+/// Le service doit connaître l'adresse des visiteurs, avec
+/// `into_make_service_with_connect_info::<SocketAddr>()`.
+pub fn router(api: Api, interface: &Path) -> Router {
+    let routes = Router::new()
+        .route("/live", get(live))
+        .route("/plan", put(save_plan))
+        .route("/session", get(session).post(log_in).delete(log_out))
+        .route("/setup", post(set_up))
+        .route("/password", put(change_password))
+        .route("/accounts", get(list_accounts).post(create_account))
+        .route("/accounts/{id}", delete(delete_account))
+        .route("/{*path}", any(StatusCode::NOT_FOUND))
+        .layer(middleware::from_fn(same_origin_only))
+        .with_state(api);
     Router::new()
-        .route("/api/v1/live", get(live))
-        .route("/api/v1/plan", put(save_plan))
+        .nest("/api/v1", routes)
         .route("/api/{*path}", any(StatusCode::NOT_FOUND))
-        .with_state(hub)
         .fallback_service(ServeDir::new(interface))
 }
 
-async fn live(State(hub): State<Arc<Hub>>, headers: HeaderMap, upgrade: WebSocketUpgrade) -> Response {
-    if !same_site(&headers) {
-        return (StatusCode::FORBIDDEN, "Cette page ne peut pas piloter la maison.").into_response();
+/// Une demande refusée, avec l'explication à montrer.
+struct Refused(StatusCode, String);
+
+impl IntoResponse for Refused {
+    fn into_response(self) -> Response {
+        (self.0, self.1).into_response()
     }
-    upgrade.max_message_size(MAX_REQUEST).on_upgrade(move |socket| serve(hub, socket))
 }
 
-async fn save_plan(State(hub): State<Arc<Hub>>, headers: HeaderMap, body: Bytes) -> Response {
-    if !same_site(&headers) {
-        return (StatusCode::FORBIDDEN, "Cette page ne peut pas modifier la maison.").into_response();
+impl From<AccountError> for Refused {
+    fn from(error: AccountError) -> Self {
+        let status = match &error {
+            AccountError::WrongPassword | AccountError::WrongCode => StatusCode::FORBIDDEN,
+            AccountError::TooManyAttempts => StatusCode::TOO_MANY_REQUESTS,
+            AccountError::AlreadySetUp | AccountError::NameTaken | AccountError::OwnAccount => StatusCode::CONFLICT,
+            AccountError::InvalidName | AccountError::InvalidPassword => StatusCode::UNPROCESSABLE_ENTITY,
+            AccountError::Store(_) | AccountError::Crypto => {
+                tracing::error!(?error, "compte");
+                StatusCode::INTERNAL_SERVER_ERROR
+            }
+        };
+        Self(status, error.to_string())
     }
-    let NewPlan { revision, plan } = match serde_json::from_slice(&body) {
-        Ok(new) => new,
-        Err(error) => {
-            return (StatusCode::UNPROCESSABLE_ENTITY, format!("Plan refusé : {error}.")).into_response();
+}
+
+impl From<StoreError> for Refused {
+    fn from(error: StoreError) -> Self {
+        AccountError::from(error).into()
+    }
+}
+
+impl From<PlanRefused> for Refused {
+    fn from(error: PlanRefused) -> Self {
+        let status = match &error {
+            PlanRefused::Outdated => StatusCode::CONFLICT,
+            PlanRefused::Store(_) => {
+                tracing::error!(?error, "plan non enregistré");
+                StatusCode::INTERNAL_SERVER_ERROR
+            }
+        };
+        Self(status, error.to_string())
+    }
+}
+
+/// Qui fait la demande.
+enum Visitor {
+    /// La maison simulée n'a pas de compte.
+    Anyone,
+    Known(Arc<Accounts>, Token, Account),
+}
+
+impl Visitor {
+    fn admin(self) -> Result<Self, Refused> {
+        match self {
+            Self::Known(.., Account { role: Role::Member, .. }) => {
+                Err(Refused(StatusCode::FORBIDDEN, "Seul un administrateur peut faire cela.".into()))
+            }
+            visitor => Ok(visitor),
         }
-    };
-    match hub.set_plan(revision, plan).await {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(refused @ PlanRefused::Outdated) => (StatusCode::CONFLICT, refused.to_string()).into_response(),
-        Err(refused @ PlanRefused::Store(_)) => {
-            tracing::error!(error = ?refused, "plan non enregistré");
-            (StatusCode::INTERNAL_SERVER_ERROR, refused.to_string()).into_response()
-        }
     }
 }
 
-/// Refuse les autres sites ouverts dans le même navigateur.
-///
-/// Un navigateur laisse n'importe quelle page ouvrir une WebSocket locale, et un
-/// site peut faire pointer son propre nom vers la maison : le nom compte aussi.
-fn same_site(headers: &HeaderMap) -> bool {
-    let text = |name| headers.get(name).and_then(|value| value.to_str().ok());
-    let Some(host) = text(header::HOST).and_then(|host| host.parse::<Authority>().ok()) else { return false };
-    let same_origin = match text(header::ORIGIN) {
-        // Seul un navigateur envoie son origine.
-        None => true,
-        Some(origin) => origin.split_once("://").is_some_and(|(_, origin)| origin.eq_ignore_ascii_case(host.as_str())),
+impl Api {
+    async fn visitor(&self, headers: &HeaderMap) -> Result<Visitor, Refused> {
+        let Some(accounts) = &self.accounts else { return Ok(Visitor::Anyone) };
+        if let Some(token) = token(headers)
+            && let Some(account) = accounts.session(&token).await?
+        {
+            return Ok(Visitor::Known(Arc::clone(accounts), token, account));
+        }
+        Err(Refused(StatusCode::UNAUTHORIZED, "Connecte-toi pour continuer.".into()))
+    }
+
+    fn accounts(&self) -> Result<&Arc<Accounts>, Refused> {
+        self.accounts.as_ref().ok_or_else(no_accounts)
+    }
+
+    /// Le cookie de session, invisible pour les scripts et les autres sites.
+    fn cookie(&self, value: &str, max_age: u32) -> Response {
+        let secure = if self.encrypted { "; Secure" } else { "" };
+        let cookie = format!("{COOKIE}={value}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Strict{secure}");
+        (StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]).into_response()
+    }
+}
+
+fn no_accounts() -> Refused {
+    Refused(StatusCode::NOT_FOUND, "La maison simulée n'a pas de compte.".into())
+}
+
+fn token(headers: &HeaderMap) -> Option<Token> {
+    let cookies = headers.get_all(header::COOKIE).iter().filter_map(|value| value.to_str().ok());
+    let mut pairs = cookies.flat_map(|value| value.split(';')).filter_map(|pair| pair.trim().split_once('='));
+    pairs.find(|(name, _)| *name == COOKIE).map(|(_, value)| Token::received(value))
+}
+
+fn read<T: DeserializeOwned>(body: &[u8]) -> Result<T, Refused> {
+    serde_json::from_slice(body)
+        .map_err(|error| Refused(StatusCode::UNPROCESSABLE_ENTITY, format!("Demande refusée : {error}.")))
+}
+
+async fn live(State(api): State<Api>, headers: HeaderMap, upgrade: WebSocketUpgrade) -> Result<Response, Refused> {
+    let visitor = api.visitor(&headers).await?;
+    Ok(upgrade.max_message_size(MAX_REQUEST).on_upgrade(move |socket| serve(api.hub, visitor, socket)))
+}
+
+async fn save_plan(State(api): State<Api>, headers: HeaderMap, body: Bytes) -> Result<StatusCode, Refused> {
+    api.visitor(&headers).await?.admin()?;
+    let NewPlan { revision, plan } = read(&body)?;
+    api.hub.set_plan(revision, plan).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Ce que l'interface doit montrer en s'ouvrant.
+#[derive(Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+enum Session {
+    /// Aucun compte n'est nécessaire.
+    Open,
+    /// Le premier compte reste à créer.
+    Setup,
+    SignedOut,
+    SignedIn {
+        account: Account,
+    },
+}
+
+async fn session(State(api): State<Api>, headers: HeaderMap) -> Result<Response, Refused> {
+    let session = match api.visitor(&headers).await {
+        Ok(Visitor::Anyone) => Session::Open,
+        Ok(Visitor::Known(_, _, account)) => Session::SignedIn { account },
+        Err(Refused(StatusCode::UNAUTHORIZED, _)) => {
+            if api.accounts()?.setup_code().await?.is_some() {
+                Session::Setup
+            } else {
+                Session::SignedOut
+            }
+        }
+        Err(refused) => return Err(refused),
     };
-    same_origin && is_local(host.host())
+    Ok(json(&session))
 }
 
-/// Un nom qu'un site public ne peut pas posséder.
-fn is_local(host: &str) -> bool {
-    let address = host.trim_start_matches('[').trim_end_matches(']');
-    address.parse::<IpAddr>().is_ok() || !host.contains('.') || host.to_ascii_lowercase().ends_with(".local")
+#[derive(Deserialize)]
+struct Setup {
+    code: String,
+    name: String,
+    password: String,
 }
 
-async fn serve(hub: Arc<Hub>, mut socket: WebSocket) {
+async fn set_up(
+    State(api): State<Api>,
+    ConnectInfo(address): ConnectInfo<SocketAddr>,
+    body: Bytes,
+) -> Result<Response, Refused> {
+    let Setup { code, name, password } = read(&body)?;
+    let token = api.accounts()?.set_up(address.ip(), &code, &name, password).await?;
+    Ok(api.cookie(token.as_str(), COOKIE_AGE))
+}
+
+#[derive(Deserialize)]
+struct Login {
+    name: String,
+    password: String,
+}
+
+async fn log_in(
+    State(api): State<Api>,
+    ConnectInfo(address): ConnectInfo<SocketAddr>,
+    body: Bytes,
+) -> Result<Response, Refused> {
+    let Login { name, password } = read(&body)?;
+    let token = api.accounts()?.log_in(address.ip(), &name, password).await?;
+    Ok(api.cookie(token.as_str(), COOKIE_AGE))
+}
+
+async fn log_out(State(api): State<Api>, headers: HeaderMap) -> Result<Response, Refused> {
+    if let Some(token) = token(&headers) {
+        api.accounts()?.log_out(&token).await?;
+    }
+    Ok(api.cookie("", 0))
+}
+
+#[derive(Deserialize)]
+struct NewPassword {
+    current: String,
+    new: String,
+}
+
+async fn change_password(
+    State(api): State<Api>,
+    ConnectInfo(address): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<StatusCode, Refused> {
+    let Visitor::Known(accounts, token, account) = api.visitor(&headers).await? else { return Err(no_accounts()) };
+    let NewPassword { current, new } = read(&body)?;
+    accounts.change_password(address.ip(), &account, &token, current, new).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn list_accounts(State(api): State<Api>, headers: HeaderMap) -> Result<Response, Refused> {
+    api.visitor(&headers).await?.admin()?;
+    Ok(json(&api.accounts()?.list().await?))
+}
+
+async fn create_account(State(api): State<Api>, headers: HeaderMap, body: Bytes) -> Result<StatusCode, Refused> {
+    api.visitor(&headers).await?.admin()?;
+    api.accounts()?.create(read::<NewAccount>(&body)?).await?;
+    Ok(StatusCode::CREATED)
+}
+
+async fn delete_account(
+    State(api): State<Api>,
+    UrlPath(id): UrlPath<i64>,
+    headers: HeaderMap,
+) -> Result<StatusCode, Refused> {
+    let Visitor::Known(accounts, _, admin) = api.visitor(&headers).await?.admin()? else { return Err(no_accounts()) };
+    accounts.delete(&admin, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+fn json(value: &impl Serialize) -> Response {
+    match serde_json::to_string(value) {
+        Ok(json) => {
+            let headers = [(header::CONTENT_TYPE, "application/json"), (header::CACHE_CONTROL, "no-store")];
+            (headers, json).into_response()
+        }
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// Refuse les autres sites ouverts dans le même navigateur, qui peuvent joindre
+/// un serveur local. Seul un navigateur envoie son origine.
+async fn same_origin_only(request: Request, next: Next) -> Response {
+    if same_origin(request.uri(), request.headers()) {
+        next.run(request).await
+    } else {
+        (StatusCode::FORBIDDEN, "Cette page ne peut pas piloter la maison.").into_response()
+    }
+}
+
+fn same_origin(uri: &Uri, headers: &HeaderMap) -> bool {
+    let Some(origin) = headers.get(header::ORIGIN) else { return true };
+    // HTTP/2 place l'hôte dans l'adresse demandée, HTTP/1.1 dans un en-tête.
+    let host = match uri.authority() {
+        Some(authority) => Some(authority.as_str()),
+        None => headers.get(header::HOST).and_then(|host| host.to_str().ok()),
+    };
+    let origin = origin.to_str().ok().and_then(|origin| origin.split_once("://"));
+    matches!((origin, host), (Some((_, origin)), Some(host)) if origin.eq_ignore_ascii_case(host))
+}
+
+async fn serve(hub: Arc<Hub>, visitor: Visitor, mut socket: WebSocket) {
+    let mut revocations = match &visitor {
+        Visitor::Anyone => None,
+        Visitor::Known(accounts, ..) => Some(accounts.revocations()),
+    };
+    // La session a pu se fermer pendant l'ouverture de cette connexion.
+    if !still_open(&visitor).await {
+        return;
+    }
     let (snapshot, mut messages) = hub.subscribe();
     if send(&mut socket, Message::Text(snapshot)).await.is_err() {
         return;
@@ -135,8 +377,16 @@ async fn serve(hub: Arc<Hub>, mut socket: WebSocket) {
                     _ => continue,
                 }
             }
+            () = revoked(&mut revocations) => {
+                if !still_open(&visitor).await {
+                    let _ = send(&mut socket, Message::Close(None)).await;
+                    return;
+                }
+                continue;
+            }
             _ = ping.tick() => {
-                if heard.elapsed() > SILENCE {
+                // La vérification prolonge aussi la session d'un écran toujours allumé.
+                if heard.elapsed() > SILENCE || !still_open(&visitor).await {
                     return;
                 }
                 Message::Ping(Default::default())
@@ -148,6 +398,23 @@ async fn serve(hub: Arc<Hub>, mut socket: WebSocket) {
     }
 }
 
+/// Attend qu'une session ait pu se fermer.
+async fn revoked(revocations: &mut Option<watch::Receiver<()>>) {
+    if let Some(receiver) = revocations
+        && receiver.changed().await.is_ok()
+    {
+        return;
+    }
+    std::future::pending().await
+}
+
+async fn still_open(visitor: &Visitor) -> bool {
+    match visitor {
+        Visitor::Anyone => true,
+        Visitor::Known(accounts, token, _) => matches!(accounts.session(token).await, Ok(Some(_))),
+    }
+}
+
 async fn send(socket: &mut WebSocket, message: Message) -> Result<(), ()> {
     match timeout(SEND, socket.send(message)).await {
         Ok(Ok(())) => Ok(()),
@@ -156,7 +423,7 @@ async fn send(socket: &mut WebSocket, message: Message) -> Result<(), ()> {
 }
 
 async fn handle(hub: &Hub, text: &str) -> Result<(), Utf8Bytes> {
-    let Request { device, command } =
+    let DeviceCommand { device, command } =
         serde_json::from_str(text).map_err(|error| rejected(&format!("commande illisible : {error}")))?;
     hub.command(device, command).await
 }
@@ -165,25 +432,32 @@ async fn handle(hub: &Hub, text: &str) -> Result<(), Utf8Bytes> {
 mod tests {
     use super::*;
 
-    fn allowed(host: &str, origin: Option<&str>) -> bool {
+    fn allowed(host: &str, origin: &str) -> bool {
         let mut headers = HeaderMap::new();
         headers.insert(header::HOST, host.parse().unwrap());
-        if let Some(origin) = origin {
-            headers.insert(header::ORIGIN, origin.parse().unwrap());
-        }
-        same_site(&headers)
+        headers.insert(header::ORIGIN, origin.parse().unwrap());
+        same_origin(&Uri::from_static("/api/v1/plan"), &headers)
     }
 
     #[test]
-    fn only_the_local_interface_may_connect() {
-        assert!(allowed("localhost:8420", Some("http://localhost:8420")));
-        assert!(allowed("192.168.1.20:8420", Some("http://192.168.1.20:8420")));
-        assert!(allowed("[::1]:8420", Some("http://[::1]:8420")));
-        assert!(allowed("maison.local", Some("http://maison.local")));
-        assert!(allowed("localhost:8420", None));
-        assert!(!allowed("localhost:8420", Some("https://pirate.example")));
-        assert!(!allowed("localhost:8420", Some("http://localhost:9000")));
-        assert!(!allowed("localhost:8420", Some("null")));
-        assert!(!allowed("pirate.example:8420", Some("http://pirate.example:8420")));
+    fn only_our_own_pages_may_connect() {
+        assert!(same_origin(&Uri::default(), &HeaderMap::new()));
+        let mut http2 = HeaderMap::new();
+        http2.insert(header::ORIGIN, "https://maison:8420".parse().unwrap());
+        assert!(same_origin(&Uri::from_static("https://maison:8420/api/v1/plan"), &http2));
+        assert!(!same_origin(&Uri::from_static("https://autre:8420/api/v1/plan"), &http2));
+        assert!(allowed("localhost:8420", "http://localhost:8420"));
+        assert!(allowed("[::1]:8420", "https://[::1]:8420"));
+        assert!(!allowed("localhost:8420", "https://pirate.example"));
+        assert!(!allowed("localhost:8420", "http://localhost:9000"));
+        assert!(!allowed("localhost:8420", "null"));
+    }
+
+    #[test]
+    fn the_session_is_found_among_the_cookies() {
+        let mut headers = HeaderMap::new();
+        assert!(token(&headers).is_none());
+        headers.insert(header::COOKIE, "a=1; rusty_home_session=abc; b=2".parse().unwrap());
+        assert_eq!(token(&headers).unwrap().as_str(), "abc");
     }
 }

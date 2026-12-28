@@ -4,6 +4,7 @@
 	import '#lib/styles/tokens.css';
 	import '#lib/styles/base.css';
 	import favicon from '#lib/assets/favicon.svg';
+	import Welcome from '#lib/components/Welcome.svelte';
 	import { Connection, setConnection } from '#lib/connection.svelte.ts';
 	import type { LayoutProps } from './$types';
 
@@ -18,4 +19,8 @@
 	<link rel="icon" href={favicon} />
 </svelte:head>
 
-{@render children()}
+{#if connection.locked}
+	<Welcome />
+{:else}
+	{@render children()}
+{/if}

@@ -97,7 +97,8 @@
 
 <footer>
 	{#if live.simulated}<span>Maison simulée, aucun appareil réel n’est relié.</span>{/if}
-	<a href="/plan/">Dessiner le plan</a>
+	{#if connection.admin}<a href="/plan/">Dessiner le plan</a>{/if}
+	{#if connection.account}<a href="/comptes/">Comptes</a>{/if}
 	<a href="/systeme/">Système visuel</a>
 </footer>
 

@@ -4,8 +4,10 @@ use std::error::Error;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
 
-use rusty_home_server::{Store, router, simulate, zigbee};
+use axum_server::tls_rustls::RustlsConfig;
+use rusty_home_server::{Accounts, Api, Certificate, Store, own_certificate, router, simulate, zigbee};
 use rusty_home_zigbee::{Config, Credentials};
 use tokio::net::TcpListener;
 
@@ -14,7 +16,10 @@ const USAGE: &str = "Usage : rusty-home [options]
   --zigbee2mqtt COURTIER   relie les appareils de ce courtier MQTT, « hôte » ou « hôte:port »
                            (sans cette option, la maison est simulée)
   --adresse IP:PORT        adresse d'écoute (127.0.0.1:8420 par défaut)
-  --donnees FICHIER        sauvegarde du plan (rusty-home.db par défaut, inutilisée si la maison est simulée)
+  --donnees FICHIER        sauvegarde du plan et des comptes (rusty-home.db par défaut, inutilisée si la maison est simulée)
+  --certificat FICHIER     certificat PEM pour chiffrer la connexion, avec --cle
+  --cle FICHIER            clé PEM de ce certificat
+  --sans-chiffrement       n'en crée pas un quand le serveur est ouvert au réseau
   --interface DOSSIER      interface compilée (ui/build par défaut)
 
 Si le courtier demande un compte : variables MQTT_USERNAME et MQTT_PASSWORD.";
@@ -24,6 +29,9 @@ struct Options {
     broker: Option<(String, u16)>,
     address: SocketAddr,
     data: PathBuf,
+    certificate: Option<PathBuf>,
+    key: Option<PathBuf>,
+    plain: bool,
     interface: PathBuf,
 }
 
@@ -56,6 +64,9 @@ fn parse(args: &[String]) -> Result<Options, String> {
         broker: None,
         address: SocketAddr::from(([127, 0, 0, 1], 8420)),
         data: "rusty-home.db".into(),
+        certificate: None,
+        key: None,
+        plain: false,
         interface: "ui/build".into(),
     };
     let mut args = args.iter();
@@ -68,9 +79,15 @@ fn parse(args: &[String]) -> Result<Options, String> {
                 options.address = text.parse().map_err(|_| format!("adresse invalide : {text}"))?;
             }
             "--donnees" => options.data = value()?.into(),
+            "--certificat" => options.certificate = Some(value()?.into()),
+            "--cle" => options.key = Some(value()?.into()),
+            "--sans-chiffrement" => options.plain = true,
             "--interface" => options.interface = value()?.into(),
             _ => return Err(format!("option inconnue : {name}")),
         }
+    }
+    if options.certificate.is_some() != options.key.is_some() {
+        return Err("--certificat et --cle vont ensemble".into());
     }
     Ok(options)
 }
@@ -91,22 +108,61 @@ async fn run(options: Options) -> Result<(), Box<dyn Error>> {
     let listener = TcpListener::bind(options.address)
         .await
         .map_err(|error| format!("impossible d'écouter sur {} : {error}", options.address))?;
-    if !options.address.ip().is_loopback() {
-        tracing::warn!("aucun compte n'existe encore : tout le réseau local peut piloter la maison");
-    }
-    let hub = match options.broker {
-        None => simulate()?,
+    let address = listener.local_addr()?;
+    let (hub, accounts) = match &options.broker {
+        None => (simulate()?, None),
         Some((host, port)) => {
             let account = std::env::var("MQTT_USERNAME").ok().zip(std::env::var("MQTT_PASSWORD").ok());
             let credentials = account.map(|(username, password)| Credentials { username, password });
-            zigbee(Config { port, credentials, ..Config::new(host) }, Store::open(&options.data)?)?
+            let config = Config { port: *port, credentials, ..Config::new(host.clone()) };
+            let store = Arc::new(Store::open(&options.data)?);
+            (zigbee(config, Arc::clone(&store))?, Some(Arc::new(Accounts::new(store)?)))
         }
     };
-    println!("Rusty Home est prêt : http://{}", listener.local_addr()?);
+    let certificate = certificate(&options, accounts.is_some())?;
+
+    let scheme = if certificate.is_some() { "https" } else { "http" };
+    println!("Rusty Home est prêt : {scheme}://{address}");
+    if let Some(accounts) = &accounts
+        && let Some(code) = accounts.setup_code().await?
+    {
+        println!("Pour créer le premier compte, saisir ce code dans l'interface : {code}");
+    }
+    let api = Api { hub, accounts, encrypted: certificate.is_some() };
+    let service = router(api, &options.interface).into_make_service_with_connect_info::<SocketAddr>();
+    let serve = async {
+        match certificate {
+            None => axum::serve(listener, service).await,
+            Some(Certificate { chain, key }) => {
+                let tls = RustlsConfig::from_pem(chain, key).await?;
+                axum_server::from_tcp_rustls(listener.into_std()?, tls)?.serve(service).await
+            }
+        }
+    };
     tokio::select! {
-        result = axum::serve(listener, router(hub, &options.interface)) => Ok(result?),
+        result = serve => Ok(result?),
         result = stopped() => Ok(result?),
     }
+}
+
+/// Le certificat à utiliser. Hors de cette machine, un mot de passe ne circule
+/// jamais en clair sans une demande explicite.
+fn certificate(options: &Options, has_accounts: bool) -> Result<Option<Certificate>, Box<dyn Error>> {
+    if let (Some(chain), Some(key)) = (&options.certificate, &options.key) {
+        let read = |path: &PathBuf| std::fs::read(path).map_err(|error| format!("{} : {error}", path.display()));
+        return Ok(Some(Certificate { chain: read(chain)?, key: read(key)? }));
+    }
+    let address = options.address.ip();
+    if address.is_loopback() || !has_accounts {
+        return Ok(None);
+    }
+    if options.plain {
+        tracing::warn!("connexion non chiffrée : les mots de passe circulent en clair sur le réseau");
+        return Ok(None);
+    }
+    let (certificate, fingerprint) = own_certificate(&options.data.with_extension("pem"), address)?;
+    println!("Le navigateur demandera une confirmation. Empreinte SHA-256 du certificat :\n{fingerprint}");
+    Ok(Some(certificate))
 }
 
 /// Attend Ctrl+C ou une demande d'arrêt du système.
@@ -137,7 +193,9 @@ mod tests {
         assert!(parsed(&[]).unwrap().address.ip().is_loopback());
         assert_eq!(parsed(&["--zigbee2mqtt", "pi"]).unwrap().broker, Some(("pi".into(), 1883)));
         assert_eq!(parsed(&["--zigbee2mqtt", "pi:1884"]).unwrap().broker, Some(("pi".into(), 1884)));
-        for wrong in [&["--zigbee2mqtt"][..], &["--zigbee2mqtt", "pi:x"], &["--adresse", "ici"], &["--autre"]] {
+        for wrong in
+            [&["--zigbee2mqtt"][..], &["--zigbee2mqtt", "pi:x"], &["--adresse", "ici"], &["--autre"], &["--cle", "x"]]
+        {
             assert!(parsed(wrong).is_err(), "{wrong:?}");
         }
     }
