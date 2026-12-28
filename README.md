@@ -7,6 +7,36 @@ Le projet en est à la phase 2 : l'interface pilote une maison simulée ou les a
 - [Plan du projet](https://claude.ai/artifact/HbXZ3NfP6H2QoCuydKLMow)
 - [Maquettes, direction Plan vivant](https://claude.ai/artifact/SA1jmuQwtnKMBAQBeTsMHF)
 
+## Installer
+
+Sur Linux (x86-64 ou ARM64, Raspberry Pi 64 bits compris) avec systemd ou OpenRC, ou sur macOS avec Homebrew :
+
+```sh
+git clone https://github.com/vtalbot/rusty-home.git && cd rusty-home
+sh installer/install.sh verifier   # montre ce qui manque, sans rien changer
+sh installer/install.sh installer
+```
+
+L'installateur ajoute les dépendances absentes, compile Rusty Home, trouve la clé Zigbee, règle Mosquitto et Zigbee2MQTT, puis lance trois services qui reviennent à chaque démarrage. Il affiche à la fin l'adresse et le code du premier compte. Ensuite :
+
+| Commande | Effet |
+| --- | --- |
+| `rusty-homectl mettre-a-jour` | Prend la dernière version. Si elle ne répond pas, remet la précédente avec ses données |
+| `rusty-homectl etat` | Version, services et adresse |
+| `rusty-homectl journal rusty-home-zigbee` | Derniers messages d'un service |
+| `rusty-homectl coordinateur` | Choisit la clé Zigbee branchée après l'installation |
+| `rusty-homectl installer --adresse 127.0.0.1:8420` | Change un réglage |
+| `rusty-homectl desinstaller` | Retire tout sauf les données, que `--purger` efface aussi |
+
+`rusty-homectl aide` donne toutes les options : maison simulée, Zigbee2MQTT déjà en marche, clé Zigbee en réseau.
+
+- Le programme est dans `/opt/rusty-home`, les réglages dans `/etc/rusty-home` et les données dans `/var/lib/rusty-home`. Sur macOS, les deux derniers sont sous `/usr/local`.
+- Le courtier de Rusty Home écoute sur le port 18830 de cette machine, avec un mot de passe. Un autre Mosquitto garde son port et ses réglages.
+- Zigbee2MQTT et son Node.js ont une version fixe, vérifiée par empreinte. Pour changer Zigbee2MQTT, modifier `installer/zigbee2mqtt/package.json`, puis lancer `npm install --package-lock-only --ignore-scripts` dans ce dossier.
+- Le port n'est pas ouvert dans le pare-feu : l'installateur donne la commande.
+
+Une étiquette `v1.2.3`, égale à la version de `Cargo.toml`, publie sur GitHub des archives prêtes à l'emploi. `install.sh`, copié seul sur une machine, les télécharge au lieu de compiler. Tant que le dépôt est privé, il lui faut `gh auth login` ou `GITHUB_TOKEN`.
+
 ## Essayer
 
 Avec Rust 1.100 et Node.js 22, ou plus récents :
@@ -53,6 +83,7 @@ cargo run -p rusty-home-zigbee --example ecouter -- adresse-du-courtier
 | `crates/server` | Programme `rusty-home` : état de la maison, comptes, sauvegarde SQLite, historique, connexion chiffrée, API `/api/v1` et interface |
 | `crates/sim` | Maison simulée de 20 pièces et 502 entités, toujours identique pour une même graine |
 | `crates/zigbee` | Connexion à Zigbee2MQTT par MQTT : appareils, valeurs, commandes, ajout et retrait, reconnexion |
+| `installer` | Installateur, commande `rusty-homectl`, création des archives et version de Zigbee2MQTT |
 | `ui` | Interface SvelteKit et système visuel Plan vivant |
 
 Les distances du plan sont en centimètres et les températures en dixièmes de degré.
@@ -65,7 +96,10 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo test --workspace -- --ignored # avec Mosquitto installé
 cd ui && npm run lint && npm run check && npm test && npm run build
+shellcheck -s sh installer/*.sh
 ```
+
+`installer/test.sh` installe, met à jour, casse et retire Rusty Home. Il efface tout : le lancer en root sur une machine jetable. GitHub le fait sur Ubuntu et macOS quand `installer` change.
 
 ## Performance
 

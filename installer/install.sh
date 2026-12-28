@@ -1,0 +1,1370 @@
+#!/bin/sh
+# Installe, met à jour et surveille Rusty Home.
+set -eu
+umask 022
+
+REPOSITORY=vtalbot/rusty-home
+API=${RUSTY_HOME_API:-https://api.github.com}
+
+# Le Node.js qui fait tourner Zigbee2MQTT, vérifié par son empreinte.
+NODE_VERSION=24.24.0
+# shellcheck disable=SC2034
+{
+    NODE_SHA256_linux_x64=dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937
+    NODE_SHA256_linux_arm64=b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8
+    NODE_SHA256_darwin_x64=584e8ea7a28ae61bd74d550c23883026b6febf7c0def35588a0ff62128875272
+    NODE_SHA256_darwin_arm64=a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14
+}
+RUST_MINIMUM=1.100
+
+# Un port à part : un Mosquitto déjà installé garde le sien et ses réglages.
+MQTT_PORT=18830
+OPT=/opt/rusty-home
+CONTROL=/usr/local/bin/rusty-homectl
+SERVICES="rusty-home-mqtt rusty-home-zigbee rusty-home"
+KEPT_BACKUPS=3
+
+USAGE="Usage : rusty-homectl COMMANDE [options]   (ou sh installer/install.sh COMMANDE)
+
+  installer              installe Rusty Home, ou applique de nouveaux réglages
+  verifier               montre ce qui est présent et ce qui manque, sans rien changer
+  mettre-a-jour          passe à la dernière version, et revient en arrière si elle ne démarre pas
+  etat                   version, services et adresse
+  code                   code qui crée le premier compte
+  journal [SERVICE]      derniers messages (rusty-home, rusty-home-mqtt ou rusty-home-zigbee)
+  demarrer | arreter | redemarrer
+  coordinateur [PORT]    choisit la clé Zigbee, trouvée toute seule s'il n'y en a qu'une
+  desinstaller           retire tout sauf les données ; --purger les efface aussi
+
+Options de « installer » :
+  --adresse IP:PORT      adresse d'écoute (0.0.0.0:8420 par défaut, 127.0.0.1:8420 pour cette machine seulement)
+  --coordinateur PORT    clé Zigbee : /dev/serial/by-id/..., ou tcp://hôte:port
+  --adaptateur TYPE      zstack, ember, deconz, zigate, zboss ou zoh, si Zigbee2MQTT ne le devine pas
+  --courtier HÔTE:PORT   utilise un Zigbee2MQTT déjà en marche derrière ce courtier MQTT
+                         (compte dans les variables MQTT_USERNAME et MQTT_PASSWORD)
+  --simulation           maison simulée, sans Zigbee
+  --archive FICHIER      installe cette archive au lieu de télécharger ou de compiler
+  --oui                  ne pose aucune question"
+
+# --- Messages -----------------------------------------------------------------
+
+say() { printf '%s\n' "$*"; }
+step() { printf '\n==> %s\n' "$*"; }
+ok() { printf '  ✓ %s\n' "$*"; }
+todo() { printf '  + %s\n' "$*"; }
+note() { printf '  ! %s\n' "$*"; }
+die() { printf 'Erreur : %s\n' "$*" >&2; exit 1; }
+has() { command -v "$1" >/dev/null 2>&1; }
+
+# Lit une réponse, même quand le script arrive par un tube.
+ask() {
+    printf '%s ' "$1" >/dev/tty
+    IFS= read -r answer </dev/tty || answer=
+}
+
+can_ask() { [ -z "$YES" ] && (: </dev/tty) 2>/dev/null; }
+
+confirm() {
+    [ -z "$YES" ] || return 0
+    can_ask || die "aucun terminal pour répondre, ajouter --oui pour confirmer"
+    ask "$1 [o/N]"
+    case $answer in o | O | oui | Oui) ;; *) say "Rien n'a changé."; exit 0 ;; esac
+}
+
+# Ne montre les messages d'une commande que si elle échoue.
+quietly() {
+    if ! ("$@") >"$WORK/messages" 2>&1; then
+        cat "$WORK/messages" >&2
+        exit 1
+    fi
+}
+
+# Écrit une valeur pour qu'un shell la relise telle quelle.
+quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+
+# --- Système ------------------------------------------------------------------
+
+detect_system() {
+    PATH=$PATH:/usr/local/sbin:/usr/sbin:/sbin
+    ARCH=$(uname -m)
+    case $ARCH in
+        x86_64 | amd64) ARCH=x64 ;;
+        aarch64 | arm64) ARCH=arm64 ;;
+        *) die "processeur non pris en charge : $ARCH (il faut x86-64 ou ARM64)" ;;
+    esac
+    case $(uname -s) in
+        Linux) detect_linux ;;
+        Darwin) detect_macos ;;
+        *) die "système non pris en charge : $(uname -s) (Linux ou macOS ; sous Windows, utiliser WSL 2)" ;;
+    esac
+    SETTINGS=$ETC/install.conf
+    BACKUPS=$VAR/sauvegardes
+    MQTT_CONFIG=$ETC
+}
+
+detect_linux() {
+    OS=linux
+    # shellcheck source=/dev/null
+    SYSTEM=$(. /etc/os-release 2>/dev/null && echo "${PRETTY_NAME:-Linux}") || SYSTEM=Linux
+    # Un Raspberry Pi peut avoir un noyau 64 bits et des programmes 32 bits.
+    if [ "$(getconf LONG_BIT 2>/dev/null || echo 64)" = 32 ]; then
+        die "$SYSTEM est en 32 bits. Installer la version 64 bits du système."
+    fi
+    ETC=/etc/rusty-home
+    VAR=/var/lib/rusty-home
+    SERVER_USER=rusty-home
+    ZIGBEE_USER=rusty-home-mqtt
+    if [ -d /run/systemd/system ]; then
+        INIT=systemd
+    elif has openrc-run && has rc-service; then
+        INIT=openrc
+    else
+        INIT=
+    fi
+    MANAGER=
+    # Sur un système en lecture seule, les paquets s'ajoutent autrement.
+    [ ! -e /run/ostree-booted ] || return 0
+    for manager in apt-get dnf pacman zypper apk; do
+        if has "$manager"; then
+            MANAGER=$manager
+            return 0
+        fi
+    done
+}
+
+detect_macos() {
+    OS=macos
+    SYSTEM="macOS $(sw_vers -productVersion)"
+    ETC=/usr/local/etc/rusty-home
+    VAR=/usr/local/var/rusty-home
+    INIT=launchd
+    PATH=$PATH:/opt/homebrew/bin:/opt/homebrew/sbin:/opt/homebrew/opt/mosquitto/sbin:/usr/local/opt/mosquitto/sbin
+    MANAGER=
+    ! has brew || MANAGER=brew
+    # Homebrew refuse root : les services tournent sous le compte qui installe.
+    SERVER_USER=${SUDO_USER:-$(id -un)}
+    [ ! -f /Library/LaunchDaemons/home.rusty-home.plist ] ||
+        SERVER_USER=$(/usr/libexec/PlistBuddy -c 'Print :UserName' /Library/LaunchDaemons/home.rusty-home.plist)
+    ZIGBEE_USER=$SERVER_USER
+}
+
+need_root() {
+    [ "$(id -u)" -ne 0 ] || return 0
+    [ -f "$0" ] || die "enregistrer d'abord ce script dans un fichier, puis le lancer avec « sh »"
+    has sudo || die "relancer cette commande en tant que root"
+    kept=
+    for name in GITHUB_TOKEN MQTT_USERNAME MQTT_PASSWORD RUSTY_HOME_API; do
+        eval "[ -z \"\${$name:-}\" ] || kept=\$kept,$name"
+    done
+    exec sudo ${kept:+"--preserve-env=${kept#,}"} sh "$0" "$@"
+}
+
+# shellcheck disable=SC2012
+owner_of() { ls -ld "$1" | awk '{ print $3 }'; }
+
+# Compile ou télécharge sous le compte de la personne, jamais en root.
+as_user() {
+    user=$1
+    shift
+    if [ "$user" = "$(id -un)" ]; then
+        "$@"
+    elif has sudo; then
+        sudo -H -u "$user" "$@"
+    else
+        # shellcheck disable=SC2016
+        su -s /bin/sh "$user" -c '"$0" "$@"' "$@"
+    fi
+}
+
+# shellcheck disable=SC2329 # appelée par « quietly »
+install_packages() {
+    case $MANAGER in
+        apt-get)
+            apt-get update -qq
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "$@"
+            ;;
+        dnf) dnf install -y -q "$@" ;;
+        pacman)
+            pacman -S --noconfirm --needed "$@" ||
+                die "pacman a échoué. Mettre le système à jour avec « pacman -Syu », puis recommencer."
+            ;;
+        zypper) zypper --non-interactive install --no-recommends "$@" ;;
+        apk) apk add --quiet "$@" ;;
+        brew) as_user "$SERVER_USER" brew install --quiet "$@" ;;
+        *) die "aucun gestionnaire de paquets connu. Installer à la main : $*" ;;
+    esac
+}
+
+# --- Services -----------------------------------------------------------------
+
+service_file() {
+    case $INIT in
+        systemd) echo "/etc/systemd/system/$1.service" ;;
+        openrc) echo "/etc/init.d/$1" ;;
+        launchd) echo "/Library/LaunchDaemons/home.$1.plist" ;;
+    esac
+}
+
+service_known() { [ -f "$(service_file "$1")" ]; }
+
+# Chaque service lance un petit script de réglages, le même sur tous les systèmes.
+# write_service NOM DESCRIPTION COMPTE DOSSIER [APRÈS]
+write_service() {
+    file=$(service_file "$1")
+    case $INIT in
+        systemd)
+            cat >"$file" <<EOF
+[Unit]
+Description=$2
+Wants=network-online.target
+After=network-online.target${5:+ $5.service}
+
+[Service]
+User=$3
+ExecStart=/bin/sh $ETC/$1.sh
+WorkingDirectory=$4
+Restart=always
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=$4
+
+[Install]
+WantedBy=multi-user.target
+EOF
+            systemctl daemon-reload
+            ;;
+        openrc)
+            cat >"$file" <<EOF
+#!/sbin/openrc-run
+description="$2"
+supervisor=supervise-daemon
+command=/bin/sh
+command_args="$ETC/$1.sh"
+command_user="$3"
+directory="$4"
+umask=0077
+respawn_delay=5
+respawn_max=0
+output_logger="logger -t $1"
+error_logger="logger -t $1"
+
+depend() {
+    need net
+    use logger
+    ${5:+after $5}
+}
+EOF
+            chmod 755 "$file"
+            ;;
+        launchd)
+            cat >"$file" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key><string>home.$1</string>
+    <key>UserName</key><string>$3</string>
+    <key>ProgramArguments</key><array><string>/bin/sh</string><string>$ETC/$1.sh</string></array>
+    <key>WorkingDirectory</key><string>$4</string>
+    <key>RunAtLoad</key><true/>
+    <key>KeepAlive</key><true/>
+    <key>ThrottleInterval</key><integer>5</integer>
+    <key>Umask</key><integer>63</integer>
+    <key>StandardOutPath</key><string>$VAR/journaux/$1.log</string>
+    <key>StandardErrorPath</key><string>$VAR/journaux/$1.log</string>
+</dict>
+</plist>
+EOF
+            ;;
+    esac
+}
+
+# Démarre maintenant et à chaque démarrage de la machine.
+service_start() {
+    case $INIT in
+        systemd) systemctl enable --quiet "$1" && systemctl restart "$1" ;;
+        openrc)
+            rc-update add "$1" default >/dev/null
+            rc-service "$1" restart
+            ;;
+        launchd)
+            service_stop "$1"
+            : >"$VAR/journaux/$1.log"
+            chown "$SERVER_USER" "$VAR/journaux/$1.log"
+            launchctl enable "system/home.$1"
+            launchctl bootstrap system "$(service_file "$1")"
+            ;;
+    esac
+}
+
+service_stop() {
+    service_known "$1" || return 0
+    case $INIT in
+        systemd) systemctl stop "$1" ;;
+        openrc) ! service_active "$1" || rc-service "$1" stop ;;
+        launchd)
+            launchctl bootout "system/home.$1" 2>/dev/null || true
+            # launchd rend la main avant la fin du programme.
+            tries=0
+            while launchctl print "system/home.$1" >/dev/null 2>&1 && [ "$tries" -lt 20 ]; do
+                sleep 1
+                tries=$((tries + 1))
+            done
+            ;;
+    esac
+}
+
+service_active() {
+    case $INIT in
+        systemd) systemctl is-active --quiet "$1" ;;
+        openrc) rc-service "$1" status >/dev/null 2>&1 ;;
+        launchd) launchctl print "system/home.$1" 2>/dev/null | grep -q 'state = running' ;;
+    esac
+}
+
+service_remove() {
+    service_known "$1" || return 0
+    service_stop "$1"
+    case $INIT in
+        systemd) systemctl disable --quiet "$1" ;;
+        openrc) rc-update del "$1" default >/dev/null 2>&1 || true ;;
+    esac
+    rm -f "$(service_file "$1")"
+    [ "$INIT" != systemd ] || systemctl daemon-reload
+}
+
+service_log() {
+    case $INIT in
+        systemd) journalctl --unit "$1" --lines "$2" --no-pager ;;
+        openrc) grep " $1" /var/log/messages 2>/dev/null | tail -n "$2" ;;
+        launchd) tail -n "$2" "$VAR/journaux/$1.log" ;;
+    esac
+}
+
+# --- Réglages -----------------------------------------------------------------
+
+load_settings() {
+    ADDRESS=0.0.0.0:8420
+    MODE=zigbee
+    BROKER=
+    BROKER_USERNAME=
+    BROKER_PASSWORD=
+    LOCAL_PASSWORD=
+    COORDINATOR=
+    ADAPTER=
+    CHECKOUT=
+    if [ -r "$SETTINGS" ]; then
+        # shellcheck source=/dev/null
+        . "$SETTINGS"
+    fi
+}
+
+save_settings() {
+    mkdir -p "$ETC"
+    (
+        umask 077
+        for name in ADDRESS MODE BROKER BROKER_USERNAME BROKER_PASSWORD LOCAL_PASSWORD COORDINATOR ADAPTER CHECKOUT; do
+            eval "value=\$$name"
+            # shellcheck disable=SC2154
+            printf '%s=%s\n' "$name" "$(quote "$value")"
+        done >"$SETTINGS.nouveau"
+    )
+    mv "$SETTINGS.nouveau" "$SETTINGS"
+}
+
+parse_options() {
+    ARCHIVE=
+    PACKAGE=
+    ONLY_IF_NEWER=
+    YES=
+    PURGE=
+    while [ $# -gt 0 ]; do
+        case $1 in
+            --adresse | --coordinateur | --adaptateur | --courtier | --archive | --paquet)
+                [ $# -ge 2 ] || die "il manque la valeur de $1"
+                ;;
+        esac
+        case $1 in
+            --adresse) ADDRESS=$2; shift ;;
+            --coordinateur) COORDINATOR=$2; MODE=zigbee; shift ;;
+            --adaptateur) ADAPTER=$2; shift ;;
+            --courtier)
+                MODE=courtier
+                BROKER=$2
+                BROKER_USERNAME=${MQTT_USERNAME:-}
+                BROKER_PASSWORD=${MQTT_PASSWORD:-}
+                shift
+                ;;
+            --simulation) MODE=simulation ;;
+            --archive) ARCHIVE=$2; shift ;;
+            # Options internes : la mise à jour confie la suite à la nouvelle version.
+            --paquet) PACKAGE=$2; shift ;;
+            --si-nouveau) ONLY_IF_NEWER=1 ;;
+            --purger) PURGE=1 ;;
+            --oui) YES=1 ;;
+            *) die "option inconnue : $1 (« aide » les liste)" ;;
+        esac
+        shift
+    done
+    case $ADDRESS in
+        *[!0-9.:]* | :* | *: | *:*:*) die "adresse invalide : $ADDRESS (par exemple 0.0.0.0:8420)" ;;
+        *:*) ;;
+        *) die "il manque le port dans l'adresse : $ADDRESS" ;;
+    esac
+    PORT=${ADDRESS##*:}
+    HOST=${ADDRESS%:*}
+    [ "$PORT" -ge 1024 ] && [ "$PORT" -le 65535 ] || die "le port doit être entre 1024 et 65535 : $PORT"
+    case $ADAPTER in
+        '' | zstack | ember | deconz | zigate | zboss | zoh) ;;
+        *) die "adaptateur inconnu : $ADAPTER" ;;
+    esac
+}
+
+# --- Clé Zigbee ---------------------------------------------------------------
+
+# Une clé par ligne. Le nom by-id ne change pas quand on déplace la clé.
+list_coordinators() {
+    if [ "$OS" = macos ]; then
+        set -- /dev/cu.usbserial* /dev/cu.usbmodem* /dev/cu.SLAB_USBtoUART* /dev/cu.wchusbserial*
+    elif [ -d /dev/serial/by-id ]; then
+        set -- /dev/serial/by-id/*
+    else
+        set -- /dev/ttyUSB* /dev/ttyACM*
+    fi
+    for port in "$@"; do
+        [ ! -e "$port" ] || printf '%s\n' "$port"
+    done
+}
+
+find_coordinator() {
+    [ -z "$COORDINATOR" ] || return 0
+    ports=$(list_coordinators)
+    [ -n "$ports" ] || return 0
+    if [ "$(printf '%s\n' "$ports" | wc -l)" -eq 1 ]; then
+        COORDINATOR=$ports
+    elif can_ask; then
+        say "Plusieurs ports série sont branchés :"
+        printf '%s\n' "$ports" | awk '{ print "  " NR ") " $0 }'
+        ask "Numéro de la clé Zigbee (vide pour la choisir plus tard) :"
+        case $answer in
+            '' | *[!0-9]*) ;;
+            *) COORDINATOR=$(printf '%s\n' "$ports" | sed -n "${answer}p") ;;
+        esac
+    fi
+}
+
+check_coordinator() {
+    case $COORDINATOR in
+        '') ;;
+        tcp://*) [ -n "$ADAPTER" ] || die "une clé Zigbee en réseau demande aussi --adaptateur" ;;
+        mdns://*) ;;
+        /dev/*) [ -e "$COORDINATOR" ] || note "$COORDINATOR n'est pas branché en ce moment" ;;
+        *) die "clé Zigbee invalide : $COORDINATOR (/dev/..., tcp://hôte:port ou mdns://nom)" ;;
+    esac
+}
+
+# Donne au service le droit d'ouvrir la clé, par le groupe qui la possède.
+allow_coordinator() {
+    [ "$OS" = linux ] && [ -e "$COORDINATOR" ] || return 0
+    group=$(stat -L -c %G "$COORDINATOR")
+    case $group in
+        root | UNKNOWN) note "$COORDINATOR n'appartient à aucun groupe : Zigbee2MQTT ne pourra peut-être pas l'ouvrir" ;;
+        *) if has usermod; then usermod -a -G "$group" "$ZIGBEE_USER"; else addgroup "$ZIGBEE_USER" "$group"; fi ;;
+    esac
+}
+
+# --- Vérifications ------------------------------------------------------------
+
+version_at_least() {
+    printf '%s %s\n' "$1" "$2" | awk '{
+        split($1, a, "."); split($2, b, ".")
+        exit !(a[1] > b[1] || (a[1] == b[1] && a[2] >= b[2]))
+    }'
+}
+
+# D'où vient le programme : archive donnée, dossier de sources, ou GitHub.
+detect_origin() {
+    ORIGIN=github
+    if [ -n "$PACKAGE" ]; then
+        ORIGIN=package
+    elif [ -n "$ARCHIVE" ]; then
+        [ -f "$ARCHIVE" ] || die "archive introuvable : $ARCHIVE"
+        ORIGIN=archive
+        CHECKOUT=
+    elif [ -f "$0" ]; then
+        here=$(dirname "$(readlink -f "$0")")
+        if [ -f "$here/package.sh" ] && [ -f "$here/../Cargo.toml" ]; then
+            CHECKOUT=$(dirname "$here")
+        elif [ -f "$here/VERSION" ]; then
+            # Nouveaux réglages : la version installée reste en place.
+            ORIGIN=package
+            PACKAGE=$here
+        fi
+    fi
+    [ "$ORIGIN" != github ] || [ -z "$CHECKOUT" ] || ORIGIN=sources
+}
+
+installed_version() { cat "$OPT/current/VERSION" 2>/dev/null || true; }
+
+# Remplit MISSING avec les paquets absents.
+check_dependencies() {
+    MISSING=
+    require curl curl
+    require tar tar
+    require gzip gzip
+    if [ "$MANAGER" = apk ] && [ ! -e /var/log/messages ] && [ ! -e /etc/init.d/syslog ]; then
+        todo "syslog, pour le journal, à installer avec apk"
+        MISSING="$MISSING busybox-openrc"
+    fi
+    if [ "$MODE" = zigbee ]; then
+        require mosquitto mosquitto
+        if [ "$MANAGER" = apk ]; then
+            # Node.js ne publie pas de version pour toutes les Alpine.
+            require node nodejs
+            require npm npm
+        elif [ -x "$OPT/node/$NODE_VERSION/bin/node" ]; then
+            ok "Node.js $NODE_VERSION, réservé à Zigbee2MQTT"
+        else
+            todo "Node.js $NODE_VERSION, réservé à Zigbee2MQTT, à télécharger"
+        fi
+    fi
+    [ "$ORIGIN" = sources ] || return 0
+    require git git
+    if ! has cc; then
+        case $MANAGER in
+            apt-get) require cc gcc libc6-dev ;;
+            apk) require cc gcc musl-dev ;;
+            brew) die "outils de compilation absents. Lancer « xcode-select --install », puis recommencer." ;;
+            *) require cc gcc ;;
+        esac
+    fi
+    # Un autre compte que root n'a pas forcément les mêmes programmes.
+    builder=$(owner_of "$CHECKOUT/Cargo.toml")
+    rust=$(user_shell "$builder" 'cargo --version' | awk '{ print $2 }')
+    if [ -n "$rust" ] && version_at_least "$rust" "$RUST_MINIMUM"; then
+        ok "Rust $rust"
+        BUILD_RUST=
+    else
+        todo "Rust, dans target/outils, à télécharger"
+        BUILD_RUST=1
+    fi
+    node=$(user_shell "$builder" 'node --version' | tr -d v)
+    if [ -n "$node" ] && version_at_least "$node" 22.12; then
+        ok "Node.js $node, pour compiler l'interface"
+        BUILD_NODE=
+    elif [ "$MANAGER" = apk ]; then
+        require node nodejs
+        require npm npm
+        BUILD_NODE=
+    else
+        todo "Node.js $NODE_VERSION, dans target/outils, à télécharger"
+        BUILD_NODE=1
+    fi
+}
+
+# Le résultat d'une commande dans l'environnement habituel d'un compte.
+user_shell() { as_user "$1" sh -c ". \"\$HOME/.cargo/env\" 2>/dev/null; $2" 2>/dev/null || true; }
+
+# require COMMANDE PAQUET...
+require() {
+    if has "$1"; then
+        ok "$1"
+        return
+    fi
+    todo "$1, à installer avec ${MANAGER:-?}"
+    shift
+    MISSING="$MISSING $*"
+}
+
+check_machine() {
+    ok "$SYSTEM, $ARCH"
+    [ -n "$INIT" ] || die "ni systemd ni OpenRC n'est en marche. Sous WSL, ajouter « systemd=true » sous « [boot] » dans /etc/wsl.conf."
+    ok "services gérés par $INIT"
+    case $ORIGIN in sources) needed=4000 ;; *) needed=700 ;; esac
+    folder=$OPT
+    while [ ! -d "$folder" ]; do folder=$(dirname "$folder"); done
+    free=$(df -Pm "$folder" | awk 'NR == 2 { print $4 }')
+    if [ "$ORIGIN" = sources ]; then
+        source_free=$(df -Pm "$CHECKOUT" | awk 'NR == 2 { print $4 }')
+        [ "$source_free" -ge "$free" ] || free=$source_free
+    fi
+    [ "$free" -ge "$needed" ] || die "il faut $needed Mo libres sur le disque, il en reste $free"
+    ok "$free Mo libres"
+    if [ ! -d "$OPT/current" ]; then
+        ! port_used "$PORT" || die "le port $PORT est déjà utilisé, en choisir un autre avec --adresse"
+        [ "$MODE" != zigbee ] || ! port_used "$MQTT_PORT" || die "le port $MQTT_PORT est déjà utilisé"
+        [ "$MODE" != zigbee ] || ! foreign_zigbee2mqtt || die "un Zigbee2MQTT est déjà installé, et une clé Zigbee ne se partage pas.
+Pour l'utiliser, relancer avec --courtier localhost:1883, et son compte dans MQTT_USERNAME et MQTT_PASSWORD."
+    fi
+}
+
+port_used() {
+    has curl || return 1
+    code=0
+    curl -s -o /dev/null --noproxy '*' --max-time 2 "http://127.0.0.1:$1" || code=$?
+    [ "$code" -ne 7 ]
+}
+
+foreign_zigbee2mqtt() { [ -d /opt/zigbee2mqtt ] || [ -f /etc/systemd/system/zigbee2mqtt.service ]; }
+
+describe_plan() {
+    case $MODE in
+        simulation) ok "maison simulée, sans Zigbee" ;;
+        courtier) ok "Zigbee2MQTT existant, par le courtier $BROKER" ;;
+        zigbee)
+            check_coordinator
+            if [ -n "$COORDINATOR" ]; then
+                ok "clé Zigbee : $COORDINATOR"
+            else
+                note "aucune clé Zigbee choisie : Zigbee2MQTT attendra « rusty-homectl coordinateur »"
+            fi
+            ;;
+    esac
+    case $ORIGIN in
+        sources) ok "programme compilé depuis $CHECKOUT" ;;
+        archive) ok "programme de l'archive $ARCHIVE" ;;
+        github) ok "dernière version publiée sur GitHub" ;;
+    esac
+    ok "adresse d'écoute : $ADDRESS"
+}
+
+# --- Téléchargements ----------------------------------------------------------
+
+sha256_of() { if has sha256sum; then sha256sum "$1"; else shasum -a 256 "$1"; fi | awk '{ print $1 }'; }
+
+# Installe le Node.js officiel dans DOSSIER.
+fetch_node() {
+    [ ! -x "$1/bin/node" ] || return 0
+    system=$OS
+    [ "$system" != macos ] || system=darwin
+    name=node-v$NODE_VERSION-$system-$ARCH
+    say "Téléchargement de Node.js $NODE_VERSION"
+    curl -fsSL -o "$WORK/node.tar.gz" "https://nodejs.org/dist/v$NODE_VERSION/$name.tar.gz"
+    eval "expected=\$NODE_SHA256_${system}_$ARCH"
+    # shellcheck disable=SC2154
+    [ "$(sha256_of "$WORK/node.tar.gz")" = "$expected" ] || die "l'empreinte de Node.js ne correspond pas"
+    rm -rf "$1.nouveau"
+    mkdir -p "$1.nouveau"
+    tar -xzf "$WORK/node.tar.gz" -C "$1.nouveau" --strip-components 1
+    mv "$1.nouveau" "$1"
+    rm "$WORK/node.tar.gz"
+}
+
+# github ADRESSE TYPE FICHIER. Le jeton passe par l'entrée, invisible des autres comptes.
+github() {
+    if [ -n "$TOKEN" ]; then printf 'header = "Authorization: Bearer %s"\n' "$TOKEN"; fi |
+        curl -fsSL -K - -H "Accept: $2" -o "$3" "$1"
+}
+
+find_token() {
+    TOKEN=${GITHUB_TOKEN:-}
+    [ -n "$TOKEN" ] || TOKEN=$(user_shell "${SUDO_USER:-$(id -un)}" 'gh auth token')
+}
+
+# Une valeur par ligne, pour se passer d'un lecteur de JSON.
+# shellcheck disable=SC2020
+json_lines() { tr ',{' '\n\n' <"$WORK/release.json"; }
+
+find_release() {
+    find_token
+    github "$API/repos/$REPOSITORY/releases/latest" application/vnd.github+json "$WORK/release.json" ||
+        die "aucune version publiée trouvée. Le dépôt est privé : se connecter avec « gh auth login », ou définir GITHUB_TOKEN."
+    RELEASE=$(json_lines | sed -n 's/^ *"tag_name": *"v\{0,1\}\([^"]*\)".*/\1/p' | head -n 1)
+    [ -n "$RELEASE" ] || die "réponse de GitHub illisible"
+}
+
+# L'adresse d'un fichier de la version trouvée par find_release.
+asset_url() {
+    json_lines | awk -F'"' -v wanted="$1" '
+        $2 == "url" && $4 ~ /\/releases\/assets\// { url = $4 }
+        $2 == "name" && $4 == wanted { print url; exit }'
+}
+
+fetch_release() {
+    archive=rusty-home-$OS-$ARCH.tar.gz
+    url=$(asset_url "$archive")
+    sums=$(asset_url SHA256SUMS)
+    [ -n "$url" ] && [ -n "$sums" ] || die "la version $RELEASE n'a pas d'archive pour cette machine ($OS-$ARCH)"
+    say "Téléchargement de Rusty Home $RELEASE"
+    github "$url" application/octet-stream "$WORK/$archive"
+    github "$sums" application/octet-stream "$WORK/SHA256SUMS"
+    expected=$(awk -v name="$archive" '$2 == name { print $1 }' "$WORK/SHA256SUMS")
+    [ -n "$expected" ] && [ "$(sha256_of "$WORK/$archive")" = "$expected" ] ||
+        die "l'empreinte de l'archive ne correspond pas"
+    unpack "$WORK/$archive"
+}
+
+unpack() {
+    mkdir -p "$WORK/archive"
+    tar -xzf "$1" -C "$WORK/archive"
+    PACKAGE=$WORK/archive/rusty-home
+    [ -f "$PACKAGE/VERSION" ] && [ -f "$PACKAGE/rusty-home" ] || die "ce n'est pas une archive de Rusty Home : $1"
+}
+
+build() {
+    builder=$(owner_of "$CHECKOUT/Cargo.toml")
+    tools=$CHECKOUT/target/outils
+    as_user "$builder" mkdir -p "$tools"
+    if [ -n "$BUILD_NODE" ]; then
+        fetch_node "$tools/node"
+        chown -R "$builder" "$tools/node"
+    fi
+    if [ -n "$BUILD_RUST" ]; then
+        say "Téléchargement de Rust"
+        curl --proto '=https' --tlsv1.2 -fsSL -o "$WORK/rustup.sh" https://sh.rustup.rs
+        chmod 755 "$WORK"
+        as_user "$builder" env "CARGO_HOME=$tools/cargo" "RUSTUP_HOME=$tools/rustup" \
+            sh "$WORK/rustup.sh" -y -q --profile minimal --default-toolchain stable --no-modify-path
+    fi
+    # Compter 1 Go par compilation en parallèle évite de saturer un Raspberry Pi.
+    if [ "$OS" = macos ]; then
+        memory=$(($(sysctl -n hw.memsize) / 1073741824))
+        cores=$(sysctl -n hw.ncpu)
+    else
+        memory=$(awk '/^MemTotal/ { print int($2 / 1000000) }' /proc/meminfo)
+        cores=$(getconf _NPROCESSORS_ONLN)
+    fi
+    [ "$memory" -ge 1 ] || memory=1
+    [ "$cores" -le "$memory" ] || cores=$memory
+    say "Compilation de Rusty Home, plusieurs minutes sur une petite machine"
+    # shellcheck disable=SC2016
+    as_user "$builder" env "CARGO_BUILD_JOBS=$cores" "tools=$tools" "BUILD_RUST=$BUILD_RUST" sh -c '
+        . "$HOME/.cargo/env" 2>/dev/null
+        if [ -n "$BUILD_RUST" ]; then
+            export CARGO_HOME="$tools/cargo" RUSTUP_HOME="$tools/rustup"
+            PATH=$tools/cargo/bin:$PATH
+        fi
+        PATH=$tools/node/bin:$PATH exec sh "$0" --sortie "$1"
+    ' "$CHECKOUT/installer/package.sh" "$CHECKOUT/target/paquet"
+    unpack "$CHECKOUT/target/paquet/rusty-home-$OS-$ARCH.tar.gz"
+}
+
+obtain_package() {
+    case $ORIGIN in
+        package) ;;
+        archive) unpack "$ARCHIVE" ;;
+        sources) build ;;
+        github)
+            find_release
+            fetch_release
+            ;;
+    esac
+    VERSION=$(cat "$PACKAGE/VERSION")
+    # Mieux vaut échouer ici que devant une maison arrêtée.
+    "$PACKAGE/rusty-home" --version >/dev/null || die "le programme ne fonctionne pas sur cette machine"
+}
+
+# --- Mise en place ------------------------------------------------------------
+
+# Le profil AppArmor d'Ubuntu ne laisse Mosquitto lire que son dossier. D'autres
+# systèmes, comme openSUSE, ferment ce dossier au compte de Rusty Home.
+choose_mqtt_folder() {
+    [ "$OS" = linux ] || return 0
+    [ -z "$(find /etc/mosquitto -prune -perm -005 2>/dev/null)" ] || MQTT_CONFIG=/etc/mosquitto
+}
+
+create_user() {
+    [ "$OS" = linux ] || return 0
+    ! id "$1" >/dev/null 2>&1 || return 0
+    if has useradd; then
+        useradd --system --user-group --no-create-home --home-dir "$VAR" --shell /bin/false "$1"
+    else
+        addgroup -S "$1"
+        adduser -S -D -H -h "$VAR" -s /bin/false -G "$1" "$1"
+    fi
+}
+
+# Copie la nouvelle version à côté de l'actuelle, qui tourne encore.
+place_version() {
+    NEW=$OPT/versions/$VERSION-$STAMP
+    mkdir -p "$OPT/versions"
+    cp -R "$PACKAGE/." "$NEW"
+    chown -R 0:0 "$NEW"
+    [ "$MODE" = zigbee ] || return 0
+
+    if [ "$MANAGER" = apk ]; then
+        node=$(command -v node)
+    else
+        fetch_node "$OPT/node/$NODE_VERSION"
+        node=$OPT/node/$NODE_VERSION/bin/node
+    fi
+    rm -f "$NEW/node"
+    ln -s "$node" "$NEW/node"
+    # Installé une seule fois par version, à partir des empreintes du dépôt.
+    zigbee=$OPT/zigbee2mqtt/$(sha256_of "$NEW/zigbee2mqtt/package-lock.json" | cut -c 1-16)
+    if [ ! -d "$zigbee" ]; then
+        say "Installation de Zigbee2MQTT"
+        rm -rf "$zigbee.nouveau"
+        mkdir -p "$zigbee.nouveau"
+        cp "$NEW/zigbee2mqtt/package.json" "$NEW/zigbee2mqtt/package-lock.json" "$zigbee.nouveau/"
+        (
+            cd "$zigbee.nouveau"
+            PATH=$(dirname "$node"):$PATH
+            quietly npm ci --omit=dev --ignore-scripts --no-audit --no-fund --loglevel=error --cache "$WORK/npm"
+        )
+        mv "$zigbee.nouveau" "$zigbee"
+    fi
+    rm -rf "$NEW/zigbee2mqtt"
+    ln -s "$zigbee" "$NEW/zigbee2mqtt"
+}
+
+# private FICHIER GROUPE : lisible par root et ce groupe seulement.
+private() {
+    chown "root:$2" "$1"
+    chmod 640 "$1"
+}
+
+group_of() { id -gn "$1"; }
+
+write_configuration() {
+    mkdir -p "$VAR/serveur" "$VAR/journaux" "$BACKUPS"
+    chown "$SERVER_USER" "$VAR/serveur" "$VAR/journaux"
+    chmod 700 "$VAR/serveur" "$BACKUPS"
+    if [ "$MODE" = zigbee ]; then
+        mkdir -p "$VAR/zigbee"
+        chown "$ZIGBEE_USER" "$VAR/zigbee"
+        chmod 700 "$VAR/zigbee"
+        [ -n "$LOCAL_PASSWORD" ] || LOCAL_PASSWORD=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
+    fi
+    save_settings
+    if [ "$INIT" = openrc ] && [ ! -e /var/log/messages ]; then
+        # Le journal passe par syslog, qui garde une taille limitée.
+        rc-update add syslog boot >/dev/null
+        rc-service syslog start
+    fi
+    write_server_script
+    write_service rusty-home "Rusty Home" "$SERVER_USER" "$VAR/serveur" "${ZIGBEE_AFTER:-}"
+    if [ "$MODE" = zigbee ]; then
+        write_mqtt
+        write_zigbee
+    fi
+}
+
+write_server_script() {
+    set -- --adresse "$ADDRESS" --interface "$OPT/current/ui"
+    username=
+    password=
+    case $MODE in
+        zigbee)
+            username=rusty-home
+            password=$LOCAL_PASSWORD
+            set -- "$@" --zigbee2mqtt "127.0.0.1:$MQTT_PORT"
+            ;;
+        courtier)
+            username=$BROKER_USERNAME
+            password=$BROKER_PASSWORD
+            set -- "$@" --zigbee2mqtt "$BROKER"
+            ;;
+    esac
+    [ "$MODE" = simulation ] ||
+        set -- "$@" --donnees "$VAR/serveur/rusty-home.db" --fichier-code "$VAR/serveur/code"
+    file=$ETC/rusty-home.sh
+    (
+        umask 077
+        {
+            say "# Écrit par rusty-homectl. Changer les réglages avec « rusty-homectl installer »."
+            if [ -n "$username" ]; then
+                say "export MQTT_USERNAME=$(quote "$username") MQTT_PASSWORD=$(quote "$password")"
+            fi
+            printf 'exec %s' "$OPT/current/rusty-home"
+            for value in "$@"; do printf ' %s' "$(quote "$value")"; done
+            echo
+        } >"$file"
+    )
+    private "$file" "$(group_of "$SERVER_USER")"
+}
+
+write_mqtt() {
+    group=$(group_of "$ZIGBEE_USER")
+    mkdir -p "$MQTT_CONFIG"
+    cat >"$MQTT_CONFIG/rusty-home.conf" <<EOF
+# Écrit par rusty-homectl.
+listener $MQTT_PORT 127.0.0.1
+allow_anonymous false
+password_file $MQTT_CONFIG/rusty-home.passwd
+persistence false
+set_tcp_nodelay true
+log_dest stdout
+EOF
+    rm -f "$MQTT_CONFIG/rusty-home.passwd"
+    (umask 077 && echo "rusty-home:$LOCAL_PASSWORD" >"$MQTT_CONFIG/rusty-home.passwd")
+    # Remplace le mot de passe par son empreinte, sans le montrer dans la liste des programmes.
+    mosquitto_passwd -U "$MQTT_CONFIG/rusty-home.passwd"
+    # Mosquitto n'accepte ce fichier que s'il appartient au compte qui le lance.
+    chown "$ZIGBEE_USER:$group" "$MQTT_CONFIG/rusty-home.passwd"
+    say "exec $(command -v mosquitto) -c $MQTT_CONFIG/rusty-home.conf" >"$ETC/rusty-home-mqtt.sh"
+    write_service rusty-home-mqtt "Courtier MQTT de Rusty Home" "$ZIGBEE_USER" "$VAR/zigbee"
+}
+
+write_zigbee() {
+    configuration=$VAR/zigbee/configuration.yaml
+    # Ensuite, ce fichier appartient à Zigbee2MQTT : il contient la clé du réseau et les appareils.
+    if [ ! -f "$configuration" ]; then
+        (
+            umask 077
+            cat >"$configuration" <<EOF
+version: 5
+mqtt:
+  base_topic: zigbee2mqtt
+  server: mqtt://127.0.0.1:$MQTT_PORT
+serial: {}
+frontend:
+  enabled: false
+homeassistant:
+  enabled: false
+availability:
+  enabled: true
+advanced:
+  network_key: GENERATE
+  pan_id: GENERATE
+  ext_pan_id: GENERATE
+  log_output:
+    - console
+EOF
+        )
+        chown "$ZIGBEE_USER" "$configuration"
+    fi
+    file=$ETC/rusty-home-zigbee.sh
+    # launchd ne limite pas la taille du journal : n'y garder que les problèmes.
+    level=
+    [ "$INIT" != launchd ] || level=warning
+    (
+        umask 077
+        cat >"$file" <<EOF
+# Écrit par rusty-homectl.
+export NODE_ENV=production
+export ZIGBEE2MQTT_DATA=$VAR/zigbee
+export Z2M_ONBOARD_NO_SERVER=1
+export ZIGBEE2MQTT_CONFIG_MQTT_SERVER=mqtt://127.0.0.1:$MQTT_PORT
+export ZIGBEE2MQTT_CONFIG_MQTT_USER=rusty-home
+export ZIGBEE2MQTT_CONFIG_MQTT_PASSWORD=$LOCAL_PASSWORD
+export ZIGBEE2MQTT_CONFIG_SERIAL_PORT=$(quote "$COORDINATOR")
+${ADAPTER:+export ZIGBEE2MQTT_CONFIG_SERIAL_ADAPTER=$ADAPTER}
+${level:+export ZIGBEE2MQTT_CONFIG_ADVANCED_LOG_LEVEL=$level}
+cd $OPT/current/zigbee2mqtt/node_modules/zigbee2mqtt
+exec $OPT/current/node index.js
+EOF
+    )
+    private "$file" "$(group_of "$ZIGBEE_USER")"
+    write_service rusty-home-zigbee "Zigbee2MQTT de Rusty Home" "$ZIGBEE_USER" "$VAR/zigbee" rusty-home-mqtt
+}
+
+# --- Bascule ------------------------------------------------------------------
+
+# zigbee_state DOSSIER : ce qui change le comportement de Zigbee2MQTT ou du courtier.
+zigbee_state() {
+    readlink "$1/zigbee2mqtt" 2>/dev/null || true
+    readlink "$1/node" 2>/dev/null || true
+    cat "$ETC/rusty-home-zigbee.sh" "$MQTT_CONFIG/rusty-home.conf" 2>/dev/null || true
+}
+
+switch_to() {
+    ln -s "$1" "$OPT/current.nouveau"
+    # « mv » suivrait le lien actuel vers son dossier.
+    rm -f "$OPT/current"
+    mv "$OPT/current.nouveau" "$OPT/current"
+}
+
+start_all() {
+    if [ "$MODE" = zigbee ]; then
+        if [ -n "$RESTART_ZIGBEE" ] || ! service_active rusty-home-mqtt; then
+            service_start rusty-home-mqtt
+        fi
+        if [ -n "$COORDINATOR" ] && { [ -n "$RESTART_ZIGBEE" ] || ! service_active rusty-home-zigbee; }; then
+            service_start rusty-home-zigbee
+        fi
+    fi
+    service_start rusty-home
+}
+
+# Le serveur répond-il ? Le certificat est le nôtre, et l'adresse est locale.
+healthy() {
+    host=$HOST
+    [ "$host" != 0.0.0.0 ] || host=127.0.0.1
+    curl -ks -o /dev/null --noproxy '*' --max-time 3 "https://$host:$PORT/api/v1/session" ||
+        curl -fs -o /dev/null --noproxy '*' --max-time 3 "http://$host:$PORT/api/v1/session"
+}
+
+wait_healthy() {
+    tries=0
+    until healthy; do
+        tries=$((tries + 1))
+        [ "$tries" -lt 30 ] || return 1
+        sleep 1
+    done
+    # Un service qui redémarre en boucle peut répondre une fois.
+    sleep 2
+    healthy && service_active rusty-home
+}
+
+save_copy() {
+    COPY=$BACKUPS/$STAMP
+    # Renommée à la fin : une copie incomplète ne sera jamais restaurée.
+    mkdir "$COPY.partiel" &&
+        cp -Rp "$VAR/serveur" "$COPY.partiel/serveur" &&
+        { [ -z "$RESTART_ZIGBEE" ] || [ ! -d "$VAR/zigbee" ] || cp -Rp "$VAR/zigbee" "$COPY.partiel/zigbee"; } &&
+        mv "$COPY.partiel" "$COPY"
+}
+
+restore_copy() {
+    for name in serveur zigbee; do
+        [ -d "$COPY/$name" ] || continue
+        rm -rf "${VAR:?}/$name"
+        cp -Rp "$COPY/$name" "$VAR/$name"
+    done
+}
+
+# roll_back RAISON : remet la version précédente, ses réglages et ses données.
+roll_back() {
+    note "$1"
+    service_log rusty-home 15 >&2 || true
+    service_stop rusty-home
+    if [ -z "$PREVIOUS" ]; then
+        service_remove rusty-home
+        rm -f "$OPT/current"
+        die "l'installation a échoué. Les messages ci-dessus disent pourquoi."
+    fi
+    step "Retour à la version précédente"
+    if [ -n "$RESTART_ZIGBEE" ]; then
+        service_stop rusty-home-zigbee
+        service_stop rusty-home-mqtt
+    fi
+    switch_to "$PREVIOUS"
+    restore_copy
+    cp -p "$WORK/reglages/"* "$ETC/"
+    # Un nouveau mode a pu ajouter des services : revenir à ceux des anciens réglages.
+    load_settings
+    PORT=${ADDRESS##*:}
+    HOST=${ADDRESS%:*}
+    [ "$MODE" != zigbee ] || write_mqtt
+    remove_unused_services
+    start_all
+    wait_healthy || die "la version précédente ne répond pas non plus. Voir « rusty-homectl journal »."
+    rm -rf "$NEW"
+    rm -rf "$COPY.partiel"
+    die "$1. La version précédente est de nouveau en marche, avec ses données."
+}
+
+remove_unused_services() {
+    if [ "$MODE" != zigbee ]; then
+        service_remove rusty-home-zigbee
+        service_remove rusty-home-mqtt
+    fi
+}
+
+# Garde la version précédente et les dernières sauvegardes.
+prune() {
+    for version in "$OPT"/versions/*; do
+        [ "$version" = "$NEW" ] || [ "$version" = "$PREVIOUS" ] || rm -rf "$version"
+    done
+    for folder in "$OPT"/zigbee2mqtt/* "$OPT"/node/*; do
+        [ -e "$folder" ] || continue
+        used=
+        for version in "$OPT"/versions/*; do
+            for link in zigbee2mqtt node; do
+                case $(readlink "$version/$link" 2>/dev/null) in "$folder" | "$folder"/*) used=1 ;; esac
+            done
+        done
+        [ -n "$used" ] || rm -rf "$folder"
+    done
+    # Les noms sont des dates : l'ordre alphabétique est celui du temps.
+    count=0
+    for copy in "$BACKUPS"/*; do [ ! -d "$copy" ] || count=$((count + 1)); done
+    for copy in "$BACKUPS"/*; do
+        [ "$count" -gt "$KEPT_BACKUPS" ] || break
+        rm -rf "$copy"
+        count=$((count - 1))
+    done
+}
+
+# --- Commandes ----------------------------------------------------------------
+
+cmd_install() {
+    load_settings
+    parse_options "$@"
+    detect_origin
+    # Une version identique ne vaut pas une coupure, sauf pour changer un réglage.
+    if [ -n "$ONLY_IF_NEWER" ] && [ "$ORIGIN" = sources ]; then
+        version=$(as_user "$(owner_of "$CHECKOUT/Cargo.toml")" sh "$CHECKOUT/installer/package.sh" --version-seulement)
+        case $version in
+            *.modifie) ;;
+            "$(installed_version)")
+                say "Rusty Home est à jour : $version"
+                return
+                ;;
+        esac
+    fi
+    step "Vérifications"
+    [ "$MODE" != zigbee ] || find_coordinator
+    check_machine
+    check_dependencies
+    describe_plan
+    if [ ! -d "$OPT/current" ]; then confirm "Installer Rusty Home ?"; fi
+
+    if [ -n "$MISSING" ]; then
+        step "Installation des dépendances"
+        # shellcheck disable=SC2086
+        quietly install_packages $MISSING
+        ok "installé :$MISSING"
+        case $MISSING in
+            *mosquitto*)
+                # Le paquet lance son propre courtier, qui ne sert pas ici.
+                if [ "$INIT" = systemd ]; then systemctl disable --quiet --now mosquitto 2>/dev/null || true; fi
+                ;;
+        esac
+    fi
+    step "Préparation de Rusty Home"
+    obtain_package
+    create_user "$SERVER_USER"
+    [ "$MODE" != zigbee ] || create_user "$ZIGBEE_USER"
+    place_version
+    ok "Rusty Home $VERSION"
+
+    step "Démarrage"
+    PREVIOUS=$(readlink "$OPT/current" 2>/dev/null || true)
+    RESTART_ZIGBEE=
+    choose_mqtt_folder
+    before=$(zigbee_state "$OPT/current")
+    mkdir "$WORK/reglages"
+    [ -z "$PREVIOUS" ] || cp -p "$ETC"/* "$WORK/reglages/"
+    ZIGBEE_AFTER=
+    [ "$MODE" != zigbee ] || ZIGBEE_AFTER=rusty-home-mqtt
+    write_configuration
+    [ "$MODE" != zigbee ] || [ -z "$COORDINATOR" ] || allow_coordinator
+    [ -z "$PREVIOUS" ] || service_stop rusty-home
+    # Le réseau Zigbee reste en marche quand rien ne change pour lui.
+    if [ "$before" != "$(zigbee_state "$NEW")" ]; then
+        RESTART_ZIGBEE=1
+        service_stop rusty-home-zigbee
+        service_stop rusty-home-mqtt
+    fi
+    [ -z "$PREVIOUS" ] || save_copy || roll_back "la sauvegarde a échoué"
+    switch_to "$NEW"
+    remove_unused_services
+    if ! { start_all && wait_healthy; }; then roll_back "la nouvelle version ne répond pas"; fi
+    mkdir -p "$(dirname "$CONTROL")"
+    ln -sf "$OPT/current/install.sh" "$CONTROL"
+    prune
+    ok "Rusty Home répond"
+    step "Rusty Home $VERSION est en marche"
+    show_access
+    warn_firewall
+    [ "$MODE" != zigbee ] || [ -n "$COORDINATOR" ] ||
+        note "brancher la clé Zigbee, puis lancer « rusty-homectl coordinateur »"
+    say "  Pour la suite : rusty-homectl aide"
+}
+
+cmd_check() {
+    load_settings
+    parse_options "$@"
+    detect_origin
+    YES=1
+    [ "$MODE" != zigbee ] || find_coordinator
+    check_machine
+    check_dependencies
+    describe_plan
+}
+
+cmd_update() {
+    [ -d "$OPT/current" ] || die "Rusty Home n'est pas installé"
+    load_settings
+    parse_options "$@"
+    [ -z "$ARCHIVE" ] || exec_installer "$ARCHIVE"
+    if [ -n "$CHECKOUT" ]; then
+        [ -f "$CHECKOUT/installer/install.sh" ] || die "le dossier des sources a disparu : $CHECKOUT"
+        step "Recherche d'une nouvelle version dans $CHECKOUT"
+        as_user "$(owner_of "$CHECKOUT/Cargo.toml")" git -C "$CHECKOUT" pull --ff-only ||
+            die "« git pull » a échoué dans $CHECKOUT. Corriger ce dossier, puis recommencer."
+        rm -rf "$WORK"
+        exec sh "$CHECKOUT/installer/install.sh" installer --si-nouveau --oui
+    fi
+    find_release
+    if [ "$RELEASE" = "$(installed_version)" ]; then
+        say "Rusty Home est à jour : $RELEASE"
+        return
+    fi
+    fetch_release
+    sh "$PACKAGE/install.sh" installer --oui --paquet "$PACKAGE"
+}
+
+exec_installer() {
+    unpack "$1"
+    sh "$PACKAGE/install.sh" installer --oui --paquet "$PACKAGE"
+    exit
+}
+
+# L'adresse de cette machine sur le réseau local.
+local_address() {
+    if [ "$OS" = macos ]; then
+        ipconfig getifaddr "$(route -n get default 2>/dev/null | awk '/interface:/ { print $2 }')" 2>/dev/null
+    else
+        address=$(ip route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+        [ -n "$address" ] || address=$(hostname -I 2>/dev/null | awk '{ print $1 }')
+        echo "$address"
+    fi
+}
+
+show_access() {
+    host=$HOST
+    [ "$host" != 0.0.0.0 ] || host=$(local_address)
+    scheme=https
+    case $HOST:$MODE in 127.* | *:simulation) scheme=http ;; esac
+    ok "Adresse : $scheme://${host:-$(uname -n)}:$PORT"
+    if [ -f "$VAR/serveur/code" ] && [ "$MODE" != simulation ]; then
+        ok "Code du premier compte : $(cat "$VAR/serveur/code")"
+    fi
+    certificate=$VAR/serveur/rusty-home.pem
+    if [ "$scheme" = https ] && [ -f "$certificate" ] && has openssl; then
+        say "  Le navigateur demandera une confirmation. Empreinte SHA-256 du certificat :"
+        say "  $(openssl x509 -in "$certificate" -noout -fingerprint -sha256 | sed 's/.*=//')"
+    fi
+}
+
+warn_firewall() {
+    case $HOST in 127.*) return ;; esac
+    if has ufw && ufw status 2>/dev/null | grep -q '^Status: active'; then
+        note "le pare-feu est actif. Pour ouvrir Rusty Home au réseau local : sudo ufw allow $PORT/tcp"
+    elif has firewall-cmd && firewall-cmd --quiet --state 2>/dev/null; then
+        note "le pare-feu est actif. Pour ouvrir Rusty Home au réseau local :"
+        say "    sudo firewall-cmd --permanent --add-port=$PORT/tcp && sudo firewall-cmd --reload"
+    fi
+}
+
+cmd_status() {
+    installed
+    say "Rusty Home $(installed_version)"
+    for service in $SERVICES; do
+        service_known "$service" || continue
+        if service_active "$service"; then ok "$service en marche"; else note "$service arrêté"; fi
+    done
+    if healthy; then ok "le serveur répond"; else note "le serveur ne répond pas"; fi
+    [ "$MODE" != zigbee ] || ok "clé Zigbee : ${COORDINATOR:-aucune}"
+    show_access
+}
+
+installed() {
+    [ -d "$OPT/current" ] || die "Rusty Home n'est pas installé"
+    load_settings
+    parse_options "$@"
+}
+
+cmd_log() {
+    service=${1:-rusty-home}
+    case " $SERVICES " in *" $service "*) ;; *) die "service inconnu : $service" ;; esac
+    installed
+    service_log "$service" 100
+}
+
+cmd_start() {
+    installed
+    RESTART_ZIGBEE=
+    start_all
+    wait_healthy || die "Rusty Home ne répond pas. Voir « rusty-homectl journal »."
+    ok "Rusty Home est en marche"
+}
+
+cmd_stop() {
+    installed
+    for service in rusty-home rusty-home-zigbee rusty-home-mqtt; do
+        ! service_known "$service" || service_stop "$service"
+    done
+    ok "Rusty Home est arrêté jusqu'au prochain démarrage de la machine"
+}
+
+cmd_coordinator() {
+    port=
+    case ${1:-} in
+        '' | --*) ;;
+        *) port=$1; shift ;;
+    esac
+    installed "$@"
+    [ "$MODE" = zigbee ] || die "cette installation n'utilise pas sa propre clé Zigbee"
+    COORDINATOR=$port
+    find_coordinator
+    [ -n "$COORDINATOR" ] || die "aucune clé Zigbee trouvée, ou plusieurs. Ports branchés : $(list_coordinators | tr '\n' ' ')"
+    check_coordinator
+    allow_coordinator
+    save_settings
+    write_zigbee
+    service_start rusty-home-zigbee
+    ok "clé Zigbee : $COORDINATOR"
+    say "  Suivre son démarrage : rusty-homectl journal rusty-home-zigbee"
+}
+
+cmd_uninstall() {
+    load_settings
+    parse_options "$@"
+    if [ -n "$PURGE" ]; then
+        confirm "Retirer Rusty Home et effacer le plan, les comptes, l'historique et le réseau Zigbee ?"
+    else
+        confirm "Retirer Rusty Home ? Les données restent dans $VAR."
+    fi
+    for service in rusty-home rusty-home-zigbee rusty-home-mqtt; do service_remove "$service"; done
+    rm -rf "$OPT"
+    rm -f "$CONTROL"
+    if [ -n "$PURGE" ]; then
+        rm -rf "$VAR" "$ETC"
+        rm -f /etc/mosquitto/rusty-home.conf /etc/mosquitto/rusty-home.passwd
+        if [ "$OS" = linux ]; then
+            for user in "$SERVER_USER" "$ZIGBEE_USER"; do
+                if ! id "$user" >/dev/null 2>&1; then continue; fi
+                if has userdel; then userdel "$user"; else deluser "$user"; fi
+            done
+        fi
+    fi
+    ok "Rusty Home est retiré. Les paquets installés, comme Mosquitto, restent."
+}
+
+main() {
+    command=${1:-aide}
+    [ $# -eq 0 ] || shift
+    case $command in
+        aide | --aide | --help) say "$USAGE"; return ;;
+        verifier) ;;
+        installer | mettre-a-jour | etat | code | journal | demarrer | arreter | redemarrer | coordinateur | desinstaller)
+            need_root "$command" "$@"
+            ;;
+        *) die "commande inconnue : $command (« aide » les liste)" ;;
+    esac
+    YES=
+    detect_system
+    case $command in
+        installer | mettre-a-jour)
+            # /tmp est parfois en mémoire, ou interdit aux programmes.
+            mkdir -p "$OPT"
+            WORK=$(mktemp -d "$OPT/travail.XXXXXX")
+            ;;
+        *) WORK=$(mktemp -d) ;;
+    esac
+    trap 'rm -rf "$WORK"; rmdir "$OPT" 2>/dev/null || true' EXIT
+    trap 'exit 130' INT TERM
+    STAMP=$(date +%Y%m%d-%H%M%S)
+    case $command in
+        installer) cmd_install "$@" ;;
+        verifier) cmd_check "$@" ;;
+        mettre-a-jour) cmd_update "$@" ;;
+        etat) cmd_status ;;
+        code)
+            installed
+            [ -f "$VAR/serveur/code" ] || die "aucun code : le premier compte existe déjà"
+            cat "$VAR/serveur/code"
+            ;;
+        journal) cmd_log "$@" ;;
+        demarrer) cmd_start ;;
+        arreter) cmd_stop ;;
+        redemarrer)
+            cmd_stop
+            cmd_start
+            ;;
+        coordinateur) cmd_coordinator "$@" ;;
+        desinstaller) cmd_uninstall "$@" ;;
+    esac
+}
+
+# Tout est lu avant d'agir : la mise à jour peut remplacer ce fichier en marche.
+main "$@"
+exit

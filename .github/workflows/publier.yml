@@ -1,0 +1,60 @@
+name: Publier
+
+# Une étiquette v1.2.3 publie les archives que l'installateur télécharge.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  compiler:
+    name: Archive ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        include:
+          # Programmes statiques : les mêmes pour toutes les distributions.
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl }
+          - { os: ubuntu-latest, target: aarch64-unknown-linux-musl }
+          - { os: macos-latest, target: aarch64-apple-darwin }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Comparer l'étiquette à la version
+        run: test "$GITHUB_REF_NAME" = "v$(sh installer/package.sh --publication --version-seulement)"
+      - run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }} && rustup default stable
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - if: runner.os == 'Linux'
+        run: |
+          pipx install cargo-zigbuild==0.25.1
+          pipx inject cargo-zigbuild ziglang
+          echo "$(pipx environment --value PIPX_LOCAL_VENVS)/cargo-zigbuild/bin" >>"$GITHUB_PATH"
+          sh installer/package.sh --publication --cible ${{ matrix.target }}
+      - if: runner.os == 'macOS'
+        run: sh installer/package.sh --publication
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.target }}
+          path: target/paquet/*.tar.gz
+          if-no-files-found: error
+
+  publier:
+    name: Publication
+    needs: compiler
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+      - run: sha256sum rusty-home-*.tar.gz >SHA256SUMS
+      - run: gh release create "$GITHUB_REF_NAME" rusty-home-*.tar.gz SHA256SUMS --verify-tag --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

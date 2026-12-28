@@ -1,0 +1,71 @@
+#!/bin/sh
+# Compile Rusty Home et l'assemble en une archive prête à installer.
+set -eu
+
+usage="Usage : installer/package.sh [options]
+
+  --sortie DOSSIER     où écrire l'archive (target/paquet par défaut)
+  --cible TRIPLET      compile pour une autre machine, avec cargo-zigbuild
+  --publication        numérote la version sans l'identifiant du commit
+  --version-seulement  affiche la version sans compiler"
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+out=$root/target/paquet
+target=
+release=
+version_only=
+while [ $# -gt 0 ]; do
+    case $1 in
+        --sortie) out=${2:?"$usage"}; shift ;;
+        --cible) target=${2:?"$usage"}; shift ;;
+        --publication) release=1 ;;
+        --version-seulement) version_only=1 ;;
+        *) echo "$usage" >&2; exit 2 ;;
+    esac
+    shift
+done
+cd "$root"
+
+version=$(awk -F'"' '/^version = / { print $2; exit }' Cargo.toml)
+if [ -z "$release" ]; then
+    version=$version+$(git rev-parse --short=10 HEAD 2>/dev/null || echo local)
+    [ -z "$(git status --porcelain 2>/dev/null)" ] || version=$version.modifie
+fi
+if [ -n "$version_only" ]; then
+    echo "$version"
+    exit
+fi
+
+case ${target:-$(uname -s)-$(uname -m)} in
+    x86_64-unknown-linux-* | Linux-x86_64) platform=linux-x64 ;;
+    aarch64-unknown-linux-* | Linux-aarch64 | Linux-arm64) platform=linux-arm64 ;;
+    aarch64-apple-darwin | Darwin-arm64) platform=macos-arm64 ;;
+    x86_64-apple-darwin | Darwin-x86_64) platform=macos-x64 ;;
+    *) echo "Erreur : machine non prise en charge : ${target:-$(uname -s) $(uname -m)}" >&2; exit 1 ;;
+esac
+
+echo "Compilation de l'interface"
+npm --prefix ui ci --no-audit --no-fund
+npm --prefix ui run build
+
+echo "Compilation du serveur"
+if [ -n "$target" ]; then
+    cargo zigbuild --release --locked -p rusty-home-server --target "$target"
+else
+    cargo build --release --locked -p rusty-home-server
+fi
+
+mkdir -p "$out"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+package=$work/rusty-home
+mkdir "$package"
+cp "target/${target:+$target/}release/rusty-home" "$package/rusty-home"
+cp -R ui/build "$package/ui"
+cp -R installer/zigbee2mqtt "$package/zigbee2mqtt"
+rm -rf "$package/zigbee2mqtt/node_modules"
+cp installer/install.sh "$package/install.sh"
+chmod 755 "$package/install.sh" "$package/rusty-home"
+echo "$version" >"$package/VERSION"
+tar -czf "$out/rusty-home-$platform.tar.gz" -C "$work" rusty-home
+echo "Archive prête : $out/rusty-home-$platform.tar.gz ($version)"

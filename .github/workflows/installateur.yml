@@ -1,0 +1,37 @@
+name: Installateur
+
+# Les minutes de macOS comptent dix fois : seulement quand l'installateur change.
+on:
+  push:
+    branches: ['**']
+    paths:
+      - installer/**
+      - .github/workflows/installateur.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  essayer:
+    name: Installation sur ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - if: runner.os == 'Linux'
+        run: shellcheck -s sh installer/*.sh
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: sh installer/package.sh
+      - run: sudo sh installer/test.sh target/paquet/rusty-home-*.tar.gz
