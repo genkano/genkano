@@ -25,6 +25,10 @@
 
 	const measures = $derived(measuresOf(devices));
 
+	/** Un appui reçu pendant que la page est ouverte se voit un instant. */
+	const opened = Date.now();
+	const justPressed = (id: string) => (live.actions[id]?.at_ms ?? 0) > opened;
+
 	let chosen = $state<string>();
 	const controls = $derived(devices.filter(controlIcon));
 	const sensors = $derived(devices.filter((device) => !controlIcon(device)));
@@ -70,7 +74,10 @@
 				<ul>
 					{#each [...controls, ...sensors] as device (device.id)}
 						{#snippet row()}
-							<strong>{device.name}</strong><span>{valuesOf(live, device)}</span>
+							<strong>{device.name}</strong>
+							{#key live.actions[device.id]?.at_ms}
+								<span class={{ pressed: justPressed(device.id) }}>{valuesOf(live, device)}</span>
+							{/key}
 						{/snippet}
 						<li>
 							{#if controlIcon(device)}
@@ -181,6 +188,17 @@
 
 	li span {
 		font-size: var(--text-s);
+	}
+
+	.pressed {
+		animation: pressed var(--waiting) var(--ease);
+	}
+
+	@keyframes pressed {
+		from {
+			background: var(--light);
+			color: var(--on-light);
+		}
 	}
 
 	@media (min-width: 48rem) {

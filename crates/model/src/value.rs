@@ -69,6 +69,12 @@ bounded!(
     0..=20000
 );
 
+bounded!(
+    /// Un éclairement, en lux. Le plein soleil en donne environ 100 000.
+    Lux(u32),
+    0..=200000
+);
+
 #[cfg(test)]
 mod tests {
     use super::*;

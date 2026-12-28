@@ -75,7 +75,7 @@ pub fn simulate() -> Result<Arc<Hub>, Box<dyn Error>> {
                 }
                 _ = clock.tick() => {
                     let step = u64::try_from(SIMULATION_STEP.as_millis()).unwrap_or(u64::MAX);
-                    simulation.tick(step).into_iter().collect()
+                    simulation.tick(step)
                 }
             };
             let Some(hub) = shared.upgrade() else { return };

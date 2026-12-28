@@ -24,7 +24,7 @@ use tower_http::services::ServeDir;
 
 use crate::accounts::{Account, AccountError, Accounts, NewAccount, Role, Token};
 use crate::history::{Period, now_s, recorded};
-use crate::hub::{Hub, PlanRefused, rejected};
+use crate::hub::{Hub, PlanRefused, alive, rejected};
 use crate::store::StoreError;
 
 const COOKIE: &str = "rusty_home_session";
@@ -33,7 +33,7 @@ const COOKIE: &str = "rusty_home_session";
 const COOKIE_AGE: u32 = 400 * 24 * 60 * 60;
 /// Une commande tient largement dans cette taille.
 const MAX_REQUEST: usize = 4 * 1024;
-const PING: Duration = Duration::from_secs(20);
+const PING: Duration = Duration::from_secs(10);
 /// Sans aucun message pendant ce temps, l'interface est partie.
 const SILENCE: Duration = Duration::from_secs(50);
 const SEND: Duration = Duration::from_secs(10);
@@ -481,7 +481,12 @@ async fn serve(hub: Arc<Hub>, visitor: Visitor, mut socket: WebSocket) {
                 if heard.elapsed() > SILENCE || !still_open(&visitor).await {
                     return;
                 }
-                Message::Ping(Default::default())
+                if send(&mut socket, Message::Ping(Default::default())).await.is_err() {
+                    return;
+                }
+                // Une page web ne voit pas les pings : ce message lui montre que
+                // la connexion vit encore.
+                Message::Text(alive())
             }
         };
         if send(&mut socket, reply).await.is_err() {

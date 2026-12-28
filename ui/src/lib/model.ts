@@ -1,10 +1,23 @@
 /** Types JSON de `crates/model`. Les distances sont en centimètres. */
 
+/** Arrêté, selon le programme de l'appareil, ou selon la consigne. */
+export type HeatingMode = 'off' | 'auto' | 'heat';
+
 export type State =
 	| {
-			capability: 'power' | 'lock' | 'occupancy' | 'contact';
+			capability:
+				| 'power'
+				| 'lock'
+				| 'heating'
+				| 'lock_jammed'
+				| 'occupancy'
+				| 'contact'
+				| 'smoke'
+				| 'carbon_monoxide'
+				| 'water_leak';
 			value: boolean;
 	  }
+	| { capability: 'heating_mode'; value: HeatingMode }
 	| {
 			capability:
 				| 'brightness'
@@ -13,6 +26,7 @@ export type State =
 				| 'target_temperature'
 				| 'temperature'
 				| 'humidity'
+				| 'illuminance'
 				| 'consumption'
 				| 'battery';
 			value: number;
@@ -51,11 +65,23 @@ export interface Placement {
 	position: Position;
 }
 
+/** Les limites d'un chauffage, en dixièmes de degré. */
+export interface Thermostat {
+	min: number;
+	max: number;
+	step: number;
+	/** Vide si le mode ne se choisit pas. */
+	modes: HeatingMode[];
+}
+
 export interface Device {
 	id: string;
 	name: string;
 	placement: Placement | null;
 	capabilities: Capability[];
+	thermostat?: Thermostat;
+	/** Ce que ses boutons peuvent annoncer, par exemple `single`. */
+	actions?: string[];
 }
 
 export interface Snapshot {
@@ -65,6 +91,7 @@ export interface Snapshot {
 
 export type Command =
 	| { command: 'set_power' | 'set_lock'; value: boolean }
+	| { command: 'set_heating_mode'; value: HeatingMode }
 	| {
 			command:
 				| 'set_brightness'
@@ -79,6 +106,7 @@ export type CommandStatus =
 
 export type HomeEvent = { at_ms: number; device: string } & (
 	| { event: 'state_changed'; data: State }
+	| { event: 'action_triggered'; data: string }
 	| { event: 'availability_changed'; data: boolean }
 	| { event: 'command_updated'; data: { id: number; status: CommandStatus } }
 );
@@ -93,6 +121,16 @@ export interface Plan {
 /** L'avancement de la reconnaissance d'un appareil Zigbee. */
 export type Progress = 'joining' | 'ready' | 'failed' | 'unsupported';
 
+/** La santé d'un appareil du réseau Zigbee. */
+export interface Health {
+	silent: boolean;
+	/** Le dernier message d'un appareil muet, ou `null` s'il n'a rien dit depuis le démarrage. */
+	last_heard_ms: number | null;
+	battery: number | null;
+	weak_battery: boolean;
+	weak_link: boolean;
+}
+
 /** Un appareil physique du réseau Zigbee. */
 export interface Node {
 	address: string;
@@ -102,13 +140,22 @@ export interface Node {
 	progress: Progress;
 	/** Ce que Rusty Home en tire : deux appareils pour un interrupteur à deux touches. */
 	devices: string[];
+	health: Health;
 }
 
 /** Le réseau Zigbee. */
 export interface Network {
 	/** Secondes avant la fermeture du réseau, ou `null` s'il est fermé. */
 	open_s: number | null;
+	/** Zigbee2MQTT contrôle lui-même la présence des appareils. */
+	availability: boolean;
 	nodes: Node[];
+}
+
+/** Un appui sur un bouton. */
+export interface LastAction {
+	at_ms: number;
+	action: string;
 }
 
 /** Messages de `/api/v1/live`, écrits par `crates/server`. */
@@ -119,13 +166,17 @@ export type ServerMessage =
 			online: boolean;
 			revision: number;
 			unavailable: string[];
+			/** Le dernier appui sur les boutons de chaque appareil. */
+			actions: Record<string, LastAction>;
 			/** Absent pour une maison simulée. */
 			network: Network | null;
 	  } & Snapshot)
 	| { type: 'network'; network: Network }
 	| { type: 'online'; online: boolean }
 	| { type: 'event'; event: HomeEvent }
-	| { type: 'rejected'; reason: string };
+	| { type: 'rejected'; reason: string }
+	/** Envoyé toutes les dix secondes : son absence trahit une connexion coupée. */
+	| { type: 'alive' };
 
 /** Un administrateur dessine le plan et gère les comptes. Un membre pilote la maison. */
 export type Role = 'admin' | 'member';

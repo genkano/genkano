@@ -4,6 +4,7 @@
 	import FloorPlan from '#lib/components/FloorPlan.svelte';
 	import Notices from '#lib/components/Notices.svelte';
 	import { getConnection } from '#lib/connection.svelte.ts';
+	import { concerns } from '#lib/health.ts';
 	import { lampsOf, roomLight, summary } from '#lib/lighting.ts';
 	import type { Room } from '#lib/model.ts';
 
@@ -13,6 +14,10 @@
 	const floors = $derived(live.home.floors);
 	const unplaced = $derived(live.home.devices.filter((device) => !device.placement));
 	const lamps = $derived(lampsOf(live));
+
+	const troubled = $derived(
+		(live.network?.nodes ?? []).filter((node) => concerns(node).length > 0).length
+	);
 
 	let chosen = $state<string>();
 	const shown = $derived(floors.some((floor) => floor.id === chosen) ? chosen : floors[0]?.id);
@@ -101,7 +106,9 @@
 <footer>
 	{#if live.simulated}<span>Maison simulée, aucun appareil réel n’est relié.</span>{/if}
 	{#if connection.admin}<a href="/plan/">Dessiner le plan</a>{/if}
-	{#if connection.admin && live.network}<a href="/appareils/">Appareils</a>{/if}
+	{#if connection.admin && live.network}<a href="/appareils/">
+			Appareils{troubled > 0 ? `, ${troubled} à surveiller` : ''}
+		</a>{/if}
 	{#if connection.account}<a href="/comptes/">Comptes</a>{/if}
 	<a href="/systeme/">Système visuel</a>
 </footer>

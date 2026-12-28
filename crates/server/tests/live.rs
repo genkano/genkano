@@ -81,6 +81,7 @@ async fn every_interface_sees_a_command() {
     let (mut first, _) = connect_async(&url).await.unwrap();
     let (mut second, _) = connect_async(&url).await.unwrap();
     let snapshot = wait_for(&mut first, |message| message["type"] == "snapshot").await;
+    wait_for(&mut second, |message| message["type"] == "alive").await;
     let states = snapshot["states"]["salon.plafonnier"].as_array().unwrap();
     let on = states.iter().find(|state| state["capability"] == "power").unwrap()["value"].as_bool().unwrap();
 

@@ -18,6 +18,8 @@ const LONGEST_RETRY: Duration = Duration::from_secs(30);
 const MAX_PACKET: usize = 32 * 1024 * 1024;
 /// Messages en attente d'envoi : une demande par appareil à la connexion.
 const REQUESTS: usize = 4096;
+/// Un courtier qui se tait deux fois plus longtemps est considéré comme coupé.
+const KEEP_ALIVE: Duration = Duration::from_secs(5);
 const QUEUE: usize = 1024;
 
 /// L'adresse du courtier MQTT et le sujet de Zigbee2MQTT.
@@ -107,7 +109,7 @@ impl Zigbee {
 /// lus sans tarder : la connexion attend quand leur file est pleine.
 pub fn connect(config: Config) -> (Zigbee, mpsc::Receiver<Update>) {
     let mut options = MqttOptions::new(config.client_id, config.host, config.port);
-    options.set_keep_alive(Duration::from_secs(15)).set_max_packet_size(MAX_PACKET, MAX_PACKET);
+    options.set_keep_alive(KEEP_ALIVE).set_max_packet_size(MAX_PACKET, MAX_PACKET);
     if let Some(Credentials { username, password }) = config.credentials {
         options.set_credentials(username, password);
     }
@@ -150,6 +152,9 @@ async fn run(
             event = link.recv() => match event {
                 Some(Link::Up) => bridge.connected(),
                 Some(Link::Down) => bridge.disconnected(now_ms()),
+                Some(Link::Message(message)) if message.retain => {
+                    bridge.retained(&message.topic, &message.payload, now_ms())
+                }
                 Some(Link::Message(message)) => bridge.message(&message.topic, &message.payload, now_ms()),
                 None => break,
             },

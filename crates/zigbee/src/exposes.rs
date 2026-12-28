@@ -1,17 +1,24 @@
 //! Traduit les appareils décrits par Zigbee2MQTT vers le modèle.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::num::NonZeroU16;
 
-use rusty_home_model::{Capability, Celsius, Command, Device, DeviceId, Mired, Percent, State, Watts};
+use rusty_home_model::{
+    Capability, Celsius, Command, Device, DeviceId, HeatingMode, Lux, Mired, Percent, State, Thermostat, Watts,
+};
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::health::Health;
 use crate::network::{Node, Progress};
 
 /// Droits d'une propriété, en bits.
 const PUBLISHED: u8 = 0b001;
 const SETTABLE: u8 = 0b010;
 const READABLE: u8 = 0b100;
+
+/// La propriété des boutons. Elle annonce un geste, pas un état.
+pub(crate) const ACTION: &str = "action";
 
 /// Un appareil de `bridge/devices`.
 #[derive(Deserialize)]
@@ -68,6 +75,9 @@ struct Expose {
     endpoint: Option<String>,
     #[serde(default)]
     features: Vec<Expose>,
+    /// Les choix d'une énumération.
+    #[serde(default)]
+    values: Vec<Value>,
     value_on: Option<Value>,
     value_off: Option<Value>,
     value_min: Option<f64>,
@@ -94,6 +104,7 @@ pub(crate) struct Channel {
 enum Format {
     Binary { on: Value, off: Value },
     Number { min: f64, max: f64, step: f64 },
+    Choice(Vec<String>),
 }
 
 impl Announced {
@@ -114,6 +125,7 @@ impl Announced {
                 Interview::Successful => Progress::Unsupported,
             },
             devices: units.iter().map(|unit| unit.device.id.clone()).collect(),
+            health: Health::default(),
         })
     }
 
@@ -140,7 +152,13 @@ impl Announced {
         if parts.is_empty() {
             parts.insert(None, BTreeMap::new());
         }
-        parts.into_iter().filter_map(|(endpoint, channels)| self.unit(endpoint, channels)).collect()
+        let mut units: Vec<_> =
+            parts.into_iter().filter_map(|(endpoint, channels)| self.unit(endpoint, channels)).collect();
+        // Les boutons appartiennent à tout l'appareil : le premier les porte.
+        if let Some(unit) = units.first_mut() {
+            unit.device.actions = actions(&definition.exposes);
+        }
+        units
     }
 
     fn unit(&self, endpoint: Option<&str>, channels: BTreeMap<Capability, Channel>) -> Option<Unit> {
@@ -150,9 +168,54 @@ impl Announced {
                 (format!("{}/{endpoint}", self.ieee_address), format!("{} {endpoint}", self.friendly_name))
             }
         };
-        let capabilities = channels.keys().copied().collect();
-        let device = Device { id: DeviceId::new(id).ok()?, name, placement: None, capabilities };
+        let device = Device {
+            id: DeviceId::new(id).ok()?,
+            name,
+            placement: None,
+            capabilities: channels.keys().copied().collect(),
+            thermostat: thermostat(&channels),
+            actions: BTreeSet::new(),
+        };
         Some(Unit { device, channels })
+    }
+}
+
+/// Ce que les boutons d'un appareil annoncent dans [`ACTION`].
+fn actions(exposes: &[Expose]) -> BTreeSet<String> {
+    let action = exposes.iter().filter(|expose| expose.property == ACTION && expose.access & PUBLISHED != 0);
+    action.flat_map(|expose| names(&expose.values)).collect()
+}
+
+fn names(values: &[Value]) -> impl Iterator<Item = String> {
+    values.iter().filter_map(Value::as_str).map(str::to_owned)
+}
+
+/// Les limites du chauffage. Une limite absente ou impossible prend une valeur courante.
+fn thermostat(channels: &BTreeMap<Capability, Channel>) -> Option<Thermostat> {
+    let Format::Number { min, max, step } = channels.get(&Capability::TargetTemperature)?.format else { return None };
+    let tenths = |degrees: f64, usual| Celsius::try_from(rounded(degrees * 10.0)).or(Celsius::new(usual)).ok();
+    let step = u16::try_from(rounded(step * 10.0)).ok().and_then(NonZeroU16::new).or(NonZeroU16::new(5))?;
+    let modes = match channels.get(&Capability::HeatingMode).map(|channel| &channel.format) {
+        Some(Format::Choice(values)) => values.iter().filter_map(|value| heating_mode(value)).collect(),
+        _ => BTreeSet::new(),
+    };
+    Thermostat::new(tenths(min, 50)?, tenths(max, 350)?, step, modes).ok()
+}
+
+fn heating_mode(name: &str) -> Option<HeatingMode> {
+    match name {
+        "off" => Some(HeatingMode::Off),
+        "auto" => Some(HeatingMode::Auto),
+        "heat" => Some(HeatingMode::Heat),
+        _ => None,
+    }
+}
+
+fn heating_mode_name(mode: HeatingMode) -> &'static str {
+    match mode {
+        HeatingMode::Off => "off",
+        HeatingMode::Auto => "auto",
+        HeatingMode::Heat => "heat",
     }
 }
 
@@ -164,11 +227,18 @@ fn channel(group: &str, expose: &Expose) -> Option<(Capability, Channel)> {
         ("light", "color_temp") => Capability::ColorTemperature,
         ("cover", "position") => Capability::CoverPosition,
         ("lock", "state") => Capability::Lock,
+        ("lock", "lock_state") => Capability::LockJammed,
+        ("climate", "system_mode") => Capability::HeatingMode,
+        ("climate", "running_state") => Capability::Heating,
         ("climate", "occupied_heating_setpoint" | "current_heating_setpoint") => Capability::TargetTemperature,
         ("climate", "local_temperature") | ("", "temperature") => Capability::Temperature,
         ("", "humidity") => Capability::Humidity,
         ("", "occupancy" | "presence") => Capability::Occupancy,
         ("", "contact") => Capability::Contact,
+        ("", "smoke") => Capability::Smoke,
+        ("", "carbon_monoxide") => Capability::CarbonMonoxide,
+        ("", "water_leak") => Capability::WaterLeak,
+        ("", "illuminance") => Capability::Illuminance,
         ("", "power") => Capability::Consumption,
         ("", "battery") => Capability::Battery,
         _ => return None,
@@ -187,6 +257,15 @@ fn channel(group: &str, expose: &Expose) -> Option<(Capability, Channel)> {
             }
             Format::Number { min, max, step: expose.value_step.unwrap_or(0.0) }
         }
+        "enum" => {
+            let values: Vec<_> = names(&expose.values).collect();
+            // Un seul mode ne laisse aucun choix.
+            let modes = values.iter().filter(|value| heating_mode(value).is_some()).count();
+            if capability == Capability::HeatingMode && modes < 2 {
+                return None;
+            }
+            Format::Choice(values)
+        }
         _ => return None,
     };
     let readable = expose.access & READABLE != 0;
@@ -200,11 +279,18 @@ fn is_command(capability: Capability) -> bool {
         | Capability::ColorTemperature
         | Capability::CoverPosition
         | Capability::TargetTemperature
+        | Capability::HeatingMode
         | Capability::Lock => true,
         Capability::Temperature
         | Capability::Humidity
         | Capability::Occupancy
         | Capability::Contact
+        | Capability::Heating
+        | Capability::LockJammed
+        | Capability::Smoke
+        | Capability::CarbonMonoxide
+        | Capability::WaterLeak
+        | Capability::Illuminance
         | Capability::Consumption
         | Capability::Battery => false,
     }
@@ -227,10 +313,22 @@ impl Channel {
                     Capability::Lock => Some(State::Lock(on)),
                     Capability::Occupancy => Some(State::Occupancy(on)),
                     Capability::Contact => Some(State::Contact(on)),
+                    Capability::Smoke => Some(State::Smoke(on)),
+                    Capability::CarbonMonoxide => Some(State::CarbonMonoxide(on)),
+                    Capability::WaterLeak => Some(State::WaterLeak(on)),
                     _ => None,
                 };
             }
             Format::Number { min, max, .. } => (*min, *max),
+            Format::Choice(_) => {
+                let choice = value.as_str()?;
+                return match capability {
+                    Capability::HeatingMode => heating_mode(choice).map(State::HeatingMode),
+                    Capability::Heating => Some(State::Heating(choice == "heat")),
+                    Capability::LockJammed => Some(State::LockJammed(choice == "not_fully_locked")),
+                    _ => None,
+                };
+            }
         };
         let number = value.as_f64()?;
         let percent = || Percent::try_from(rounded(number)).ok();
@@ -252,7 +350,8 @@ impl Channel {
             Capability::Humidity => percent().map(State::Humidity),
             Capability::Consumption => Watts::try_from(rounded(number)).ok().map(State::Consumption),
             Capability::Battery => percent().map(State::Battery),
-            Capability::Power | Capability::Lock | Capability::Occupancy | Capability::Contact => None,
+            Capability::Illuminance => Lux::try_from(rounded(number)).ok().map(State::Illuminance),
+            _ => None,
         }
     }
 
@@ -261,6 +360,10 @@ impl Channel {
         let number = match (&self.format, command) {
             (Format::Binary { on, off }, Command::SetPower(value) | Command::SetLock(value)) => {
                 return Some(if value { on.clone() } else { off.clone() });
+            }
+            (Format::Choice(values), Command::SetHeatingMode(mode)) => {
+                let name = heating_mode_name(mode);
+                return values.iter().any(|value| value == name).then(|| name.into());
             }
             (Format::Number { max, .. }, Command::SetBrightness(level)) => {
                 return Some(rounded(f64::from(level.get()) / 100.0 * max).into());
@@ -308,9 +411,13 @@ mod tests {
             [("salon/plafonnier".into(), vec![Power, Brightness, ColorTemperature])]
         );
         assert_eq!(capabilities("volet"), [("volet".into(), vec![CoverPosition, Battery])]);
-        assert_eq!(capabilities("porte"), [("porte".into(), vec![Lock, Battery])]);
+        assert_eq!(capabilities("porte"), [("porte".into(), vec![Lock, LockJammed, Battery])]);
         assert_eq!(capabilities("fenetre"), [("fenetre".into(), vec![Contact, Battery])]);
         assert_eq!(capabilities("telecommande"), [("telecommande".into(), vec![Battery])]);
+        assert_eq!(
+            capabilities("chauffage bureau"),
+            [("chauffage bureau".into(), vec![TargetTemperature, HeatingMode, Heating, Temperature, Battery])]
+        );
         assert!(capabilities("Coordinator").is_empty());
         assert!(capabilities("en cours").is_empty());
     }
@@ -359,5 +466,53 @@ mod tests {
         assert_eq!(set(214), Some(json!(21.5)));
         assert_eq!(set(200), Some(json!(20)));
         assert_eq!(set(900), Some(json!(35)));
+    }
+
+    #[test]
+    fn a_thermostat_tells_its_limits_and_modes() {
+        let valve = units("chauffage bureau").remove(0);
+        let json = serde_json::to_value(valve.device.thermostat).unwrap();
+        assert_eq!(json, json!({"min": 40, "max": 350, "step": 5, "modes": ["off", "auto", "heat"]}));
+        let mode = &valve.channels[&Capability::HeatingMode];
+        assert_eq!(mode.encode(Command::SetHeatingMode(HeatingMode::Auto)), Some(json!("auto")));
+        assert_eq!(mode.decode(Capability::HeatingMode, &json!("off")), Some(State::HeatingMode(HeatingMode::Off)));
+        assert_eq!(mode.decode(Capability::HeatingMode, &json!("cool")), None);
+        let heating = &valve.channels[&Capability::Heating];
+        assert_eq!(heating.decode(Capability::Heating, &json!("heat")), Some(State::Heating(true)));
+        assert_eq!(heating.decode(Capability::Heating, &json!("idle")), Some(State::Heating(false)));
+    }
+
+    #[test]
+    fn a_bolt_can_be_jammed() {
+        let door = units("porte").remove(0);
+        let jammed = &door.channels[&Capability::LockJammed];
+        let read = |value| jammed.decode(Capability::LockJammed, &json!(value));
+        assert_eq!(read("not_fully_locked"), Some(State::LockJammed(true)));
+        assert_eq!(read("locked"), Some(State::LockJammed(false)));
+    }
+
+    #[test]
+    fn buttons_announce_their_actions() {
+        let remote = units("telecommande").remove(0);
+        assert!(remote.device.actions.contains("brightness_move_up"));
+        assert!(units("meteo").remove(0).device.actions.is_empty());
+    }
+
+    #[test]
+    fn safety_sensors_are_read() {
+        let device: Announced = serde_json::from_value(json!({
+            "ieee_address": "0x1", "friendly_name": "cave", "type": "EndDevice",
+            "definition": {"exposes": [
+                {"type": "binary", "name": "smoke", "property": "smoke", "access": 1, "value_on": true, "value_off": false},
+                {"type": "binary", "name": "water_leak", "property": "water_leak", "access": 1, "value_on": true, "value_off": false},
+                {"type": "numeric", "name": "illuminance", "property": "illuminance", "access": 1}
+            ]}
+        }))
+        .unwrap();
+        let unit = device.units().remove(0);
+        let read = |capability, value| unit.channels[&capability].decode(capability, &value);
+        assert_eq!(read(Capability::Smoke, json!(true)), Some(State::Smoke(true)));
+        assert_eq!(read(Capability::WaterLeak, json!(false)), Some(State::WaterLeak(false)));
+        assert_eq!(read(Capability::Illuminance, json!(120)), Some(State::Illuminance(Lux::new(120).unwrap())));
     }
 }

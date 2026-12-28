@@ -17,9 +17,12 @@ export async function request(
 	}
 }
 
+/** Au-delà, le réseau est sans doute coupé. */
+const PATIENCE = 10_000;
+
 /** Lit une réponse du serveur. */
 export async function read<T>(path: string): Promise<T> {
-	const response = await fetch(`/api/v1/${path}`);
+	const response = await fetch(`/api/v1/${path}`, { signal: AbortSignal.timeout(PATIENCE) });
 	if (!response.ok) throw new Error(`${path} : ${response.status}`);
 	return (await response.json()) as T;
 }

@@ -81,8 +81,8 @@ cargo run -p rusty-home-zigbee --example ecouter -- adresse-du-courtier
 | --- | --- |
 | `crates/model` | Plan, pièces, appareils, capacités, états, commandes et événements |
 | `crates/server` | Programme `rusty-home` : état de la maison, comptes, sauvegarde SQLite, historique, connexion chiffrée, API `/api/v1` et interface |
-| `crates/sim` | Maison simulée de 20 pièces et 502 entités, toujours identique pour une même graine |
-| `crates/zigbee` | Connexion à Zigbee2MQTT par MQTT : appareils, valeurs, commandes, ajout et retrait, reconnexion |
+| `crates/sim` | Maison simulée de 20 pièces et 549 entités, toujours identique pour une même graine |
+| `crates/zigbee` | Connexion à Zigbee2MQTT par MQTT : appareils, valeurs, commandes, ajout et retrait, santé du réseau, reconnexion |
 | `installer` | Installateur, commande `rusty-homectl`, création des archives et version de Zigbee2MQTT |
 | `ui` | Interface SvelteKit et système visuel Plan vivant |
 
@@ -100,6 +100,12 @@ shellcheck -s sh installer/*.sh
 ```
 
 `installer/test.sh` installe, met à jour, casse et retire Rusty Home. Il efface tout : le lancer en root sur une machine jetable. GitHub le fait sur Ubuntu et macOS quand `installer` change.
+
+Les essais de panne, dans `crates/server/tests/failures.rs`, coupent le courtier, le réseau, Zigbee2MQTT et le courant, puis vérifient que la maison se rétablit seule. Ils demandent `mosquitto` :
+
+```sh
+cargo test -p rusty-home-server --test failures -- --ignored
+```
 
 ## Performance
 

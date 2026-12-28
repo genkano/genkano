@@ -207,6 +207,8 @@ mod tests {
             placement: place
                 .map(|(room, x, y)| Placement { room: RoomId::new(room).unwrap(), position: Position { x, y } }),
             capabilities: BTreeSet::from([Capability::Power]),
+            thermostat: None,
+            actions: BTreeSet::new(),
         }
     }
 

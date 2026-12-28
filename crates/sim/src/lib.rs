@@ -1,7 +1,7 @@
 //! Maison simulée : même graine, même maison, mêmes événements.
 //!
 //! Une entité est une capacité d'un appareil. La maison compte 20 pièces de
-//! 25 entités, plus la serrure de l'entrée et sa pile.
+//! 27 entités, plus une serrure, des détecteurs de danger et une télécommande.
 
 mod builder;
 mod rng;
@@ -12,11 +12,14 @@ use std::fmt;
 
 use rusty_home_model::{
     Capability, Celsius, Command, CommandId, CommandRecord, CommandStatus, DeviceId, DeviceStates, Event, EventKind,
-    Home, Percent, State, UnsupportedCapability, Watts,
+    HeatingMode, Home, Percent, State, UnsupportedCapability, Watts,
 };
 
 use rng::Rng;
 use serde_json::json;
+
+/// Un bouton sert une fois sur ce nombre de pas.
+const PRESS_EVERY: usize = 60;
 
 /// La simulation refuse une commande avant de l'envoyer.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,6 +68,9 @@ impl SimulatedHome {
                 if is_sensor(capability) {
                     sensors.push((device.id.clone(), capability));
                 }
+            }
+            if let Some(heating) = heating(&known) {
+                known.set(heating);
             }
             states.insert(device.id.clone(), known);
         }
@@ -136,22 +142,43 @@ impl SimulatedHome {
             for state in states.into_iter().filter(|state| known.contains(&state.capability())) {
                 events.extend(self.report(device, state));
             }
+            events.extend(self.report_heating(device));
             self.advance(&mut record, CommandStatus::Confirmed, &mut events);
         }
         Ok(events)
     }
 
-    /// Avance l'horloge et fait varier un capteur au hasard. Rend `None` si
-    /// l'appareil est muet ou si la mesure n'a pas changé.
-    pub fn tick(&mut self, elapsed_ms: u64) -> Option<Event> {
+    /// Avance l'horloge et fait varier un capteur au hasard, ou appuie parfois
+    /// sur un bouton. Ne rend rien si l'appareil est muet ou si la mesure n'a
+    /// pas changé.
+    pub fn tick(&mut self, elapsed_ms: u64) -> Vec<Event> {
         self.now_ms = self.now_ms.saturating_add(elapsed_ms);
+        if self.rng.below(PRESS_EVERY) == 0 {
+            return self.press().into_iter().collect();
+        }
         let index = self.rng.below(self.sensors.len());
-        let (device, capability) = self.sensors.get(index)?.clone();
-        if self.offline.contains(&device) {
+        let Some((device, capability)) = self.sensors.get(index).cloned() else { return Vec::new() };
+        let known = self.state(&device, capability).filter(|_| !self.offline.contains(&device));
+        let Some(state) = known else { return Vec::new() };
+        let next = drift(state, &mut self.rng);
+        let measured = self.report(&device, next);
+        measured.into_iter().chain(self.report_heating(&device)).collect()
+    }
+
+    fn press(&mut self) -> Option<Event> {
+        let remotes: Vec<_> = self.home.devices().filter(|device| !device.actions.is_empty()).collect();
+        let remote = remotes.get(self.rng.below(remotes.len()))?;
+        let action = remote.actions.iter().nth(self.rng.below(remote.actions.len()))?;
+        if self.offline.contains(&remote.id) {
             return None;
         }
-        let next = drift(self.state(&device, capability)?, &mut self.rng);
-        self.report(&device, next)
+        Some(self.event(&remote.id, EventKind::ActionTriggered(action.clone())))
+    }
+
+    /// Un radiateur s'allume ou s'éteint selon sa consigne.
+    fn report_heating(&mut self, device: &DeviceId) -> Option<Event> {
+        let heating = heating(self.states.get(device)?)?;
+        self.report(device, heating)
     }
 
     fn report(&mut self, device: &DeviceId, state: State) -> Option<Event> {
@@ -172,6 +199,17 @@ impl SimulatedHome {
     fn event(&self, device: &DeviceId, kind: EventKind) -> Event {
         Event { at_ms: self.now_ms, device: device.clone(), kind }
     }
+}
+
+/// Un radiateur chauffe s'il n'est pas arrêté et qu'il fait trop froid.
+fn heating(states: &DeviceStates) -> Option<State> {
+    let on = states.get(Capability::HeatingMode)? != State::HeatingMode(HeatingMode::Off);
+    let (State::TargetTemperature(target), State::Temperature(measured)) =
+        (states.get(Capability::TargetTemperature)?, states.get(Capability::Temperature)?)
+    else {
+        return None;
+    };
+    Some(State::Heating(on && measured < target))
 }
 
 /// Les capacités qui varient seules. Une pile se vide trop lentement pour compter.

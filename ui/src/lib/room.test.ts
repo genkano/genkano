@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import demo from './demo/home.json';
 import { emptyHome, type LiveHome } from './live';
 import type { Snapshot } from './model';
-import { climateOf, controlIcon, isActive, valuesOf } from './room';
+import { climateOf, controlIcon, dangersOf, isActive, valuesOf } from './room';
 
 const live: LiveHome = { ...emptyHome(), ...(demo as Snapshot) };
 const devices = live.home.devices.filter(({ placement }) => placement?.room === 'entree');
@@ -34,10 +34,20 @@ describe('pièce', () => {
 		expect(climateOf(home, [])).toEqual([]);
 	});
 
+	it('signale un danger et sa pièce', () => {
+		expect(dangersOf(live)).toEqual([]);
+		const states = { 'salle-de-bain.fuite': [{ capability: 'water_leak' as const, value: true }] };
+		expect(dangersOf({ ...live, states })).toEqual([
+			'Fuite d’eau détectée : Détecteur de fuite, Salle de bain'
+		]);
+	});
+
 	it('décrit un appareil absent ou muet', () => {
 		const cover = find('volet-gauche');
 		expect(valuesOf({ ...live, unavailable: [cover.id] }, cover)).toBe('Injoignable');
 		expect(valuesOf({ ...live, states: {} }, cover)).toBe('Aucune valeur reçue');
 		expect(isActive({ ...live, states: {} }, cover)).toBe(false);
+		const states = { [cover.id]: [{ capability: 'battery' as const, value: 70 }] };
+		expect(valuesOf({ ...live, states }, cover)).toBe('Pile 70\u00a0%');
 	});
 });

@@ -1,10 +1,10 @@
 //! La sauvegarde sur disque, dans un fichier SQLite.
 
 use std::fs::{File, OpenOptions};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, ErrorCode, OptionalExtension};
 use rusty_home_model::Plan;
 use thiserror::Error;
 
@@ -16,6 +16,12 @@ pub enum StoreError {
     /// SQLite a refusé l'opération.
     #[error("sauvegarde : {0}")]
     Sqlite(#[from] rusqlite::Error),
+    /// Le fichier est endommagé ou n'est pas une sauvegarde.
+    #[error(
+        "la sauvegarde {0} est illisible ({1}).\n\
+         Elle n'a pas été modifiée. Remettre une copie, ou déplacer ce fichier pour repartir d'une maison vide."
+    )]
+    Damaged(PathBuf, rusqlite::Error),
     /// Le plan enregistré est illisible.
     #[error("plan enregistré illisible : {0}")]
     Plan(#[from] serde_json::Error),
@@ -36,6 +42,17 @@ pub struct Store(Mutex<Connection>);
 impl Store {
     /// Ouvre la sauvegarde, ou la crée.
     pub fn open(path: &Path) -> Result<Self, StoreError> {
+        Self::prepare(path).map_err(|error| match error {
+            StoreError::Sqlite(cause)
+                if matches!(cause.sqlite_error_code(), Some(ErrorCode::NotADatabase | ErrorCode::DatabaseCorrupt)) =>
+            {
+                StoreError::Damaged(path.to_owned(), cause)
+            }
+            error => error,
+        })
+    }
+
+    fn prepare(path: &Path) -> Result<Self, StoreError> {
         // Le fichier contient les mots de passe hachés : seul son propriétaire le lit.
         if path != Path::new(":memory:") {
             private_file(path)?;

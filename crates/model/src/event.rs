@@ -20,6 +20,8 @@ pub struct Event {
 pub enum EventKind {
     /// Une valeur a changé.
     StateChanged(State),
+    /// Un bouton a servi. La valeur est l'une des actions de l'appareil.
+    ActionTriggered(String),
     /// L'appareil est devenu joignable (`true`) ou muet (`false`).
     AvailabilityChanged(bool),
     /// Une commande a avancé.
@@ -39,6 +41,7 @@ mod tests {
     fn events_survive_a_json_round_trip() {
         let kinds = [
             EventKind::StateChanged(State::Power(true)),
+            EventKind::ActionTriggered("single".into()),
             EventKind::AvailabilityChanged(false),
             EventKind::CommandUpdated {
                 id: CommandId(7),

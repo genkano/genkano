@@ -5,6 +5,7 @@
 	import NodeRow from '#lib/components/NodeRow.svelte';
 	import Notices from '#lib/components/Notices.svelte';
 	import { getConnection } from '#lib/connection.svelte.ts';
+	import { concerns } from '#lib/health.ts';
 	import type { Node } from '#lib/model.ts';
 
 	const connection = getConnection();
@@ -26,6 +27,8 @@
 	const isNew = (node: Node) => known !== undefined && !known.has(node.address);
 	const fresh = $derived((network?.nodes ?? []).filter(isNew));
 	const others = $derived((network?.nodes ?? []).filter((node) => !isNew(node)).sort(byName));
+	const troubled = $derived(others.filter((node) => concerns(node).length > 0));
+	const healthy = $derived(others.filter((node) => concerns(node).length === 0));
 
 	$effect(() => {
 		if (!network?.openUntil) return;
@@ -46,8 +49,6 @@
 		busy = false;
 	}
 
-	const silent = ({ devices }: Node) =>
-		devices.length > 0 && devices.every((id) => live.unavailable.includes(id));
 	const unplaced = ({ devices }: Node) =>
 		live.home.devices.some(({ id, placement }) => !placement && devices.includes(id));
 	const duration = (seconds: number) =>
@@ -100,27 +101,45 @@
 				<h2>{fresh.length > 1 ? 'Nouveaux appareils' : 'Nouvel appareil'}</h2>
 				<ul>
 					{#each fresh as node (node.address)}
-						<NodeRow
-							{node}
-							fresh
-							silent={silent(node)}
-							unplaced={unplaced(node)}
-							disabled={!ready}
-						/>
+						<NodeRow {node} fresh unplaced={unplaced(node)} disabled={!ready} />
 					{/each}
 				</ul>
 			</section>
 		{/if}
 
-		{#if others.length > 0}
+		{#if troubled.length > 0}
 			<section>
-				<h2>{others.length} {others.length > 1 ? 'appareils' : 'appareil'} dans le réseau</h2>
+				<h2>
+					{troubled.length}
+					{troubled.length > 1 ? 'appareils' : 'appareil'} à surveiller
+				</h2>
 				<ul>
-					{#each others as node (node.address)}
-						<NodeRow {node} silent={silent(node)} unplaced={unplaced(node)} disabled={!ready} />
+					{#each troubled as node (node.address)}
+						<NodeRow {node} unplaced={unplaced(node)} disabled={!ready} />
 					{/each}
 				</ul>
 			</section>
+		{/if}
+
+		{#if healthy.length > 0}
+			<section>
+				<h2>
+					{healthy.length}
+					{healthy.length > 1 ? 'appareils en bonne santé' : 'appareil en bonne santé'}
+				</h2>
+				<ul>
+					{#each healthy as node (node.address)}
+						<NodeRow {node} unplaced={unplaced(node)} disabled={!ready} />
+					{/each}
+				</ul>
+			</section>
+		{/if}
+
+		{#if !network.availability && others.length > 0}
+			<p>
+				Un appareil muet n’est signalé qu’après 25 heures. Pour le savoir plus tôt, active «
+				Availability » dans les réglages de Zigbee2MQTT.
+			</p>
 		{/if}
 	{/if}
 </main>

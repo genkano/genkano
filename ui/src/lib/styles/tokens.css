@@ -34,6 +34,10 @@
 	--action: light-dark(#2a1f66, #f5c535);
 	--on-action: light-dark(#ffffff, #2a1f66);
 
+	/* Un danger : fumée, gaz ou eau */
+	--alarm: #b3261e;
+	--on-alarm: #ffffff;
+
 	/* Typographie */
 	--font: 'Lexend Variable', system-ui, sans-serif;
 	--text-s: 0.875rem;

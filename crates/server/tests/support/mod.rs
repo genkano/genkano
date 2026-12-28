@@ -1,17 +1,92 @@
-//! Une interface réduite à l'essentiel pour les essais.
-#![allow(clippy::unwrap_used)]
+//! Les programmes réels et une interface réduite à l'essentiel pour les essais.
+// Chaque essai n'utilise qu'une partie de ce fichier.
+#![allow(clippy::unwrap_used, dead_code)]
 
+use std::io::{BufRead, BufReader};
+use std::net::TcpListener;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
 use futures_util::StreamExt;
 use serde_json::Value;
 use tokio::net::TcpStream;
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::{Error, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 
 pub type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+/// Un programme arrêté brutalement à la fin de l'essai, comme par une coupure
+/// de courant.
+pub struct Running(pub Child);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+impl Running {
+    pub fn memory_mb(&self) -> f64 {
+        let status = std::fs::read_to_string(format!("/proc/{}/status", self.0.id())).unwrap();
+        let line = status.lines().find_map(|line| line.strip_prefix("VmRSS:")).unwrap();
+        line.trim().trim_end_matches(" kB").parse::<f64>().unwrap() / 1024.0
+    }
+}
+
+/// Un dossier effacé à la fin de l'essai.
+pub struct Folder(pub PathBuf);
+
+impl Folder {
+    pub fn new(name: &str) -> Self {
+        let path = std::env::temp_dir().join(format!("rusty-home-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+pub fn free_port() -> u16 {
+    TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+}
+
+/// Lance le programme. Rend l'adresse en direct et le code du premier compte.
+pub fn start_server(broker: u16, folder: &Folder, first: bool) -> (Running, String, String) {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_rusty-home"));
+    command.args(["--adresse", "127.0.0.1:0", "--zigbee2mqtt", &format!("127.0.0.1:{broker}")]);
+    command.arg("--donnees").arg(folder.0.join("maison.db")).stdout(Stdio::piped()).stderr(Stdio::null());
+    let mut child = command.spawn().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines().map(Result::unwrap);
+    let mut after = |text: &str| {
+        let line = lines.find(|line| line.contains(text)).unwrap();
+        line.split_once(text).unwrap().1.to_owned()
+    };
+    let url = format!("ws://{}/api/v1/live", after("http://"));
+    let code = if first { after("l'interface : ") } else { String::new() };
+    (Running(child), url, code)
+}
+
+/// Lance un vrai courtier.
+pub async fn start_broker(port: u16, folder: &Folder) -> Running {
+    // Sans ce réglage, Mosquitto retient lui-même les messages jusqu'à 40 ms.
+    let settings = folder.0.join("mosquitto.conf");
+    std::fs::write(&settings, format!("listener {port} 127.0.0.1\nallow_anonymous true\nset_tcp_nodelay true\n"))
+        .unwrap();
+    let mut mosquitto = Command::new("mosquitto");
+    mosquitto.arg("-c").arg(settings).stdout(Stdio::null()).stderr(Stdio::null());
+    let mut broker = Running(mosquitto.spawn().unwrap());
+    sleep(Duration::from_millis(300)).await;
+    assert!(broker.0.try_wait().unwrap().is_none(), "Mosquitto s'est arrêté");
+    broker
+}
 
 /// Envoie une requête HTTP simple et rend l'état et le cookie reçus.
 pub async fn http(url: &str, method: &str, path: &str, cookie: &str, body: &Value) -> (u16, String) {
