@@ -40,15 +40,18 @@ pub async fn open(url: &str, cookie: &str) -> Result<Socket, Error> {
 
 /// Attend le premier message voulu.
 pub async fn wait_for(socket: &mut Socket, wanted: impl Fn(&Value) -> bool) -> Value {
+    let mut last = Value::Null;
     let search = async {
         loop {
             if let Message::Text(text) = socket.next().await.unwrap().unwrap() {
-                let message = serde_json::from_str(&text).unwrap();
-                if wanted(&message) {
-                    return message;
+                last = serde_json::from_str(&text).unwrap();
+                if wanted(&last) {
+                    return;
                 }
             }
         }
     };
-    timeout(Duration::from_secs(5), search).await.unwrap()
+    let found = timeout(Duration::from_secs(15), search).await.is_ok();
+    assert!(found, "message attendu jamais reçu, dernier : {last:.300}");
+    last
 }

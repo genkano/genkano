@@ -149,8 +149,10 @@ async fn the_home_stays_light_and_fast() {
     let settings = folder.0.join("mosquitto.conf");
     std::fs::write(&settings, format!("listener {port} 127.0.0.1\nallow_anonymous true\nset_tcp_nodelay true\n"))
         .unwrap();
-    mosquitto.arg("-c").arg(settings).stdout(Stdio::null()).stderr(Stdio::null());
-    let _broker = Running(mosquitto.spawn().unwrap());
+    mosquitto.arg("-c").arg(settings);
+    let mut broker = Running(mosquitto.spawn().unwrap());
+    sleep(Duration::from_millis(300)).await;
+    assert!(broker.0.try_wait().unwrap().is_none(), "Mosquitto s'est arrêté");
     let (zigbee, mut commands) = fake_zigbee2mqtt(port);
 
     let (server, url, code) = start_server(port, &folder, true);
