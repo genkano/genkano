@@ -270,7 +270,7 @@ fn a_damaged_database_is_explained_and_kept() {
     let damaged = "ceci n'est pas une base de données ".repeat(200);
     std::fs::write(&path, &damaged).unwrap();
     let mut command = Command::new(env!("CARGO_BIN_EXE_rusty-home"));
-    command.args(["--adresse", "127.0.0.1:0", "--zigbee2mqtt", "127.0.0.1:1", "--donnees"]).arg(&path);
+    command.args(["--address", "127.0.0.1:0", "--zigbee2mqtt", "127.0.0.1:1", "--data"]).arg(&path);
     let mut server = Running(command.stdout(Stdio::null()).stderr(Stdio::piped()).spawn().unwrap());
     let deadline = Instant::now() + Duration::from_secs(10);
     let status = loop {

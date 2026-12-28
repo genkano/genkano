@@ -19,13 +19,13 @@ const USAGE: &str = "Usage : rusty-home [options]
   --zigbee2mqtt COURTIER   relie les appareils de ce courtier MQTT, « hôte » ou « hôte:port »
   --matter SERVEUR         relie les appareils de ce serveur Matter, « hôte » ou « hôte:port »
                            (sans ces deux options, la maison est simulée)
-  --adresse IP:PORT        adresse d'écoute (127.0.0.1:8420 par défaut)
-  --donnees FICHIER        sauvegarde du plan et des comptes (rusty-home.db par défaut, inutilisée si la maison est simulée)
-  --certificat FICHIER     certificat PEM pour chiffrer la connexion, avec --cle
-  --cle FICHIER            clé PEM de ce certificat
-  --sans-chiffrement       n'en crée pas un quand le serveur est ouvert au réseau
+  --address IP:PORT        adresse d'écoute (127.0.0.1:8420 par défaut)
+  --data FICHIER           sauvegarde du plan et des comptes (rusty-home.db par défaut, inutilisée si la maison est simulée)
+  --certificate FICHIER    certificat PEM pour chiffrer la connexion, avec --key
+  --key FICHIER            clé PEM de ce certificat
+  --no-encryption          n'en crée pas un quand le serveur est ouvert au réseau
   --interface DOSSIER      interface compilée (ui/build par défaut)
-  --fichier-code FICHIER   y écrit le code du premier compte au lieu de l'afficher,
+  --code-file FICHIER      y écrit le code du premier compte au lieu de l'afficher,
                            pour un service dont l'affichage part dans le journal
   --version                affiche la version
 
@@ -48,7 +48,7 @@ struct Options {
 async fn main() -> ExitCode {
     tracing_subscriber::fmt().with_writer(std::io::stderr).init();
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.iter().any(|arg| arg == "--help" || arg == "--aide") {
+    if args.iter().any(|arg| arg == "--help") {
         println!("{USAGE}");
         return ExitCode::SUCCESS;
     }
@@ -90,21 +90,21 @@ fn parse(args: &[String]) -> Result<Options, String> {
         match name.as_str() {
             "--zigbee2mqtt" => options.broker = Some(host(value()?, 1883)?),
             "--matter" => options.matter = Some(host(value()?, 5580)?),
-            "--adresse" => {
+            "--address" => {
                 let text = value()?;
                 options.address = text.parse().map_err(|_| format!("adresse invalide : {text}"))?;
             }
-            "--donnees" => options.data = value()?.into(),
-            "--certificat" => options.certificate = Some(value()?.into()),
-            "--cle" => options.key = Some(value()?.into()),
-            "--sans-chiffrement" => options.plain = true,
+            "--data" => options.data = value()?.into(),
+            "--certificate" => options.certificate = Some(value()?.into()),
+            "--key" => options.key = Some(value()?.into()),
+            "--no-encryption" => options.plain = true,
             "--interface" => options.interface = value()?.into(),
-            "--fichier-code" => options.code_file = Some(value()?.into()),
+            "--code-file" => options.code_file = Some(value()?.into()),
             _ => return Err(format!("option inconnue : {name}")),
         }
     }
     if options.certificate.is_some() != options.key.is_some() {
-        return Err("--certificat et --cle vont ensemble".into());
+        return Err("--certificate et --key vont ensemble".into());
     }
     Ok(options)
 }
@@ -242,7 +242,7 @@ mod tests {
         assert_eq!(parsed(&["--zigbee2mqtt", "pi:1884"]).unwrap().broker, Some(("pi".into(), 1884)));
         assert_eq!(parsed(&["--matter", "pi"]).unwrap().matter, Some(("pi".into(), 5580)));
         for wrong in
-            [&["--zigbee2mqtt"][..], &["--zigbee2mqtt", "pi:x"], &["--adresse", "ici"], &["--autre"], &["--cle", "x"]]
+            [&["--zigbee2mqtt"][..], &["--zigbee2mqtt", "pi:x"], &["--address", "ici"], &["--autre"], &["--key", "x"]]
         {
             assert!(parsed(wrong).is_err(), "{wrong:?}");
         }

@@ -76,7 +76,7 @@ fn the_same_seed_gives_the_same_events() {
 fn the_interface_demo_is_up_to_date() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../ui/src/lib/demo/home.json");
     let demo: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-    let command = "cargo run -p rusty-home-sim -- maison > ui/src/lib/demo/home.json";
+    let command = "cargo run -p rusty-home-sim -- home > ui/src/lib/demo/home.json";
     assert!(demo == simulation(1).snapshot(), "démo périmée, relancer : {command}");
 }
 

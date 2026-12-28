@@ -26,25 +26,25 @@ KEPT_BACKUPS=3
 
 USAGE="Usage : rusty-homectl COMMANDE [options]   (ou sh installer/install.sh COMMANDE)
 
-  installer              installe Rusty Home, ou applique de nouveaux réglages
-  verifier               montre ce qui est présent et ce qui manque, sans rien changer
-  mettre-a-jour          passe à la dernière version, et revient en arrière si elle ne démarre pas
-  etat                   version, services et adresse
+  install                installe Rusty Home, ou applique de nouveaux réglages
+  check                  montre ce qui est présent et ce qui manque, sans rien changer
+  update                 passe à la dernière version, et revient en arrière si elle ne démarre pas
+  status                 version, services et adresse
   code                   code qui crée le premier compte
-  journal [SERVICE]      derniers messages (rusty-home, rusty-home-mqtt ou rusty-home-zigbee)
-  demarrer | arreter | redemarrer
-  coordinateur [PORT]    choisit la clé Zigbee, trouvée toute seule s'il n'y en a qu'une
-  desinstaller           retire tout sauf les données ; --purger les efface aussi
+  logs [SERVICE]         derniers messages (rusty-home, rusty-home-mqtt ou rusty-home-zigbee)
+  start | stop | restart
+  coordinator [PORT]     choisit la clé Zigbee, trouvée toute seule s'il n'y en a qu'une
+  uninstall              retire tout sauf les données ; --purge les efface aussi
 
-Options de « installer » :
-  --adresse IP:PORT      adresse d'écoute (0.0.0.0:8420 par défaut, 127.0.0.1:8420 pour cette machine seulement)
-  --coordinateur PORT    clé Zigbee : /dev/serial/by-id/..., ou tcp://hôte:port
-  --adaptateur TYPE      zstack, ember, deconz, zigate, zboss ou zoh, si Zigbee2MQTT ne le devine pas
-  --courtier HÔTE:PORT   utilise un Zigbee2MQTT déjà en marche derrière ce courtier MQTT
+Options de « install » :
+  --address IP:PORT      adresse d'écoute (0.0.0.0:8420 par défaut, 127.0.0.1:8420 pour cette machine seulement)
+  --coordinator PORT     clé Zigbee : /dev/serial/by-id/..., ou tcp://hôte:port
+  --adapter TYPE         zstack, ember, deconz, zigate, zboss ou zoh, si Zigbee2MQTT ne le devine pas
+  --broker HÔTE:PORT     utilise un Zigbee2MQTT déjà en marche derrière ce courtier MQTT
                          (compte dans les variables MQTT_USERNAME et MQTT_PASSWORD)
   --simulation           maison simulée, sans Zigbee
   --archive FICHIER      installe cette archive au lieu de télécharger ou de compiler
-  --oui                  ne pose aucune question"
+  --yes                  ne pose aucune question"
 
 # --- Messages -----------------------------------------------------------------
 
@@ -66,7 +66,7 @@ can_ask() { [ -z "$YES" ] && (: </dev/tty) 2>/dev/null; }
 
 confirm() {
     [ -z "$YES" ] || return 0
-    can_ask || die "aucun terminal pour répondre, ajouter --oui pour confirmer"
+    can_ask || die "aucun terminal pour répondre, ajouter --yes pour confirmer"
     ask "$1 [o/N]"
     case $answer in o | O | oui | Oui) ;; *) say "Rien n'a changé."; exit 0 ;; esac
 }
@@ -180,8 +180,9 @@ as_user() {
 install_packages() {
     case $MANAGER in
         apt-get)
+            # Au premier démarrage, le système installe souvent ses propres mises à jour.
             apt-get update -qq
-            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "$@"
+            DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y -qq --no-install-recommends "$@"
             ;;
         dnf) dnf install -y -q "$@" ;;
         pacman)
@@ -384,15 +385,15 @@ parse_options() {
     PURGE=
     while [ $# -gt 0 ]; do
         case $1 in
-            --adresse | --coordinateur | --adaptateur | --courtier | --archive | --paquet)
+            --address | --coordinator | --adapter | --broker | --archive | --package | --paquet)
                 [ $# -ge 2 ] || die "il manque la valeur de $1"
                 ;;
         esac
         case $1 in
-            --adresse) ADDRESS=$2; shift ;;
-            --coordinateur) COORDINATOR=$2; MODE=zigbee; shift ;;
-            --adaptateur) ADAPTER=$2; shift ;;
-            --courtier)
+            --address) ADDRESS=$2; shift ;;
+            --coordinator) COORDINATOR=$2; MODE=zigbee; shift ;;
+            --adapter) ADAPTER=$2; shift ;;
+            --broker)
                 MODE=courtier
                 BROKER=$2
                 BROKER_USERNAME=${MQTT_USERNAME:-}
@@ -402,11 +403,12 @@ parse_options() {
             --simulation) MODE=simulation ;;
             --archive) ARCHIVE=$2; shift ;;
             # Options internes : la mise à jour confie la suite à la nouvelle version.
-            --paquet) PACKAGE=$2; shift ;;
-            --si-nouveau) ONLY_IF_NEWER=1 ;;
-            --purger) PURGE=1 ;;
-            --oui) YES=1 ;;
-            *) die "option inconnue : $1 (« aide » les liste)" ;;
+            # Leurs noms français viennent de la première version de rusty-homectl.
+            --package | --paquet) PACKAGE=$2; shift ;;
+            --if-newer | --si-nouveau) ONLY_IF_NEWER=1 ;;
+            --purge) PURGE=1 ;;
+            --yes | --oui) YES=1 ;;
+            *) die "option inconnue : $1 (« help » les liste)" ;;
         esac
         shift
     done
@@ -460,7 +462,7 @@ find_coordinator() {
 check_coordinator() {
     case $COORDINATOR in
         '') ;;
-        tcp://*) [ -n "$ADAPTER" ] || die "une clé Zigbee en réseau demande aussi --adaptateur" ;;
+        tcp://*) [ -n "$ADAPTER" ] || die "une clé Zigbee en réseau demande aussi --adapter" ;;
         mdns://*) ;;
         /dev/*) [ -e "$COORDINATOR" ] || note "$COORDINATOR n'est pas branché en ce moment" ;;
         *) die "clé Zigbee invalide : $COORDINATOR (/dev/..., tcp://hôte:port ou mdns://nom)" ;;
@@ -598,10 +600,10 @@ check_machine() {
     [ "$free" -ge "$needed" ] || die "il faut $needed Mo libres sur le disque, il en reste $free"
     ok "$free Mo libres"
     if [ ! -d "$OPT/current" ]; then
-        ! port_used "$PORT" || die "le port $PORT est déjà utilisé, en choisir un autre avec --adresse"
+        ! port_used "$PORT" || die "le port $PORT est déjà utilisé, en choisir un autre avec --address"
         [ "$MODE" != zigbee ] || ! port_used "$MQTT_PORT" || die "le port $MQTT_PORT est déjà utilisé"
         [ "$MODE" != zigbee ] || ! foreign_zigbee2mqtt || die "un Zigbee2MQTT est déjà installé, et une clé Zigbee ne se partage pas.
-Pour l'utiliser, relancer avec --courtier localhost:1883, et son compte dans MQTT_USERNAME et MQTT_PASSWORD."
+Pour l'utiliser, relancer avec --broker localhost:1883, et son compte dans MQTT_USERNAME et MQTT_PASSWORD."
     fi
 }
 
@@ -623,7 +625,7 @@ describe_plan() {
             if [ -n "$COORDINATOR" ]; then
                 ok "clé Zigbee : $COORDINATOR"
             else
-                note "aucune clé Zigbee choisie : Zigbee2MQTT attendra « rusty-homectl coordinateur »"
+                note "aucune clé Zigbee choisie : Zigbee2MQTT attendra « rusty-homectl coordinator »"
             fi
             ;;
     esac
@@ -741,7 +743,7 @@ build() {
             export CARGO_HOME="$tools/cargo" RUSTUP_HOME="$tools/rustup"
             PATH=$tools/cargo/bin:$PATH
         fi
-        PATH=$tools/node/bin:$PATH exec sh "$0" --sortie "$1"
+        PATH=$tools/node/bin:$PATH exec sh "$0" --output "$1"
     ' "$CHECKOUT/installer/package.sh" "$CHECKOUT/target/paquet"
     unpack "$CHECKOUT/target/paquet/rusty-home-$OS-$ARCH.tar.gz"
 }
@@ -848,7 +850,7 @@ write_configuration() {
 }
 
 write_server_script() {
-    set -- --adresse "$ADDRESS" --interface "$OPT/current/ui"
+    set -- --address "$ADDRESS" --interface "$OPT/current/ui"
     username=
     password=
     case $MODE in
@@ -864,12 +866,12 @@ write_server_script() {
             ;;
     esac
     [ "$MODE" = simulation ] ||
-        set -- "$@" --donnees "$VAR/serveur/rusty-home.db" --fichier-code "$VAR/serveur/code"
+        set -- "$@" --data "$VAR/serveur/rusty-home.db" --code-file "$VAR/serveur/code"
     file=$ETC/rusty-home.sh
     (
         umask 077
         {
-            say "# Écrit par rusty-homectl. Changer les réglages avec « rusty-homectl installer »."
+            say "# Écrit par rusty-homectl. Changer les réglages avec « rusty-homectl install »."
             if [ -n "$username" ]; then
                 say "export MQTT_USERNAME=$(quote "$username") MQTT_PASSWORD=$(quote "$password")"
             fi
@@ -1046,7 +1048,7 @@ roll_back() {
     [ "$MODE" != zigbee ] || write_mqtt
     remove_unused_services
     start_all
-    wait_healthy || die "la version précédente ne répond pas non plus. Voir « rusty-homectl journal »."
+    wait_healthy || die "la version précédente ne répond pas non plus. Voir « rusty-homectl logs »."
     rm -rf "$NEW"
     rm -rf "$COPY.partiel"
     die "$1. La version précédente est de nouveau en marche, avec ses données."
@@ -1092,7 +1094,7 @@ cmd_install() {
     detect_origin
     # Une version identique ne vaut pas une coupure, sauf pour changer un réglage.
     if [ -n "$ONLY_IF_NEWER" ] && [ "$ORIGIN" = sources ]; then
-        version=$(as_user "$(owner_of "$CHECKOUT/Cargo.toml")" sh "$CHECKOUT/installer/package.sh" --version-seulement)
+        version=$(as_user "$(owner_of "$CHECKOUT/Cargo.toml")" sh "$CHECKOUT/installer/package.sh" --version-only)
         case $version in
             *.modifie) ;;
             "$(installed_version)")
@@ -1157,8 +1159,8 @@ cmd_install() {
     show_access
     warn_firewall
     [ "$MODE" != zigbee ] || [ -n "$COORDINATOR" ] ||
-        note "brancher la clé Zigbee, puis lancer « rusty-homectl coordinateur »"
-    say "  Pour la suite : rusty-homectl aide"
+        note "brancher la clé Zigbee, puis lancer « rusty-homectl coordinator »"
+    say "  Pour la suite : rusty-homectl help"
 }
 
 cmd_check() {
@@ -1183,7 +1185,7 @@ cmd_update() {
         as_user "$(owner_of "$CHECKOUT/Cargo.toml")" git -C "$CHECKOUT" pull --ff-only ||
             die "« git pull » a échoué dans $CHECKOUT. Corriger ce dossier, puis recommencer."
         rm -rf "$WORK"
-        exec sh "$CHECKOUT/installer/install.sh" installer --si-nouveau --oui
+        exec sh "$CHECKOUT/installer/install.sh" install --if-newer --yes
     fi
     find_release
     if [ "$RELEASE" = "$(installed_version)" ]; then
@@ -1191,12 +1193,12 @@ cmd_update() {
         return
     fi
     fetch_release
-    sh "$PACKAGE/install.sh" installer --oui --paquet "$PACKAGE"
+    sh "$PACKAGE/install.sh" install --yes --package "$PACKAGE"
 }
 
 exec_installer() {
     unpack "$1"
-    sh "$PACKAGE/install.sh" installer --oui --paquet "$PACKAGE"
+    sh "$PACKAGE/install.sh" install --yes --package "$PACKAGE"
     exit
 }
 
@@ -1266,7 +1268,7 @@ cmd_start() {
     installed
     RESTART_ZIGBEE=
     start_all
-    wait_healthy || die "Rusty Home ne répond pas. Voir « rusty-homectl journal »."
+    wait_healthy || die "Rusty Home ne répond pas. Voir « rusty-homectl logs »."
     ok "Rusty Home est en marche"
 }
 
@@ -1295,7 +1297,7 @@ cmd_coordinator() {
     write_zigbee
     service_start rusty-home-zigbee
     ok "clé Zigbee : $COORDINATOR"
-    say "  Suivre son démarrage : rusty-homectl journal rusty-home-zigbee"
+    say "  Suivre son démarrage : rusty-homectl logs rusty-home-zigbee"
 }
 
 cmd_uninstall() {
@@ -1323,20 +1325,22 @@ cmd_uninstall() {
 }
 
 main() {
-    command=${1:-aide}
+    command=${1:-help}
     [ $# -eq 0 ] || shift
+    # La première version de rusty-homectl lance celle-ci sous ce nom pour se mettre à jour.
+    [ "$command" != installer ] || command=install
     case $command in
-        aide | --aide | --help) say "$USAGE"; return ;;
-        verifier) ;;
-        installer | mettre-a-jour | etat | code | journal | demarrer | arreter | redemarrer | coordinateur | desinstaller)
+        help | --help) say "$USAGE"; return ;;
+        check) ;;
+        install | update | status | code | logs | start | stop | restart | coordinator | uninstall)
             need_root "$command" "$@"
             ;;
-        *) die "commande inconnue : $command (« aide » les liste)" ;;
+        *) die "commande inconnue : $command (« help » les liste)" ;;
     esac
     YES=
     detect_system
     case $command in
-        installer | mettre-a-jour)
+        install | update)
             # /tmp est parfois en mémoire, ou interdit aux programmes.
             mkdir -p "$OPT"
             WORK=$(mktemp -d "$OPT/travail.XXXXXX")
@@ -1347,24 +1351,24 @@ main() {
     trap 'exit 130' INT TERM
     STAMP=$(date +%Y%m%d-%H%M%S)
     case $command in
-        installer) cmd_install "$@" ;;
-        verifier) cmd_check "$@" ;;
-        mettre-a-jour) cmd_update "$@" ;;
-        etat) cmd_status ;;
+        install) cmd_install "$@" ;;
+        check) cmd_check "$@" ;;
+        update) cmd_update "$@" ;;
+        status) cmd_status ;;
         code)
             installed
             [ -f "$VAR/serveur/code" ] || die "aucun code : le premier compte existe déjà"
             cat "$VAR/serveur/code"
             ;;
-        journal) cmd_log "$@" ;;
-        demarrer) cmd_start ;;
-        arreter) cmd_stop ;;
-        redemarrer)
+        logs) cmd_log "$@" ;;
+        start) cmd_start ;;
+        stop) cmd_stop ;;
+        restart)
             cmd_stop
             cmd_start
             ;;
-        coordinateur) cmd_coordinator "$@" ;;
-        desinstaller) cmd_uninstall "$@" ;;
+        coordinator) cmd_coordinator "$@" ;;
+        uninstall) cmd_uninstall "$@" ;;
     esac
 }
 

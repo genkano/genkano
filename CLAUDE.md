@@ -1,6 +1,6 @@
 # Rusty Home
 
-- Code et identifiants en anglais ; documentation, messages et commits en français.
+- Code, identifiants, commandes et options en anglais ; documentation, messages et commits en français.
 - Une valeur du modèle est toujours valide : tout nouveau type borné valide aussi sa désérialisation (`#[serde(try_from)]`).
 - `unwrap` et `expect` seulement dans les tests ; `unsafe` interdit.
 - Un capteur n'a pas de commande. Une commande suit demandée, envoyée, puis confirmée ou échouée.

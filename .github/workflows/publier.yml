@@ -23,7 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Comparer l'étiquette à la version
-        run: test "$GITHUB_REF_NAME" = "v$(sh installer/package.sh --publication --version-seulement)"
+        run: test "$GITHUB_REF_NAME" = "v$(sh installer/package.sh --release --version-only)"
       - run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }} && rustup default stable
       - uses: actions/setup-node@v7
         with:
@@ -33,9 +33,9 @@ jobs:
           pipx install cargo-zigbuild==0.25.1
           pipx inject cargo-zigbuild ziglang
           echo "$(pipx environment --value PIPX_LOCAL_VENVS)/cargo-zigbuild/bin" >>"$GITHUB_PATH"
-          sh installer/package.sh --publication --cible ${{ matrix.target }}
+          sh installer/package.sh --release --target ${{ matrix.target }}
       - if: runner.os == 'macOS'
-        run: sh installer/package.sh --publication
+        run: sh installer/package.sh --release
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.target }}
