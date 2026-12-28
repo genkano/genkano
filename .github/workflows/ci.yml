@@ -24,6 +24,8 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: sudo apt-get update && sudo apt-get install -y mosquitto
+      # Ubuntu interdit à Mosquitto de lire le réglage écrit par l'essai de charge.
+      - run: sudo apparmor_parser -R /etc/apparmor.d/*mosquitto*
       - run: cargo test --workspace --locked -- --include-ignored
       - name: Mémoire, démarrage et latence
         run: cargo test --release --locked -p rusty-home-server --test performance -- --ignored --nocapture
