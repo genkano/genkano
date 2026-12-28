@@ -1,0 +1,317 @@
+//! Traduit les appareils décrits par Zigbee2MQTT vers le modèle.
+
+use std::collections::BTreeMap;
+
+use rusty_home_model::{Capability, Celsius, Command, Device, DeviceId, Mired, Percent, State, Watts};
+use serde::Deserialize;
+use serde_json::Value;
+
+/// Droits d'une propriété, en bits.
+const PUBLISHED: u8 = 0b001;
+const SETTABLE: u8 = 0b010;
+const READABLE: u8 = 0b100;
+
+/// Un appareil de `bridge/devices`.
+#[derive(Deserialize)]
+pub(crate) struct Announced {
+    pub ieee_address: String,
+    pub friendly_name: String,
+    #[serde(rename = "type")]
+    kind: String,
+    #[serde(default)]
+    disabled: bool,
+    definition: Option<Definition>,
+}
+
+#[derive(Deserialize)]
+struct Definition {
+    exposes: Vec<Expose>,
+}
+
+/// Une propriété, ou un groupe de propriétés comme `light`.
+#[derive(Deserialize)]
+struct Expose {
+    #[serde(rename = "type")]
+    kind: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    property: String,
+    #[serde(default)]
+    access: u8,
+    endpoint: Option<String>,
+    #[serde(default)]
+    features: Vec<Expose>,
+    value_on: Option<Value>,
+    value_off: Option<Value>,
+    value_min: Option<f64>,
+    value_max: Option<f64>,
+    value_step: Option<f64>,
+}
+
+/// Un appareil du modèle et les propriétés Zigbee2MQTT de ses capacités.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Unit {
+    pub device: Device,
+    pub channels: BTreeMap<Capability, Channel>,
+}
+
+/// La propriété Zigbee2MQTT d'une capacité.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Channel {
+    pub property: String,
+    pub readable: bool,
+    format: Format,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Format {
+    Binary { on: Value, off: Value },
+    Number { min: f64, max: f64, step: f64 },
+}
+
+impl Announced {
+    /// Les appareils du modèle. Un interrupteur à deux touches en donne deux.
+    ///
+    /// La liste est vide pour le coordinateur, un appareil désactivé ou un
+    /// appareil que Zigbee2MQTT n'a pas encore reconnu.
+    pub fn units(&self) -> Vec<Unit> {
+        let Some(definition) = &self.definition else { return Vec::new() };
+        if self.kind == "Coordinator" || self.disabled {
+            return Vec::new();
+        }
+        let mut parts: BTreeMap<Option<&str>, BTreeMap<Capability, Channel>> = BTreeMap::new();
+        for expose in &definition.exposes {
+            let endpoint = expose.endpoint.as_deref();
+            let nested = expose.features.iter().map(|feature| (expose.kind.as_str(), feature));
+            for (group, property) in nested.chain([("", expose)]) {
+                if let Some((capability, channel)) = channel(group, property) {
+                    let endpoint = property.endpoint.as_deref().or(endpoint);
+                    parts.entry(endpoint).or_default().entry(capability).or_insert(channel);
+                }
+            }
+        }
+        if parts.is_empty() {
+            parts.insert(None, BTreeMap::new());
+        }
+        parts.into_iter().filter_map(|(endpoint, channels)| self.unit(endpoint, channels)).collect()
+    }
+
+    fn unit(&self, endpoint: Option<&str>, channels: BTreeMap<Capability, Channel>) -> Option<Unit> {
+        let (id, name) = match endpoint {
+            None => (self.ieee_address.clone(), self.friendly_name.clone()),
+            Some(endpoint) => {
+                (format!("{}/{endpoint}", self.ieee_address), format!("{} {endpoint}", self.friendly_name))
+            }
+        };
+        let capabilities = channels.keys().copied().collect();
+        let device = Device { id: DeviceId::new(id).ok()?, name, placement: None, capabilities };
+        Some(Unit { device, channels })
+    }
+}
+
+/// La capacité d'une propriété, si le modèle la connaît.
+fn channel(group: &str, expose: &Expose) -> Option<(Capability, Channel)> {
+    let capability = match (group, expose.name.as_str()) {
+        ("light" | "switch", "state") => Capability::Power,
+        ("light", "brightness") => Capability::Brightness,
+        ("light", "color_temp") => Capability::ColorTemperature,
+        ("cover", "position") => Capability::CoverPosition,
+        ("lock", "state") => Capability::Lock,
+        ("climate", "occupied_heating_setpoint" | "current_heating_setpoint") => Capability::TargetTemperature,
+        ("climate", "local_temperature") | ("", "temperature") => Capability::Temperature,
+        ("", "humidity") => Capability::Humidity,
+        ("", "occupancy" | "presence") => Capability::Occupancy,
+        ("", "contact") => Capability::Contact,
+        ("", "power") => Capability::Consumption,
+        ("", "battery") => Capability::Battery,
+        _ => return None,
+    };
+    let needed = if is_command(capability) { PUBLISHED | SETTABLE } else { PUBLISHED };
+    if expose.access & needed != needed || expose.property.is_empty() {
+        return None;
+    }
+    let format = match expose.kind.as_str() {
+        "binary" => Format::Binary { on: expose.value_on.clone()?, off: expose.value_off.clone()? },
+        "numeric" => {
+            let min = expose.value_min.unwrap_or(f64::MIN);
+            let max = expose.value_max.unwrap_or(f64::MAX);
+            if min >= max || (capability == Capability::Brightness && expose.value_max.is_none_or(|max| max <= 0.0)) {
+                return None;
+            }
+            Format::Number { min, max, step: expose.value_step.unwrap_or(0.0) }
+        }
+        _ => return None,
+    };
+    let readable = expose.access & READABLE != 0;
+    Some((capability, Channel { property: expose.property.clone(), readable, format }))
+}
+
+fn is_command(capability: Capability) -> bool {
+    match capability {
+        Capability::Power
+        | Capability::Brightness
+        | Capability::ColorTemperature
+        | Capability::CoverPosition
+        | Capability::TargetTemperature
+        | Capability::Lock => true,
+        Capability::Temperature
+        | Capability::Humidity
+        | Capability::Occupancy
+        | Capability::Contact
+        | Capability::Consumption
+        | Capability::Battery => false,
+    }
+}
+
+impl Channel {
+    /// Lit une valeur publiée. Une valeur absente, `null` ou impossible est ignorée.
+    pub fn decode(&self, capability: Capability, value: &Value) -> Option<State> {
+        let (min, max) = match &self.format {
+            Format::Binary { on, off } => {
+                let on = if value == on {
+                    true
+                } else if value == off {
+                    false
+                } else {
+                    return None;
+                };
+                return match capability {
+                    Capability::Power => Some(State::Power(on)),
+                    Capability::Lock => Some(State::Lock(on)),
+                    Capability::Occupancy => Some(State::Occupancy(on)),
+                    Capability::Contact => Some(State::Contact(on)),
+                    _ => None,
+                };
+            }
+            Format::Number { min, max, .. } => (*min, *max),
+        };
+        let number = value.as_f64()?;
+        let percent = || Percent::try_from(rounded(number)).ok();
+        let tenths = || Celsius::try_from(rounded(number * 10.0)).ok();
+        match capability {
+            // Une lampe au plus bas reste visible : 1 %, jamais 0.
+            Capability::Brightness if number > 0.0 => {
+                Percent::try_from(rounded(number / max * 100.0).clamp(1, 100)).ok().map(State::Brightness)
+            }
+            Capability::Brightness => Some(State::Brightness(Percent::MIN)),
+            Capability::ColorTemperature => {
+                let bounds = (i64::from(Mired::MIN.get()), i64::from(Mired::MAX.get()));
+                let mired = rounded(number.clamp(min, max)).clamp(bounds.0, bounds.1);
+                Mired::try_from(mired).ok().map(State::ColorTemperature)
+            }
+            Capability::CoverPosition => percent().map(State::CoverPosition),
+            Capability::TargetTemperature => tenths().map(State::TargetTemperature),
+            Capability::Temperature => tenths().map(State::Temperature),
+            Capability::Humidity => percent().map(State::Humidity),
+            Capability::Consumption => Watts::try_from(rounded(number)).ok().map(State::Consumption),
+            Capability::Battery => percent().map(State::Battery),
+            Capability::Power | Capability::Lock | Capability::Occupancy | Capability::Contact => None,
+        }
+    }
+
+    /// La valeur à envoyer, ramenée à ce que l'appareil accepte.
+    pub fn encode(&self, command: Command) -> Option<Value> {
+        let number = match (&self.format, command) {
+            (Format::Binary { on, off }, Command::SetPower(value) | Command::SetLock(value)) => {
+                return Some(if value { on.clone() } else { off.clone() });
+            }
+            (Format::Number { max, .. }, Command::SetBrightness(level)) => {
+                return Some(rounded(f64::from(level.get()) / 100.0 * max).into());
+            }
+            (_, Command::SetColorTemperature(mired)) => f64::from(mired.get()),
+            (_, Command::SetCoverPosition(open)) => f64::from(open.get()),
+            (_, Command::SetTargetTemperature(target)) => f64::from(target.get()) / 10.0,
+            _ => return None,
+        };
+        let Format::Number { min, max, step } = self.format else { return None };
+        let stepped = if step > 0.0 { (number / step).round() * step } else { number };
+        // Le pas peut laisser une poussière binaire : 21,400000000000002.
+        let value = (stepped.clamp(min, max) * 10.0).round() / 10.0;
+        Some(if value.fract() == 0.0 { rounded(value).into() } else { value.into() })
+    }
+}
+
+/// L'entier le plus proche.
+fn rounded(number: f64) -> i64 {
+    // La conversion sature aux bornes de `i64`, elle ne déborde pas.
+    number.round() as i64
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn units(name: &str) -> Vec<Unit> {
+        let devices: Vec<Announced> = serde_json::from_str(include_str!("../tests/devices.json")).unwrap();
+        devices.iter().find(|device| device.friendly_name == name).unwrap().units()
+    }
+
+    fn capabilities(name: &str) -> Vec<(String, Vec<Capability>)> {
+        let units = units(name).into_iter();
+        units.map(|unit| (unit.device.name, unit.device.capabilities.into_iter().collect())).collect()
+    }
+
+    #[test]
+    fn real_devices_get_their_capabilities() {
+        use Capability::*;
+        assert_eq!(
+            capabilities("salon/plafonnier"),
+            [("salon/plafonnier".into(), vec![Power, Brightness, ColorTemperature])]
+        );
+        assert_eq!(capabilities("volet"), [("volet".into(), vec![CoverPosition, Battery])]);
+        assert_eq!(capabilities("porte"), [("porte".into(), vec![Lock, Battery])]);
+        assert_eq!(capabilities("fenetre"), [("fenetre".into(), vec![Contact, Battery])]);
+        assert_eq!(capabilities("telecommande"), [("telecommande".into(), vec![Battery])]);
+        assert!(capabilities("Coordinator").is_empty());
+        assert!(capabilities("en cours").is_empty());
+    }
+
+    #[test]
+    fn each_gang_of_a_switch_is_a_device() {
+        let units = units("couloir");
+        let ids: Vec<_> = units.iter().map(|unit| unit.device.id.as_str()).collect();
+        assert_eq!(ids, ["0x0000000000000002/left", "0x0000000000000002/right"]);
+        assert_eq!(units[1].channels[&Capability::Power].property, "state_right");
+    }
+
+    #[test]
+    fn an_open_window_is_not_in_contact() {
+        let units = units("fenetre");
+        let channel = &units[0].channels[&Capability::Contact];
+        assert_eq!(channel.decode(Capability::Contact, &json!(false)), Some(State::Contact(true)));
+        assert_eq!(channel.decode(Capability::Contact, &json!(true)), Some(State::Contact(false)));
+        assert_eq!(channel.decode(Capability::Contact, &Value::Null), None);
+    }
+
+    #[test]
+    fn every_brightness_survives_the_round_trip() {
+        let units = units("salon/plafonnier");
+        let channel = &units[0].channels[&Capability::Brightness];
+        for level in 0..=100 {
+            let level = Percent::new(level).unwrap();
+            let sent = channel.encode(Command::SetBrightness(level)).unwrap();
+            assert_eq!(channel.decode(Capability::Brightness, &sent), Some(State::Brightness(level)));
+        }
+        assert_eq!(channel.encode(Command::SetBrightness(Percent::MAX)), Some(json!(254)));
+        assert_eq!(
+            channel.decode(Capability::Brightness, &json!(1)),
+            Some(State::Brightness(Percent::new(1).unwrap()))
+        );
+    }
+
+    #[test]
+    fn commands_stay_within_the_device_limits() {
+        let lamp = units("salon/plafonnier");
+        let sent = lamp[0].channels[&Capability::ColorTemperature].encode(Command::SetColorTemperature(Mired::MIN));
+        assert_eq!(sent, Some(json!(250)));
+        let valve = units("chauffage bureau");
+        let channel = &valve[0].channels[&Capability::TargetTemperature];
+        let set = |tenths| channel.encode(Command::SetTargetTemperature(Celsius::new(tenths).unwrap()));
+        assert_eq!(set(214), Some(json!(21.5)));
+        assert_eq!(set(200), Some(json!(20)));
+        assert_eq!(set(900), Some(json!(35)));
+    }
+}

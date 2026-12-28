@@ -23,7 +23,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --locked
+      - run: sudo apt-get update && sudo apt-get install -y mosquitto
+      - run: cargo test --workspace --locked -- --include-ignored
 
   arm64:
     name: Compilation ARM64

@@ -1,0 +1,560 @@
+//! Suit l'état de Zigbee2MQTT à partir de ses messages, sans toucher au réseau.
+
+use std::collections::BTreeMap;
+
+use rusty_home_model::{
+    Capability, Command, CommandId, CommandRecord, CommandStatus, Device, DeviceId, DeviceStates, Event, EventKind,
+    Percent, State,
+};
+use serde::Deserialize;
+use serde_json::{Map, Value};
+
+use crate::exposes::{Announced, Unit};
+
+/// Délai de confirmation habituel.
+const CONFIRM_MS: u64 = 10_000;
+/// Un volet confirme à la fin de sa course.
+const COVER_CONFIRM_MS: u64 = 120_000;
+/// Un volet s'arrête rarement au pour cent près.
+const COVER_TOLERANCE: u8 = 2;
+
+/// Un changement venu de Zigbee2MQTT.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Update {
+    /// Zigbee2MQTT est joignable (`true`) ou non (`false`).
+    Online(bool),
+    /// La liste complète des appareils, à la connexion puis à chaque changement.
+    Devices(Vec<Device>),
+    /// Un changement sur un appareil.
+    Event(Event),
+}
+
+/// Ce que le client doit faire après un message.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Output {
+    Update(Update),
+    Publish { topic: String, payload: String },
+    Subscribe(String),
+}
+
+/// Un appareil physique, avec un ou plusieurs appareils du modèle.
+struct Node {
+    name: String,
+    /// Ce que dit Zigbee2MQTT. Vrai tant qu'il ne suit pas la disponibilité.
+    online: bool,
+    /// La dernière disponibilité annoncée.
+    announced: Option<bool>,
+    /// Les valeurs ont été demandées depuis la dernière connexion.
+    read: bool,
+    units: Vec<Unit>,
+}
+
+struct Pending {
+    record: CommandRecord,
+    expected: State,
+    deadline_ms: u64,
+}
+
+pub(crate) struct Bridge {
+    base: String,
+    online: Option<bool>,
+    subscribed: bool,
+    devices: Vec<Device>,
+    /// Par adresse IEEE, qui survit à un changement de nom.
+    nodes: BTreeMap<String, Node>,
+    states: BTreeMap<DeviceId, DeviceStates>,
+    pending: BTreeMap<CommandId, Pending>,
+}
+
+#[derive(Deserialize)]
+struct Availability {
+    state: String,
+}
+
+impl Bridge {
+    pub fn new(base: String) -> Self {
+        Self {
+            base,
+            online: None,
+            subscribed: false,
+            devices: Vec::new(),
+            nodes: BTreeMap::new(),
+            states: BTreeMap::new(),
+            pending: BTreeMap::new(),
+        }
+    }
+
+    /// Les premiers sujets à suivre après une connexion au courtier.
+    ///
+    /// Les autres attendent la liste des appareils : un message reçu avant elle
+    /// viendrait d'un appareil encore inconnu.
+    pub fn connected(&mut self) -> Vec<Output> {
+        self.subscribed = false;
+        ["bridge/state", "bridge/devices"].map(|topic| Output::Subscribe(self.topic(topic))).into()
+    }
+
+    /// La connexion au courtier est perdue.
+    pub fn disconnected(&mut self, now_ms: u64) -> Vec<Output> {
+        self.set_online(false, now_ms)
+    }
+
+    /// Traite un message du courtier. Un message inconnu est ignoré.
+    pub fn message(&mut self, topic: &str, payload: &[u8], now_ms: u64) -> Vec<Output> {
+        let Some(topic) = topic.strip_prefix(&self.base).and_then(|topic| topic.strip_prefix('/')) else {
+            return Vec::new();
+        };
+        match topic {
+            "bridge/state" => match online(payload) {
+                Some(online) => self.set_online(online, now_ms),
+                None => Vec::new(),
+            },
+            "bridge/devices" => self.set_devices(payload, now_ms),
+            _ => {
+                // Un nom peut contenir des barres : le nom complet passe d'abord.
+                if let Some(address) = self.address(topic) {
+                    return self.values(&address, payload, now_ms);
+                }
+                let node = topic.strip_suffix("/availability").and_then(|name| self.address(name));
+                if let (Some(address), Some(online)) = (node, online(payload)) {
+                    if let Some(node) = self.nodes.get_mut(&address) {
+                        node.online = online;
+                    }
+                    return self.announce_availability(now_ms);
+                }
+                Vec::new()
+            }
+        }
+    }
+
+    /// Envoie une commande. Son avancement arrive par des événements.
+    pub fn command(&mut self, id: CommandId, device: DeviceId, command: Command, now_ms: u64) -> Vec<Output> {
+        let mut record = CommandRecord::new(id, device, command);
+        let mut out = vec![command_event(&record, now_ms)];
+        match self.prepare(&record) {
+            Err(reason) => out.extend(advance(&mut record, CommandStatus::Failed { reason }, now_ms)),
+            Ok((publish, expected)) => {
+                out.extend(self.supersede(record.device(), expected.capability(), now_ms));
+                out.push(publish);
+                out.extend(advance(&mut record, CommandStatus::Sent, now_ms));
+                let delay =
+                    if expected.capability() == Capability::CoverPosition { COVER_CONFIRM_MS } else { CONFIRM_MS };
+                self.pending.insert(id, Pending { record, expected, deadline_ms: now_ms.saturating_add(delay) });
+            }
+        }
+        out
+    }
+
+    /// Fait échouer les commandes restées sans confirmation.
+    pub fn expire(&mut self, now_ms: u64) -> Vec<Output> {
+        let late = self.pending.extract_if(.., |_, pending| pending.deadline_ms <= now_ms);
+        fail(late, "l'appareil n'a pas confirmé la commande", now_ms)
+    }
+
+    fn topic(&self, name: &str) -> String {
+        format!("{}/{name}", self.base)
+    }
+
+    fn address(&self, name: &str) -> Option<String> {
+        self.nodes.iter().find(|(_, node)| node.name == name).map(|(address, _)| address.clone())
+    }
+
+    fn set_online(&mut self, online: bool, now_ms: u64) -> Vec<Output> {
+        if self.online.replace(online) == Some(online) {
+            return Vec::new();
+        }
+        if !online {
+            for node in self.nodes.values_mut() {
+                node.read = false;
+            }
+        }
+        let mut out = vec![Output::Update(Update::Online(online))];
+        out.extend(self.announce_availability(now_ms));
+        out.extend(self.read_values());
+        out
+    }
+
+    fn set_devices(&mut self, payload: &[u8], now_ms: u64) -> Vec<Output> {
+        let list: Vec<Value> = match serde_json::from_slice(payload) {
+            Ok(list) => list,
+            Err(error) => {
+                tracing::warn!(%error, "liste d'appareils illisible");
+                return Vec::new();
+            }
+        };
+        let mut old = std::mem::take(&mut self.nodes);
+        for value in list {
+            let announced: Announced = match serde_json::from_value(value) {
+                Ok(announced) => announced,
+                Err(error) => {
+                    tracing::warn!(%error, "appareil illisible, ignoré");
+                    continue;
+                }
+            };
+            let units = announced.units();
+            if units.is_empty() {
+                continue;
+            }
+            let node = match old.remove(&announced.ieee_address) {
+                // Les valeurs de nouvelles capacités restent à demander.
+                Some(node) => {
+                    let read = node.read && node.units == units;
+                    Node { name: announced.friendly_name, units, read, ..node }
+                }
+                None => Node { name: announced.friendly_name, online: true, announced: None, read: false, units },
+            };
+            self.nodes.insert(announced.ieee_address, node);
+        }
+
+        let mut out = Vec::new();
+        let devices: Vec<_> =
+            self.nodes.values().flat_map(|node| &node.units).map(|unit| unit.device.clone()).collect();
+        self.states.retain(|id, _| devices.iter().any(|device| device.id == *id));
+        if !self.subscribed || devices != self.devices {
+            self.devices.clone_from(&devices);
+            out.push(Output::Update(Update::Devices(devices)));
+        }
+        if !std::mem::replace(&mut self.subscribed, true) {
+            out.push(Output::Subscribe(self.topic("#")));
+        }
+        out.extend(self.announce_availability(now_ms));
+        out.extend(self.read_values());
+        out
+    }
+
+    /// Annonce la disponibilité des appareils pour qui elle a changé.
+    fn announce_availability(&mut self, now_ms: u64) -> Vec<Output> {
+        let Some(bridge) = self.online else { return Vec::new() };
+        let mut out = Vec::new();
+        for node in self.nodes.values_mut() {
+            let available = bridge && node.online;
+            if node.announced.replace(available) != Some(available) {
+                let kind = EventKind::AvailabilityChanged(available);
+                out.extend(node.units.iter().map(|unit| event(&unit.device.id, kind.clone(), now_ms)));
+            }
+        }
+        out
+    }
+
+    /// Demande leurs valeurs aux appareils qui savent répondre. Zigbee2MQTT ne
+    /// les renvoie pas de lui-même à la connexion.
+    fn read_values(&mut self) -> Vec<Output> {
+        if self.online != Some(true) {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for (address, node) in &mut self.nodes {
+            if std::mem::replace(&mut node.read, true) {
+                continue;
+            }
+            let channels = node.units.iter().flat_map(|unit| unit.channels.values());
+            let names = channels.filter(|channel| channel.readable).map(|channel| channel.property.clone());
+            let payload: Map<_, _> = names.map(|name| (name, Value::from(""))).collect();
+            if !payload.is_empty() {
+                let topic = format!("{}/{address}/get", self.base);
+                out.push(Output::Publish { topic, payload: Value::from(payload).to_string() });
+            }
+        }
+        out
+    }
+
+    /// Lit les valeurs publiées par un appareil et confirme ses commandes.
+    fn values(&mut self, address: &str, payload: &[u8], now_ms: u64) -> Vec<Output> {
+        let Some(node) = self.nodes.get(address) else { return Vec::new() };
+        let Ok(payload) = serde_json::from_slice::<Map<String, Value>>(payload) else {
+            // Un message vide efface l'ancien nom d'un appareil renommé.
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for unit in &node.units {
+            let id = &unit.device.id;
+            for (&capability, channel) in &unit.channels {
+                let value = payload.get(&channel.property);
+                let Some(state) = value.and_then(|value| channel.decode(capability, value)) else { continue };
+                if self.states.entry(id.clone()).or_default().set(state) {
+                    out.push(event(id, EventKind::StateChanged(state), now_ms));
+                }
+                let done = self.pending.extract_if(.., |_, p| p.record.device() == id && matches(p.expected, state));
+                for (_, mut pending) in done {
+                    out.extend(advance(&mut pending.record, CommandStatus::Confirmed, now_ms));
+                }
+            }
+        }
+        out
+    }
+
+    /// Le message à envoyer et la valeur attendue en retour.
+    fn prepare(&self, record: &CommandRecord) -> Result<(Output, State), String> {
+        if self.online != Some(true) {
+            return Err("Zigbee2MQTT n'est pas joignable".into());
+        }
+        let found = self.nodes.iter().find_map(|(address, node)| {
+            node.units.iter().find(|unit| unit.device.id == *record.device()).map(|unit| (address, unit))
+        });
+        let (address, unit) = found.ok_or("l'appareil est inconnu")?;
+        unit.device.accepts(record.command()).map_err(|error| error.to_string())?;
+        // Une luminosité nulle éteint la lampe, qui garde son dernier réglage.
+        let command = match record.command() {
+            Command::SetBrightness(Percent::MIN) if unit.channels.contains_key(&Capability::Power) => {
+                Command::SetPower(false)
+            }
+            command => command,
+        };
+        let capability = command.target_state().capability();
+        let sent = unit.channels.get(&capability).and_then(|channel| {
+            let value = channel.encode(command)?;
+            // L'appareil peut arrondir : on attend la valeur qu'il a reçue.
+            let expected = channel.decode(capability, &value)?;
+            Some((channel, value, expected))
+        });
+        let (channel, value, expected) = sent.ok_or("l'appareil ne sait pas exécuter la commande")?;
+        let payload = Value::from(Map::from_iter([(channel.property.clone(), value)])).to_string();
+        Ok((Output::Publish { topic: format!("{}/{address}/set", self.base), payload }, expected))
+    }
+
+    /// Une nouvelle commande remplace celle qui attend sur le même réglage.
+    fn supersede(&mut self, device: &DeviceId, capability: Capability, now_ms: u64) -> Vec<Output> {
+        let old =
+            self.pending.extract_if(.., |_, p| p.record.device() == device && p.expected.capability() == capability);
+        fail(old, "une commande plus récente l'a remplacée", now_ms)
+    }
+}
+
+fn fail(commands: impl Iterator<Item = (CommandId, Pending)>, reason: &str, now_ms: u64) -> Vec<Output> {
+    let failed = CommandStatus::Failed { reason: reason.into() };
+    commands.filter_map(|(_, mut pending)| advance(&mut pending.record, failed.clone(), now_ms)).collect()
+}
+
+/// Fait avancer la commande et rend l'événement correspondant.
+fn advance(record: &mut CommandRecord, to: CommandStatus, now_ms: u64) -> Option<Output> {
+    record.advance(to).ok().map(|()| command_event(record, now_ms))
+}
+
+fn command_event(record: &CommandRecord, now_ms: u64) -> Output {
+    let kind = EventKind::CommandUpdated { id: record.id(), status: record.status().clone() };
+    event(record.device(), kind, now_ms)
+}
+
+fn event(device: &DeviceId, kind: EventKind, at_ms: u64) -> Output {
+    Output::Update(Update::Event(Event { at_ms, device: device.clone(), kind }))
+}
+
+fn matches(expected: State, reported: State) -> bool {
+    match (expected, reported) {
+        (State::CoverPosition(expected), State::CoverPosition(reported)) => {
+            expected.get().abs_diff(reported.get()) <= COVER_TOLERANCE
+        }
+        _ => expected == reported,
+    }
+}
+
+/// Lit `{"state":"online"}`. Un message vide ou inconnu ne dit rien.
+fn online(payload: &[u8]) -> Option<bool> {
+    match serde_json::from_slice::<Availability>(payload).ok()?.state.as_str() {
+        "online" => Some(true),
+        "offline" => Some(false),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DEVICES: &str = include_str!("../tests/devices.json");
+    const LAMP: &str = "0x0000000000000001";
+
+    fn id(id: &str) -> DeviceId {
+        DeviceId::new(id).unwrap()
+    }
+
+    fn percent(value: u8) -> Percent {
+        Percent::new(value).unwrap()
+    }
+
+    /// Un pont en ligne qui connaît les appareils de l'exemple.
+    fn ready() -> Bridge {
+        let mut bridge = Bridge::new("z".into());
+        bridge.connected();
+        bridge.message("z/bridge/devices", DEVICES.as_bytes(), 0);
+        bridge.message("z/bridge/state", br#"{"state":"online"}"#, 0);
+        bridge
+    }
+
+    fn statuses(out: &[Output]) -> Vec<(u64, CommandStatus)> {
+        out.iter()
+            .filter_map(|output| match output {
+                Output::Update(Update::Event(Event { kind: EventKind::CommandUpdated { id, status }, .. })) => {
+                    Some((id.0, status.clone()))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn failed(out: &[Output]) -> bool {
+        matches!(statuses(out).last(), Some((_, CommandStatus::Failed { .. })))
+    }
+
+    fn published(out: &[Output]) -> Vec<(&str, &str)> {
+        out.iter()
+            .filter_map(|output| match output {
+                Output::Publish { topic, payload } => Some((topic.as_str(), payload.as_str())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn availability(out: &[Output]) -> Vec<(&str, bool)> {
+        out.iter()
+            .filter_map(|output| match output {
+                Output::Update(Update::Event(Event {
+                    device, kind: EventKind::AvailabilityChanged(online), ..
+                })) => Some((device.as_str(), *online)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn values_are_asked_once_the_bridge_is_online() {
+        let mut bridge = Bridge::new("z".into());
+        bridge.connected();
+        let out = bridge.message("z/bridge/devices", DEVICES.as_bytes(), 0);
+        assert!(matches!(&out[0], Output::Update(Update::Devices(devices)) if devices.len() == 10));
+        assert_eq!(out[1], Output::Subscribe("z/#".into()));
+        assert_eq!(out.len(), 2);
+
+        let out = bridge.message("z/bridge/state", br#"{"state":"online"}"#, 0);
+        assert_eq!(availability(&out).len(), 10);
+        let lamp = (concat!("z/", "0x0000000000000001", "/get"), r#"{"brightness":"","color_temp":"","state":""}"#);
+        assert!(published(&out).contains(&lamp));
+        assert!(bridge.message("z/bridge/devices", DEVICES.as_bytes(), 0).is_empty());
+    }
+
+    #[test]
+    fn a_name_may_contain_slashes() {
+        let mut bridge = ready();
+        let payload = br#"{"state":"ON","brightness":127,"color_temp":null,"linkquality":80}"#;
+        let out = bridge.message("z/salon/plafonnier", payload, 5);
+        let expected = [State::Power(true), State::Brightness(percent(50))]
+            .map(|state| event(&id(LAMP), EventKind::StateChanged(state), 5));
+        assert_eq!(out, expected);
+        assert!(bridge.message("z/salon/plafonnier", payload, 6).is_empty());
+        let out = bridge.message("z/salon/plafonnier/availability", br#"{"state":"offline"}"#, 7);
+        assert_eq!(availability(&out), [(LAMP, false)]);
+    }
+
+    #[test]
+    fn a_command_is_confirmed_by_the_device() {
+        let mut bridge = ready();
+        let out = bridge.command(CommandId(1), id(LAMP), Command::SetBrightness(percent(40)), 0);
+        assert_eq!(published(&out), [("z/0x0000000000000001/set", r#"{"brightness":102}"#)]);
+        assert_eq!(statuses(&out), [(1, CommandStatus::Requested), (1, CommandStatus::Sent)]);
+        assert!(statuses(&bridge.message("z/salon/plafonnier", br#"{"brightness":20}"#, 1)).is_empty());
+        let out = bridge.message("z/salon/plafonnier", br#"{"brightness":102}"#, 2);
+        assert_eq!(statuses(&out), [(1, CommandStatus::Confirmed)]);
+        assert!(bridge.expire(u64::MAX).is_empty());
+    }
+
+    #[test]
+    fn an_already_known_value_still_confirms() {
+        let mut bridge = ready();
+        bridge.message("z/salon/plafonnier", br#"{"state":"ON"}"#, 0);
+        bridge.command(CommandId(1), id(LAMP), Command::SetPower(true), 1);
+        let out = bridge.message("z/salon/plafonnier", br#"{"state":"ON"}"#, 2);
+        assert_eq!(statuses(&out), [(1, CommandStatus::Confirmed)]);
+    }
+
+    #[test]
+    fn a_silent_device_fails_the_command() {
+        let mut bridge = ready();
+        bridge.command(CommandId(1), id(LAMP), Command::SetPower(true), 0);
+        assert!(bridge.expire(CONFIRM_MS - 1).is_empty());
+        assert!(failed(&bridge.expire(CONFIRM_MS)));
+    }
+
+    #[test]
+    fn a_newer_command_replaces_the_pending_one() {
+        let mut bridge = ready();
+        bridge.command(CommandId(1), id(LAMP), Command::SetBrightness(percent(40)), 0);
+        bridge.command(CommandId(2), id(LAMP), Command::SetPower(true), 0);
+        let out = bridge.command(CommandId(3), id(LAMP), Command::SetBrightness(percent(60)), 1);
+        let ids: Vec<_> = statuses(&out).iter().map(|(id, _)| *id).collect();
+        assert_eq!(ids, [3, 1, 3]);
+        assert_eq!(statuses(&bridge.expire(u64::MAX)).len(), 2);
+    }
+
+    #[test]
+    fn zero_brightness_turns_the_lamp_off() {
+        let mut bridge = ready();
+        let out = bridge.command(CommandId(1), id(LAMP), Command::SetBrightness(Percent::MIN), 0);
+        assert_eq!(published(&out)[0].1, r#"{"state":"OFF"}"#);
+        let out = bridge.message("z/salon/plafonnier", br#"{"state":"OFF","brightness":102}"#, 1);
+        assert_eq!(statuses(&out), [(1, CommandStatus::Confirmed)]);
+    }
+
+    #[test]
+    fn one_gang_does_not_confirm_the_other() {
+        let mut bridge = ready();
+        let out = bridge.command(CommandId(1), id("0x0000000000000002/right"), Command::SetPower(true), 0);
+        assert_eq!(published(&out), [("z/0x0000000000000002/set", r#"{"state_right":"ON"}"#)]);
+        assert!(statuses(&bridge.message("z/couloir", br#"{"state_left":"ON","state_right":"OFF"}"#, 1)).is_empty());
+        assert_eq!(statuses(&bridge.message("z/couloir", br#"{"state_right":"ON"}"#, 2)).len(), 1);
+    }
+
+    #[test]
+    fn a_cover_confirms_near_its_target() {
+        let mut bridge = ready();
+        let cover = bridge.devices.iter().find(|device| device.name == "volet").unwrap().id.clone();
+        bridge.command(CommandId(1), cover, Command::SetCoverPosition(percent(50)), 0);
+        assert!(bridge.expire(CONFIRM_MS).is_empty());
+        assert!(statuses(&bridge.message("z/volet", br#"{"position":30}"#, 1)).is_empty());
+        assert_eq!(statuses(&bridge.message("z/volet", br#"{"position":49}"#, 2)).len(), 1);
+    }
+
+    #[test]
+    fn impossible_commands_fail_at_once() {
+        let mut bridge = ready();
+        assert!(failed(&bridge.command(CommandId(1), id("inconnu"), Command::SetPower(true), 0)));
+        assert!(failed(&bridge.command(CommandId(2), id(LAMP), Command::SetLock(true), 0)));
+        bridge.disconnected(0);
+        let out = bridge.command(CommandId(3), id(LAMP), Command::SetPower(true), 0);
+        assert!(failed(&out) && published(&out).is_empty());
+    }
+
+    #[test]
+    fn values_are_asked_again_after_a_cut() {
+        let mut bridge = ready();
+        bridge.message("z/salon/plafonnier/availability", br#"{"state":"offline"}"#, 0);
+        let out = bridge.disconnected(1);
+        assert_eq!(out[0], Output::Update(Update::Online(false)));
+        assert_eq!(availability(&out).len(), 9);
+        assert!(bridge.disconnected(2).is_empty());
+
+        bridge.connected();
+        bridge.message("z/bridge/devices", DEVICES.as_bytes(), 3);
+        let out = bridge.message("z/bridge/state", br#"{"state":"online"}"#, 3);
+        assert_eq!(availability(&out).len(), 9);
+        assert!(!published(&out).is_empty());
+    }
+
+    #[test]
+    fn a_renamed_device_keeps_its_identity() {
+        let mut bridge = ready();
+        bridge.message("z/salon/plafonnier", br#"{"state":"ON"}"#, 0);
+        let out = bridge.message("z/bridge/devices", DEVICES.replace("salon/plafonnier", "lustre").as_bytes(), 1);
+        assert!(matches!(&out[..], [Output::Update(Update::Devices(_)), ..]));
+        assert!(availability(&out).is_empty());
+        assert!(bridge.message("z/lustre", br#"{"state":"ON"}"#, 2).is_empty());
+        assert!(bridge.message("z/salon/plafonnier", b"", 3).is_empty());
+    }
+
+    #[test]
+    fn unreadable_messages_change_nothing() {
+        let mut bridge = ready();
+        for topic in ["z/bridge/devices", "z/bridge/state", "z/salon/plafonnier", "z/x", "autre/x", "z"] {
+            assert!(bridge.message(topic, b"\xff{", 0).is_empty(), "{topic}");
+        }
+        assert_eq!(bridge.nodes.len(), 9);
+    }
+}
