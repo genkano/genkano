@@ -1,0 +1,189 @@
+//! Maison simulée : même graine, même maison, mêmes événements.
+//!
+//! Une entité est une capacité d'un appareil. La maison compte 20 pièces de
+//! 25 entités, plus la serrure de l'entrée et sa pile.
+
+mod builder;
+mod rng;
+
+use std::collections::BTreeMap;
+use std::error::Error;
+use std::fmt;
+
+use rusty_home_model::{
+    Capability, Celsius, Command, CommandId, CommandRecord, CommandStatus, DeviceId, DeviceStates, Event, EventKind,
+    Home, Percent, State, UnsupportedCapability, Watts,
+};
+
+use rng::Rng;
+
+/// La simulation refuse une commande avant de l'envoyer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CommandError {
+    /// L'appareil n'existe pas.
+    UnknownDevice(DeviceId),
+    /// L'appareil ne sait pas exécuter cette commande.
+    Unsupported(UnsupportedCapability),
+}
+
+impl fmt::Display for CommandError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnknownDevice(id) => write!(f, "l'appareil {id} n'existe pas"),
+            Self::Unsupported(error) => error.fmt(f),
+        }
+    }
+}
+
+impl Error for CommandError {}
+
+/// Une maison simulée et l'état de ses appareils.
+#[derive(Debug, Clone)]
+pub struct SimulatedHome {
+    home: Home,
+    states: BTreeMap<DeviceId, DeviceStates>,
+    /// Les capacités mesurées, qui changent sans commande.
+    sensors: Vec<(DeviceId, Capability)>,
+    offline: Vec<DeviceId>,
+    rng: Rng,
+    now_ms: u64,
+    next_command: u64,
+}
+
+impl SimulatedHome {
+    /// Construit la maison. `start_ms` est l'heure de départ de son horloge.
+    pub fn new(seed: u64, start_ms: u64) -> Result<Self, Box<dyn Error>> {
+        let home = builder::build()?;
+        let mut rng = Rng::new(seed);
+        let mut states = BTreeMap::new();
+        let mut sensors = Vec::new();
+        for device in home.devices() {
+            let mut known = DeviceStates::default();
+            for &capability in &device.capabilities {
+                known.set(builder::initial_state(capability, &mut rng)?);
+                if is_sensor(capability) {
+                    sensors.push((device.id.clone(), capability));
+                }
+            }
+            states.insert(device.id.clone(), known);
+        }
+        Ok(Self { home, states, sensors, offline: Vec::new(), rng, now_ms: start_ms, next_command: 1 })
+    }
+
+    /// Le plan et les appareils.
+    pub fn home(&self) -> &Home {
+        &self.home
+    }
+
+    /// Le nombre d'entités.
+    pub fn entity_count(&self) -> usize {
+        self.home.devices().map(|device| device.capabilities.len()).sum()
+    }
+
+    /// La dernière valeur d'une capacité.
+    pub fn state(&self, device: &DeviceId, capability: Capability) -> Option<State> {
+        self.states.get(device)?.get(capability)
+    }
+
+    /// Rend un appareil joignable ou muet, pour tester les pannes.
+    pub fn set_available(&mut self, device: &DeviceId, available: bool) -> Option<Event> {
+        self.home.device(device)?;
+        let was_available = !self.offline.contains(device);
+        if was_available == available {
+            return None;
+        }
+        if available {
+            self.offline.retain(|id| id != device);
+        } else {
+            self.offline.push(device.clone());
+        }
+        Some(self.event(device, EventKind::AvailabilityChanged(available)))
+    }
+
+    /// Exécute une commande et rend les événements produits, dans l'ordre.
+    ///
+    /// Un appareil muet ne provoque pas d'erreur : la commande est envoyée puis échoue.
+    pub fn execute(&mut self, device: &DeviceId, command: Command) -> Result<Vec<Event>, CommandError> {
+        self.home
+            .device(device)
+            .ok_or_else(|| CommandError::UnknownDevice(device.clone()))?
+            .accepts(command)
+            .map_err(CommandError::Unsupported)?;
+
+        let mut record = CommandRecord::new(CommandId(self.next_command), device.clone(), command);
+        self.next_command += 1;
+        let mut events = vec![self.command_event(&record)];
+        self.advance(&mut record, CommandStatus::Sent, &mut events);
+        if self.offline.contains(device) {
+            let reason = "L'appareil ne répond pas".to_owned();
+            self.advance(&mut record, CommandStatus::Failed { reason }, &mut events);
+        } else {
+            events.extend(self.report(device, command.target_state()));
+            self.advance(&mut record, CommandStatus::Confirmed, &mut events);
+        }
+        Ok(events)
+    }
+
+    /// Avance l'horloge et fait varier un capteur au hasard. Rend `None` si
+    /// l'appareil est muet ou si la mesure n'a pas changé.
+    pub fn tick(&mut self, elapsed_ms: u64) -> Option<Event> {
+        self.now_ms = self.now_ms.saturating_add(elapsed_ms);
+        let index = self.rng.below(self.sensors.len());
+        let (device, capability) = self.sensors.get(index)?.clone();
+        if self.offline.contains(&device) {
+            return None;
+        }
+        let next = drift(self.state(&device, capability)?, &mut self.rng);
+        self.report(&device, next)
+    }
+
+    fn report(&mut self, device: &DeviceId, state: State) -> Option<Event> {
+        let changed = self.states.get_mut(device)?.set(state);
+        changed.then(|| self.event(device, EventKind::StateChanged(state)))
+    }
+
+    fn advance(&self, record: &mut CommandRecord, status: CommandStatus, events: &mut Vec<Event>) {
+        let advanced = record.advance(status);
+        debug_assert!(advanced.is_ok(), "la simulation suit le cycle d'une commande");
+        events.push(self.command_event(record));
+    }
+
+    fn command_event(&self, record: &CommandRecord) -> Event {
+        self.event(record.device(), EventKind::CommandUpdated { id: record.id(), status: record.status().clone() })
+    }
+
+    fn event(&self, device: &DeviceId, kind: EventKind) -> Event {
+        Event { at_ms: self.now_ms, device: device.clone(), kind }
+    }
+}
+
+/// Les capacités qui varient seules. Une pile se vide trop lentement pour compter.
+fn is_sensor(capability: Capability) -> bool {
+    matches!(
+        capability,
+        Capability::Temperature
+            | Capability::Humidity
+            | Capability::Occupancy
+            | Capability::Contact
+            | Capability::Consumption
+    )
+}
+
+/// La mesure suivante d'un capteur, proche de la précédente.
+fn drift(state: State, rng: &mut Rng) -> State {
+    let mut step = |value: i64, amplitude: i64| value + rng.between(-amplitude, amplitude);
+    match state {
+        State::Temperature(value) => {
+            State::Temperature(Celsius::try_from(step(value.get().into(), 3).clamp(150, 280)).unwrap_or(value))
+        }
+        State::Humidity(value) => {
+            State::Humidity(Percent::try_from(step(value.get().into(), 2).clamp(25, 75)).unwrap_or(value))
+        }
+        State::Consumption(value) => {
+            State::Consumption(Watts::try_from(step(value.get().into(), 40).clamp(0, 2000)).unwrap_or(value))
+        }
+        State::Occupancy(present) => State::Occupancy(!present),
+        State::Contact(open) => State::Contact(!open),
+        stable => stable,
+    }
+}

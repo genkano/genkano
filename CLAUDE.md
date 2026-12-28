@@ -1,0 +1,8 @@
+# Rusty Home
+
+- Code et identifiants en anglais ; documentation, messages et commits en français.
+- Une valeur du modèle est toujours valide : tout nouveau type borné valide aussi sa désérialisation (`#[serde(try_from)]`).
+- `unwrap` et `expect` seulement dans les tests ; `unsafe` interdit.
+- Un capteur n'a pas de commande. Une commande suit demandée, envoyée, puis confirmée ou échouée.
+- Pas de pont Home Assistant avant la v1 : les appareils passent par MQTT et Zigbee2MQTT.
+- Avant de pousser : `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`.

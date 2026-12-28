@@ -1,0 +1,73 @@
+//! Comportement de la maison simulée.
+// Les fonctions utilitaires du fichier ne sont pas reconnues comme des tests.
+#![allow(clippy::unwrap_used)]
+
+use rusty_home_model::{Capability, Command, CommandStatus, DeviceId, EventKind, Percent, State};
+use rusty_home_sim::{CommandError, SimulatedHome};
+
+fn simulation(seed: u64) -> SimulatedHome {
+    SimulatedHome::new(seed, 0).unwrap()
+}
+
+fn id(id: &str) -> DeviceId {
+    DeviceId::new(id).unwrap()
+}
+
+#[test]
+fn the_home_has_at_least_500_entities_all_with_a_state() {
+    let simulation = simulation(1);
+    assert_eq!(simulation.home().rooms().count(), 20);
+    assert_eq!(simulation.entity_count(), 502);
+    for device in simulation.home().devices() {
+        for &capability in &device.capabilities {
+            assert_eq!(simulation.state(&device.id, capability).unwrap().capability(), capability);
+        }
+    }
+}
+
+#[test]
+fn a_command_changes_the_state_and_is_confirmed() {
+    let mut simulation = simulation(1);
+    let cover = id("salon.volet-gauche");
+    let before = simulation.state(&cover, Capability::CoverPosition).unwrap();
+    let target = if before == State::CoverPosition(Percent::MIN) { Percent::MAX } else { Percent::MIN };
+    let events = simulation.execute(&cover, Command::SetCoverPosition(target)).unwrap();
+    assert_eq!(simulation.state(&cover, Capability::CoverPosition), Some(State::CoverPosition(target)));
+    assert_eq!(events.len(), 4);
+    assert_eq!(events[2].kind, EventKind::StateChanged(State::CoverPosition(target)));
+    assert!(matches!(events[3].kind, EventKind::CommandUpdated { status: CommandStatus::Confirmed, .. }));
+}
+
+#[test]
+fn a_silent_device_makes_the_command_fail() {
+    let mut simulation = simulation(1);
+    let lock = id("entree.serrure");
+    assert!(simulation.set_available(&lock, false).is_some());
+    assert!(simulation.set_available(&lock, false).is_none());
+    let events = simulation.execute(&lock, Command::SetLock(false)).unwrap();
+    assert!(matches!(
+        events.last().unwrap().kind,
+        EventKind::CommandUpdated { status: CommandStatus::Failed { .. }, .. }
+    ));
+    assert_eq!(simulation.state(&lock, Capability::Lock), Some(State::Lock(true)));
+}
+
+#[test]
+fn impossible_commands_are_refused() {
+    let mut simulation = simulation(1);
+    let sensor = simulation.execute(&id("salon.climat"), Command::SetPower(true));
+    assert!(matches!(sensor, Err(CommandError::Unsupported(_))));
+    let unknown = simulation.execute(&id("cave.lampe"), Command::SetPower(true));
+    assert!(matches!(unknown, Err(CommandError::UnknownDevice(_))));
+}
+
+#[test]
+fn the_same_seed_gives_the_same_events() {
+    let events = |seed| {
+        let mut simulation = simulation(seed);
+        (0..1000).filter_map(|_| simulation.tick(250)).collect::<Vec<_>>()
+    };
+    assert!(events(1).len() > 500);
+    assert_eq!(events(1), events(1));
+    assert_ne!(events(1), events(2));
+}

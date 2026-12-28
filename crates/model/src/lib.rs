@@ -1,0 +1,22 @@
+//! Modèle de données de Rusty Home.
+//!
+//! Une valeur qui existe est valide : les constructeurs et la désérialisation
+//! refusent un pourcentage de 140 ou deux pièces qui se chevauchent.
+
+mod command;
+mod device;
+mod event;
+mod home;
+mod id;
+mod plan;
+mod state;
+mod value;
+
+pub use command::{Command, CommandRecord, CommandStatus, InvalidTransition};
+pub use device::{Device, Placement};
+pub use event::{Event, EventKind};
+pub use home::{Home, HomeError};
+pub use id::{CommandId, DeviceId, EmptyId, FloorId, RoomId};
+pub use plan::{Floor, PlanError, Position, Rect, Room};
+pub use state::{Capability, DeviceStates, State, UnsupportedCapability};
+pub use value::{Celsius, Mired, OutOfRange, Percent, Watts};
