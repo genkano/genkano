@@ -2,36 +2,17 @@
 
 use std::collections::BTreeMap;
 
+use rusty_home_link::{Commands, RequestError};
 use rusty_home_model::{
-    Capability, Command, CommandId, CommandRecord, CommandStatus, Device, DeviceId, DeviceStates, Event, EventKind,
-    Percent, State,
+    Capability, Command, CommandId, Device, DeviceId, DeviceStates, Event, EventKind, Percent, State,
 };
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
+use crate::Update;
 use crate::exposes::{ACTION, Announced, Unit};
 use crate::health::Watch;
-use crate::network::{Network, Request, RequestError, valid_name};
-
-/// Délai de confirmation habituel.
-const CONFIRM_MS: u64 = 10_000;
-/// Un volet confirme à la fin de sa course.
-const COVER_CONFIRM_MS: u64 = 120_000;
-/// Un volet s'arrête rarement au pour cent près.
-const COVER_TOLERANCE: u8 = 2;
-
-/// Un changement venu de Zigbee2MQTT.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Update {
-    /// Zigbee2MQTT est joignable (`true`) ou non (`false`).
-    Online(bool),
-    /// La liste complète des appareils, à la connexion puis à chaque changement.
-    Devices(Vec<Device>),
-    /// Le réseau Zigbee, à la connexion puis à chaque changement.
-    Network(Network),
-    /// Un changement sur un appareil.
-    Event(Event),
-}
+use crate::network::{Network, Request, valid_name};
 
 /// Ce que le client doit faire après un message.
 #[derive(Debug, Clone, PartialEq)]
@@ -64,12 +45,6 @@ struct Linked {
     units: Vec<Unit>,
 }
 
-struct Pending {
-    record: CommandRecord,
-    expected: State,
-    deadline_ms: u64,
-}
-
 pub(crate) struct Bridge {
     base: String,
     online: Option<bool>,
@@ -78,7 +53,7 @@ pub(crate) struct Bridge {
     /// Par adresse IEEE, qui survit à un changement de nom.
     nodes: BTreeMap<String, Linked>,
     states: BTreeMap<DeviceId, DeviceStates>,
-    pending: BTreeMap<CommandId, Pending>,
+    commands: Commands,
     network: Network,
     /// Les demandes sans réponse et leur échéance.
     requests: BTreeMap<u64, u64>,
@@ -126,7 +101,7 @@ impl Bridge {
             devices: Vec::new(),
             nodes: BTreeMap::new(),
             states: BTreeMap::new(),
-            pending: BTreeMap::new(),
+            commands: Commands::default(),
             network: Network::default(),
             requests: BTreeMap::new(),
         }
@@ -193,26 +168,17 @@ impl Bridge {
 
     /// Envoie une commande. Son avancement arrive par des événements.
     pub fn command(&mut self, id: CommandId, device: DeviceId, command: Command, now_ms: u64) -> Vec<Output> {
-        let mut record = CommandRecord::new(id, device, command);
-        let mut out = vec![command_event(&record, now_ms)];
-        match self.prepare(&record) {
-            Err(reason) => out.extend(advance(&mut record, CommandStatus::Failed { reason }, now_ms)),
-            Ok((publish, expected)) => {
-                out.extend(self.supersede(record.device(), expected.capability(), now_ms));
-                out.push(publish);
-                out.extend(advance(&mut record, CommandStatus::Sent, now_ms));
-                let delay =
-                    if expected.capability() == Capability::CoverPosition { COVER_CONFIRM_MS } else { CONFIRM_MS };
-                self.pending.insert(id, Pending { record, expected, deadline_ms: now_ms.saturating_add(delay) });
-            }
-        }
-        out
+        let (publish, expected) = match self.prepare(&device, command) {
+            Ok((publish, expected)) => (Some(publish), Ok(expected)),
+            Err(reason) => (None, Err(reason)),
+        };
+        let events = self.commands.start(id, device, command, expected, now_ms);
+        publish.into_iter().chain(events.into_iter().map(changed)).collect()
     }
 
     /// Fait échouer les commandes restées sans confirmation.
     pub fn expire(&mut self, now_ms: u64) -> Vec<Output> {
-        let late = self.pending.extract_if(.., |_, pending| pending.deadline_ms <= now_ms);
-        let mut out = fail(late, "l'appareil n'a pas confirmé la commande", now_ms);
+        let mut out: Vec<_> = self.commands.expire(now_ms).into_iter().map(changed).collect();
         let unanswered = self.requests.extract_if(.., |_, deadline_ms| *deadline_ms <= now_ms);
         out.extend(unanswered.map(|(request, _)| Output::Answer { request, result: Err(RequestError::NoAnswer) }));
         out.extend(self.update_health(now_ms));
@@ -458,27 +424,24 @@ impl Bridge {
                 if self.states.entry(id.clone()).or_default().set(state) {
                     out.push(event(id, EventKind::StateChanged(state), now_ms));
                 }
-                let done = self.pending.extract_if(.., |_, p| p.record.device() == id && matches(p.expected, state));
-                for (_, mut pending) in done {
-                    out.extend(advance(&mut pending.record, CommandStatus::Confirmed, now_ms));
-                }
+                out.extend(self.commands.reported(id, state, now_ms).into_iter().map(changed));
             }
         }
         out
     }
 
     /// Le message à envoyer et la valeur attendue en retour.
-    fn prepare(&self, record: &CommandRecord) -> Result<(Output, State), String> {
+    fn prepare(&self, device: &DeviceId, command: Command) -> Result<(Output, State), String> {
         if self.online != Some(true) {
             return Err("Zigbee2MQTT n'est pas joignable".into());
         }
         let found = self.nodes.iter().find_map(|(address, node)| {
-            node.units.iter().find(|unit| unit.device.id == *record.device()).map(|unit| (address, unit))
+            node.units.iter().find(|unit| unit.device.id == *device).map(|unit| (address, unit))
         });
         let (address, unit) = found.ok_or("l'appareil est inconnu")?;
-        unit.device.accepts(record.command()).map_err(|error| error.to_string())?;
+        unit.device.accepts(command).map_err(|error| error.to_string())?;
         // Une luminosité nulle éteint la lampe, qui garde son dernier réglage.
-        let command = match record.command() {
+        let command = match command {
             Command::SetBrightness(Percent::MIN) if unit.channels.contains_key(&Capability::Power) => {
                 Command::SetPower(false)
             }
@@ -495,45 +458,18 @@ impl Bridge {
         let payload = Value::from(Map::from_iter([(channel.property.clone(), value)])).to_string();
         Ok((Output::Publish { topic: format!("{}/{address}/set", self.base), payload }, expected))
     }
-
-    /// Une nouvelle commande remplace celle qui attend sur le même réglage.
-    fn supersede(&mut self, device: &DeviceId, capability: Capability, now_ms: u64) -> Vec<Output> {
-        let old =
-            self.pending.extract_if(.., |_, p| p.record.device() == device && p.expected.capability() == capability);
-        fail(old, "une commande plus récente l'a remplacée", now_ms)
-    }
 }
 
 fn transaction(id: u64) -> String {
     format!("rusty-home-{id}")
 }
 
-fn fail(commands: impl Iterator<Item = (CommandId, Pending)>, reason: &str, now_ms: u64) -> Vec<Output> {
-    let failed = CommandStatus::Failed { reason: reason.into() };
-    commands.filter_map(|(_, mut pending)| advance(&mut pending.record, failed.clone(), now_ms)).collect()
-}
-
-/// Fait avancer la commande et rend l'événement correspondant.
-fn advance(record: &mut CommandRecord, to: CommandStatus, now_ms: u64) -> Option<Output> {
-    record.advance(to).ok().map(|()| command_event(record, now_ms))
-}
-
-fn command_event(record: &CommandRecord, now_ms: u64) -> Output {
-    let kind = EventKind::CommandUpdated { id: record.id(), status: record.status().clone() };
-    event(record.device(), kind, now_ms)
-}
-
 fn event(device: &DeviceId, kind: EventKind, at_ms: u64) -> Output {
-    Output::Update(Update::Event(Event { at_ms, device: device.clone(), kind }))
+    changed(Event { at_ms, device: device.clone(), kind })
 }
 
-fn matches(expected: State, reported: State) -> bool {
-    match (expected, reported) {
-        (State::CoverPosition(expected), State::CoverPosition(reported)) => {
-            expected.get().abs_diff(reported.get()) <= COVER_TOLERANCE
-        }
-        _ => expected == reported,
-    }
+fn changed(event: Event) -> Output {
+    Output::Update(Update::Event(event))
 }
 
 /// Lit `{"state":"online"}`. Un message vide ou inconnu ne dit rien.
@@ -547,8 +483,10 @@ fn online(payload: &[u8]) -> Option<bool> {
 
 #[cfg(test)]
 mod tests {
+    use rusty_home_link::Progress;
+    use rusty_home_model::CommandStatus;
+
     use super::*;
-    use crate::network::Progress;
 
     const DEVICES: &str = include_str!("../tests/devices.json");
     const LAMP: &str = "0x0000000000000001";
@@ -660,8 +598,8 @@ mod tests {
     fn a_silent_device_fails_the_command() {
         let mut bridge = ready();
         bridge.command(CommandId(1), id(LAMP), Command::SetPower(true), 0);
-        assert!(bridge.expire(CONFIRM_MS - 1).is_empty());
-        assert!(failed(&bridge.expire(CONFIRM_MS)));
+        assert!(bridge.expire(9999).is_empty());
+        assert!(failed(&bridge.expire(10_000)));
     }
 
     #[test]
@@ -698,7 +636,7 @@ mod tests {
         let mut bridge = ready();
         let cover = bridge.devices.iter().find(|device| device.name == "volet").unwrap().id.clone();
         bridge.command(CommandId(1), cover, Command::SetCoverPosition(percent(50)), 0);
-        assert!(bridge.expire(CONFIRM_MS).is_empty());
+        assert!(bridge.expire(10_000).is_empty());
         assert!(statuses(&bridge.message("z/volet", br#"{"position":30}"#, 1)).is_empty());
         assert_eq!(statuses(&bridge.message("z/volet", br#"{"position":49}"#, 2)).len(), 1);
     }

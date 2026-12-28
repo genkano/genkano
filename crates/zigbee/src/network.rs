@@ -1,10 +1,7 @@
 //! Le réseau Zigbee : ses appareils physiques et les demandes qui le changent.
 
-use rusty_home_model::DeviceId;
-use serde::Serialize;
+use rusty_home_link::Node;
 use serde_json::{Value, json};
-
-use crate::health::Health;
 
 /// La durée d'ouverture du réseau, la plus longue que Zigbee permet.
 const OPEN_S: u32 = 254;
@@ -20,38 +17,6 @@ pub struct Network {
     pub availability: bool,
     /// Les appareils physiques, par adresse.
     pub nodes: Vec<Node>,
-}
-
-/// Un appareil physique. Un interrupteur à deux touches est un seul appareil
-/// physique et deux appareils du modèle.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Node {
-    /// L'adresse IEEE, qui ne change jamais.
-    pub address: String,
-    /// Le nom donné dans Zigbee2MQTT.
-    pub name: String,
-    /// La marque et le modèle, s'ils sont reconnus.
-    pub product: Option<String>,
-    /// L'avancement de la reconnaissance.
-    pub progress: Progress,
-    /// Ce que Rusty Home en tire.
-    pub devices: Vec<DeviceId>,
-    /// Ce qui demande de l'attention.
-    pub health: Health,
-}
-
-/// L'avancement de la reconnaissance d'un appareil.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Progress {
-    /// Zigbee2MQTT interroge l'appareil.
-    Joining,
-    /// L'appareil est prêt.
-    Ready,
-    /// L'appareil a cessé de répondre pendant la reconnaissance.
-    Failed,
-    /// Zigbee2MQTT ne connaît pas ce modèle.
-    Unsupported,
 }
 
 /// Une demande à Zigbee2MQTT.
@@ -95,23 +60,6 @@ impl Request {
     pub(crate) fn delay_ms(&self) -> u64 {
         if matches!(self, Self::Remove { .. }) { 60_000 } else { 10_000 }
     }
-}
-
-/// Une demande n'a pas abouti.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RequestError {
-    /// Zigbee2MQTT n'est pas joignable.
-    Offline,
-    /// L'appareil n'est plus dans le réseau.
-    UnknownNode,
-    /// Zigbee2MQTT n'accepte pas ce nom.
-    InvalidName,
-    /// Un autre appareil porte ce nom.
-    NameTaken,
-    /// Zigbee2MQTT a refusé la demande.
-    Refused,
-    /// Aucune réponse n'est arrivée à temps.
-    NoAnswer,
 }
 
 /// Les règles de Zigbee2MQTT. Le nom sert aussi de sujet MQTT, où `bridge` est réservé.

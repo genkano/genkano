@@ -1,0 +1,57 @@
+//! Ce que partagent les connexions aux appareils, comme Zigbee et Matter.
+//!
+//! Une connexion annonce des [`Update`], décrit ses appareils physiques avec des
+//! [`Node`] et suit ses commandes avec [`Commands`].
+
+mod commands;
+mod node;
+
+use std::fmt;
+
+pub use commands::Commands;
+pub use node::{Health, Node, Progress};
+use rusty_home_model::{Device, Event};
+
+/// Un changement venu d'une connexion. `N` décrit son réseau.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Update<N> {
+    /// Les appareils sont joignables (`true`) ou non (`false`).
+    Online(bool),
+    /// La liste complète des appareils, à la connexion puis à chaque changement.
+    Devices(Vec<Device>),
+    /// Le réseau, à la connexion puis à chaque changement.
+    Network(N),
+    /// Un changement sur un appareil.
+    Event(Event),
+}
+
+/// Une demande de changement du réseau n'a pas abouti.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RequestError {
+    /// Le programme qui gère le réseau n'est pas joignable.
+    Offline,
+    /// L'appareil n'est plus dans le réseau.
+    UnknownNode,
+    /// Ce nom n'est pas accepté.
+    InvalidName,
+    /// Un autre appareil porte ce nom.
+    NameTaken,
+    /// Ce n'est pas un code d'association.
+    InvalidCode,
+    /// La demande a été refusée.
+    Refused,
+    /// Aucune réponse n'est arrivée à temps.
+    NoAnswer,
+}
+
+/// La connexion est arrêtée.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Closed;
+
+impl fmt::Display for Closed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("la connexion aux appareils est arrêtée")
+    }
+}
+
+impl std::error::Error for Closed {}

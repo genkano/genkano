@@ -3,14 +3,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU16;
 
+use rusty_home_link::{Health, Node, Progress};
 use rusty_home_model::{
     Capability, Celsius, Command, Device, DeviceId, HeatingMode, Lux, Mired, Percent, State, Thermostat, Watts,
 };
 use serde::Deserialize;
 use serde_json::Value;
-
-use crate::health::Health;
-use crate::network::{Node, Progress};
 
 /// Droits d'une propriété, en bits.
 const PUBLISHED: u8 = 0b001;

@@ -2,15 +2,19 @@
 	import { request } from '#lib/api.ts';
 	import Button from '#lib/components/Button.svelte';
 	import Icon from '#lib/components/Icon.svelte';
+	import MatterForm from '#lib/components/MatterForm.svelte';
 	import NodeRow from '#lib/components/NodeRow.svelte';
 	import Notices from '#lib/components/Notices.svelte';
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import { concerns } from '#lib/health.ts';
-	import type { Node } from '#lib/model.ts';
+	import { membersOf, type Member } from '#lib/live.ts';
 
 	const connection = getConnection();
 	const { live, ready, admin } = $derived(connection);
 	const network = $derived(live.network);
+	const matter = $derived(live.matter);
+	const members = $derived(membersOf(live));
+	const usable = (source: Member['source']) => ready && !live.offline.includes(source);
 
 	let now = $state(Date.now());
 	const left = $derived(
@@ -18,15 +22,19 @@
 	);
 	const open = $derived(left > 0);
 
-	/** Les appareils déjà présents à l'ouverture du réseau. Les autres sont nouveaux. */
+	/** La personne ajoute un appareil Matter. */
+	let pairing = $state(false);
+
+	/** Les appareils déjà présents quand l'ajout commence. Les autres sont nouveaux. */
 	let known = $state.raw<Set<string>>();
 	let busy = $state(false);
 	let problem = $state<string | null>(null);
 
-	const byName = (a: Node, b: Node) => a.name.localeCompare(b.name, 'fr', { numeric: true });
-	const isNew = (node: Node) => known !== undefined && !known.has(node.address);
-	const fresh = $derived((network?.nodes ?? []).filter(isNew));
-	const others = $derived((network?.nodes ?? []).filter((node) => !isNew(node)).sort(byName));
+	const present = () => new Set(members.map(({ key }) => key));
+	const byName = (a: Member, b: Member) => a.name.localeCompare(b.name, 'fr', { numeric: true });
+	const isNew = (node: Member) => known !== undefined && !known.has(node.key);
+	const fresh = $derived(members.filter(isNew));
+	const others = $derived(members.filter((node) => !isNew(node)).sort(byName));
 	const troubled = $derived(others.filter((node) => concerns(node).length > 0));
 	const healthy = $derived(others.filter((node) => concerns(node).length === 0));
 
@@ -39,17 +47,17 @@
 
 	// Le réseau a pu être ouvert depuis un autre écran.
 	$effect(() => {
-		if (open) known ??= new Set(network?.nodes.map(({ address }) => address));
+		if (open) known ??= present();
 	});
 
 	async function setOpen(wanted: boolean) {
-		if (wanted) known = new Set(network?.nodes.map(({ address }) => address));
+		if (wanted) known = present();
 		busy = true;
 		problem = await request('PUT', 'network', { open: wanted });
 		busy = false;
 	}
 
-	const unplaced = ({ devices }: Node) =>
+	const unplaced = ({ devices }: Member) =>
 		live.home.devices.some(({ id, placement }) => !placement && devices.includes(id));
 	const duration = (seconds: number) =>
 		seconds >= 60 ? `${Math.floor(seconds / 60)} min ${seconds % 60} s` : `${seconds} s`;
@@ -68,11 +76,17 @@
 		<p>Connexion à la maison</p>
 	{:else if !admin}
 		<p>Seul un administrateur peut gérer les appareils.</p>
-	{:else if !network}
-		<p>La maison simulée n’a pas de réseau Zigbee.</p>
+	{:else if !network && !matter}
+		<p>La maison simulée n’a pas d’appareil réel.</p>
 	{:else}
 		<section class={['add', { open }]} aria-label="Ajouter un appareil">
-			{#if open}
+			{#if pairing && matter}
+				<MatterForm
+					bluetooth={matter.bluetooth}
+					onstart={() => (known = present())}
+					onclose={() => (pairing = false)}
+				/>
+			{:else if open}
 				<h2>Mets l’appareil en mode d’association</h2>
 				<p>
 					Rapproche-le du coordinateur. Il faut souvent garder son bouton appuyé 5 à 10 secondes ;
@@ -82,16 +96,34 @@
 				<Button
 					variant="outlined"
 					aria-busy={busy}
-					disabled={!ready || busy}
+					disabled={!usable('zigbee') || busy}
 					onclick={() => setOpen(false)}
 				>
 					Fermer le réseau
 				</Button>
 			{:else}
-				<p>Le réseau s’ouvre pendant 4 minutes, le temps qu’un nouvel appareil entre.</p>
-				<Button aria-busy={busy} disabled={!ready || busy} onclick={() => setOpen(true)}>
-					Ajouter un appareil
-				</Button>
+				{#if network}
+					<p>
+						Le réseau Zigbee s’ouvre pendant 4 minutes, le temps qu’un nouvel appareil entre.
+						{#if matter}Un appareil Matter entre avec son code.{/if}
+					</p>
+				{/if}
+				<div class="ways">
+					{#if network}
+						<Button
+							aria-busy={busy}
+							disabled={!usable('zigbee') || busy}
+							onclick={() => setOpen(true)}
+						>
+							{matter ? 'Ajouter un appareil Zigbee' : 'Ajouter un appareil'}
+						</Button>
+					{/if}
+					{#if matter}
+						<Button disabled={!usable('matter')} onclick={() => (pairing = true)}>
+							Ajouter un appareil Matter
+						</Button>
+					{/if}
+				</div>
 			{/if}
 			{#if problem}<p role="alert">{problem}</p>{/if}
 		</section>
@@ -100,8 +132,8 @@
 			<section>
 				<h2>{fresh.length > 1 ? 'Nouveaux appareils' : 'Nouvel appareil'}</h2>
 				<ul>
-					{#each fresh as node (node.address)}
-						<NodeRow {node} fresh unplaced={unplaced(node)} disabled={!ready} />
+					{#each fresh as node (node.key)}
+						<NodeRow {node} fresh unplaced={unplaced(node)} disabled={!usable(node.source)} />
 					{/each}
 				</ul>
 			</section>
@@ -114,8 +146,8 @@
 					{troubled.length > 1 ? 'appareils' : 'appareil'} à surveiller
 				</h2>
 				<ul>
-					{#each troubled as node (node.address)}
-						<NodeRow {node} unplaced={unplaced(node)} disabled={!ready} />
+					{#each troubled as node (node.key)}
+						<NodeRow {node} unplaced={unplaced(node)} disabled={!usable(node.source)} />
 					{/each}
 				</ul>
 			</section>
@@ -128,16 +160,16 @@
 					{healthy.length > 1 ? 'appareils en bonne santé' : 'appareil en bonne santé'}
 				</h2>
 				<ul>
-					{#each healthy as node (node.address)}
-						<NodeRow {node} unplaced={unplaced(node)} disabled={!ready} />
+					{#each healthy as node (node.key)}
+						<NodeRow {node} unplaced={unplaced(node)} disabled={!usable(node.source)} />
 					{/each}
 				</ul>
 			</section>
 		{/if}
 
-		{#if !network.availability && others.length > 0}
+		{#if network && !network.availability && network.nodes.length > 0}
 			<p>
-				Un appareil muet n’est signalé qu’après 25 heures. Pour le savoir plus tôt, active «
+				Un appareil Zigbee muet n’est signalé qu’après 25 heures. Pour le savoir plus tôt, active «
 				Availability » dans les réglages de Zigbee2MQTT.
 			</p>
 		{/if}
@@ -179,6 +211,12 @@
 
 	.add {
 		justify-items: start;
+	}
+
+	.ways {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-2);
 	}
 
 	.open {

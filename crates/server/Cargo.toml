@@ -18,6 +18,8 @@ axum-server.workspace = true
 getrandom.workspace = true
 rcgen.workspace = true
 rusqlite.workspace = true
+rusty-home-link.workspace = true
+rusty-home-matter.workspace = true
 rusty-home-model.workspace = true
 rusty-home-sim.workspace = true
 rusty-home-zigbee.workspace = true
@@ -32,9 +34,9 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
-futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+futures-util.workspace = true
 rumqttc.workspace = true
-tokio-tungstenite = "0.30"
+tokio-tungstenite.workspace = true
 
 [lints]
 workspace = true

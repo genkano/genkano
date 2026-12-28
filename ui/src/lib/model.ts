@@ -118,10 +118,13 @@ export interface Plan {
 	placements: Record<string, Placement>;
 }
 
-/** L'avancement de la reconnaissance d'un appareil Zigbee. */
+/** Le programme qui relie des appareils : Zigbee2MQTT ou le serveur Matter. */
+export type Source = 'zigbee' | 'matter';
+
+/** L'avancement de la reconnaissance d'un appareil. */
 export type Progress = 'joining' | 'ready' | 'failed' | 'unsupported';
 
-/** La santé d'un appareil du réseau Zigbee. */
+/** La santé d'un appareil physique. */
 export interface Health {
 	silent: boolean;
 	/** Le dernier message d'un appareil muet, ou `null` s'il n'a rien dit depuis le démarrage. */
@@ -131,7 +134,7 @@ export interface Health {
 	weak_link: boolean;
 }
 
-/** Un appareil physique du réseau Zigbee. */
+/** Un appareil physique du réseau Zigbee ou Matter. */
 export interface Node {
 	address: string;
 	name: string;
@@ -152,6 +155,13 @@ export interface Network {
 	nodes: Node[];
 }
 
+/** Le réseau Matter. */
+export interface MatterNetwork {
+	/** Le serveur Matter ajoute par Bluetooth un appareil tout neuf. */
+	bluetooth: boolean;
+	nodes: Node[];
+}
+
 /** Un appui sur un bouton. */
 export interface LastAction {
 	at_ms: number;
@@ -163,16 +173,20 @@ export type ServerMessage =
 	| ({
 			type: 'snapshot';
 			simulated: boolean;
-			online: boolean;
+			/** Les programmes injoignables, parmi ceux que la maison utilise. */
+			offline: Source[];
 			revision: number;
 			unavailable: string[];
 			/** Le dernier appui sur les boutons de chaque appareil. */
 			actions: Record<string, LastAction>;
-			/** Absent pour une maison simulée. */
+			/** Absent si la maison n'utilise pas Zigbee. */
 			network: Network | null;
+			/** Absent si la maison n'utilise pas Matter. */
+			matter: MatterNetwork | null;
 	  } & Snapshot)
 	| { type: 'network'; network: Network }
-	| { type: 'online'; online: boolean }
+	| { type: 'matter'; matter: MatterNetwork }
+	| { type: 'offline'; offline: Source[] }
 	| { type: 'event'; event: HomeEvent }
 	| { type: 'rejected'; reason: string }
 	/** Envoyé toutes les dix secondes : son absence trahit une connexion coupée. */

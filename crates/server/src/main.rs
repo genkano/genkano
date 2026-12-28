@@ -9,14 +9,15 @@ use std::sync::Arc;
 use axum::serve::ListenerExt;
 use axum_server::accept::NoDelayAcceptor;
 use axum_server::tls_rustls::{RustlsAcceptor, RustlsConfig};
-use rusty_home_server::{Accounts, Api, Certificate, Store, own_certificate, router, simulate, zigbee};
-use rusty_home_zigbee::{Config, Credentials};
+use rusty_home_server::{Accounts, Api, Certificate, Store, own_certificate, real, router, simulate};
+use rusty_home_zigbee::Credentials;
 use tokio::net::{TcpListener, TcpStream};
 
 const USAGE: &str = "Usage : rusty-home [options]
 
   --zigbee2mqtt COURTIER   relie les appareils de ce courtier MQTT, « hôte » ou « hôte:port »
-                           (sans cette option, la maison est simulée)
+  --matter SERVEUR         relie les appareils de ce serveur Matter, « hôte » ou « hôte:port »
+                           (sans ces deux options, la maison est simulée)
   --adresse IP:PORT        adresse d'écoute (127.0.0.1:8420 par défaut)
   --donnees FICHIER        sauvegarde du plan et des comptes (rusty-home.db par défaut, inutilisée si la maison est simulée)
   --certificat FICHIER     certificat PEM pour chiffrer la connexion, avec --cle
@@ -29,6 +30,7 @@ Si le courtier demande un compte : variables MQTT_USERNAME et MQTT_PASSWORD.";
 #[derive(Debug, PartialEq)]
 struct Options {
     broker: Option<(String, u16)>,
+    matter: Option<(String, u16)>,
     address: SocketAddr,
     data: PathBuf,
     certificate: Option<PathBuf>,
@@ -64,6 +66,7 @@ async fn main() -> ExitCode {
 fn parse(args: &[String]) -> Result<Options, String> {
     let mut options = Options {
         broker: None,
+        matter: None,
         address: SocketAddr::from(([127, 0, 0, 1], 8420)),
         data: "rusty-home.db".into(),
         certificate: None,
@@ -75,7 +78,8 @@ fn parse(args: &[String]) -> Result<Options, String> {
     while let Some(name) = args.next() {
         let mut value = || args.next().ok_or_else(|| format!("il manque la valeur de {name}"));
         match name.as_str() {
-            "--zigbee2mqtt" => options.broker = Some(broker(value()?)?),
+            "--zigbee2mqtt" => options.broker = Some(host(value()?, 1883)?),
+            "--matter" => options.matter = Some(host(value()?, 5580)?),
             "--adresse" => {
                 let text = value()?;
                 options.address = text.parse().map_err(|_| format!("adresse invalide : {text}"))?;
@@ -94,12 +98,13 @@ fn parse(args: &[String]) -> Result<Options, String> {
     Ok(options)
 }
 
-fn broker(text: &str) -> Result<(String, u16), String> {
+/// Lit « hôte » ou « hôte:port ».
+fn host(text: &str, usual: u16) -> Result<(String, u16), String> {
     let (host, port) = match text.rsplit_once(':') {
         Some((host, port)) => (host, port.parse().map_err(|_| format!("port invalide : {port}"))?),
-        None => (text, 1883),
+        None => (text, usual),
     };
-    if host.is_empty() { Err("le nom du courtier est vide".into()) } else { Ok((host.into(), port)) }
+    if host.is_empty() { Err("le nom de l'hôte est vide".into()) } else { Ok((host.into(), port)) }
 }
 
 async fn run(options: Options) -> Result<(), Box<dyn Error>> {
@@ -111,15 +116,17 @@ async fn run(options: Options) -> Result<(), Box<dyn Error>> {
         .await
         .map_err(|error| format!("impossible d'écouter sur {} : {error}", options.address))?;
     let address = listener.local_addr()?;
-    let (hub, accounts) = match &options.broker {
-        None => (simulate()?, None),
-        Some((host, port)) => {
-            let account = std::env::var("MQTT_USERNAME").ok().zip(std::env::var("MQTT_PASSWORD").ok());
-            let credentials = account.map(|(username, password)| Credentials { username, password });
-            let config = Config { port: *port, credentials, ..Config::new(host.clone()) };
-            let store = Arc::new(Store::open(&options.data)?);
-            (zigbee(config, Arc::clone(&store))?, Some(Arc::new(Accounts::new(store)?)))
-        }
+    let zigbee = options.broker.clone().map(|(host, port)| {
+        let account = std::env::var("MQTT_USERNAME").ok().zip(std::env::var("MQTT_PASSWORD").ok());
+        let credentials = account.map(|(username, password)| Credentials { username, password });
+        rusty_home_zigbee::Config { port, credentials, ..rusty_home_zigbee::Config::new(host) }
+    });
+    let matter = options.matter.clone().map(|(host, port)| rusty_home_matter::Config { host, port });
+    let (hub, accounts) = if zigbee.is_none() && matter.is_none() {
+        (simulate()?, None)
+    } else {
+        let store = Arc::new(Store::open(&options.data)?);
+        (real(zigbee, matter, Arc::clone(&store))?, Some(Arc::new(Accounts::new(store)?)))
     };
     let certificate = certificate(&options, accounts.is_some())?;
 
@@ -204,6 +211,7 @@ mod tests {
         assert!(parsed(&[]).unwrap().address.ip().is_loopback());
         assert_eq!(parsed(&["--zigbee2mqtt", "pi"]).unwrap().broker, Some(("pi".into(), 1883)));
         assert_eq!(parsed(&["--zigbee2mqtt", "pi:1884"]).unwrap().broker, Some(("pi".into(), 1884)));
+        assert_eq!(parsed(&["--matter", "pi"]).unwrap().matter, Some(("pi".into(), 5580)));
         for wrong in
             [&["--zigbee2mqtt"][..], &["--zigbee2mqtt", "pi:x"], &["--adresse", "ici"], &["--autre"], &["--cle", "x"]]
         {

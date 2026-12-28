@@ -26,6 +26,12 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y mosquitto
       # Ubuntu interdit à Mosquitto de lire le réglage écrit par l'essai de charge.
       - run: sudo apparmor_parser -R /etc/apparmor.d/*mosquitto*
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: crates/matter/tests/maison/package-lock.json
+      - run: npm ci --prefix crates/matter/tests/maison
       - run: cargo test --workspace --locked -- --include-ignored
       - name: Mémoire, démarrage et latence
         run: cargo test --release --locked -p rusty-home-server --test performance -- --ignored --nocapture

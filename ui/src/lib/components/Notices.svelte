@@ -5,11 +5,19 @@
 	const connection = getConnection();
 	const { live, status } = $derived(connection);
 
+	const absent = $derived(
+		live.offline.length > 1
+			? 'Aucun réseau ne répond'
+			: live.offline[0] === 'matter'
+				? 'Le serveur Matter ne répond pas'
+				: 'Zigbee2MQTT ne répond pas'
+	);
+
 	const notice = $derived(
 		status === 'lost'
 			? 'Connexion au serveur perdue. Nouvel essai en cours.'
-			: status === 'open' && !live.online
-				? 'Zigbee2MQTT ne répond pas. Les valeurs affichées peuvent être anciennes.'
+			: status === 'open' && live.offline.length > 0
+				? `${absent}. Les valeurs de ses appareils peuvent être anciennes.`
 				: null
 	);
 

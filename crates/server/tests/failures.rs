@@ -94,14 +94,15 @@ async fn lamp_is(screen: &mut Socket, on: bool) {
     let power = json!({"capability": "power", "value": on});
     wait_for(screen, |message| {
         let listed = message["states"][LAMP].as_array().is_some_and(|states| states.contains(&power));
-        (message["online"] == true && listed)
+        (message["offline"] == json!([]) && listed)
             || (message["event"]["device"] == LAMP && message["event"]["data"] == power)
     })
     .await;
 }
 
 async fn online(screen: &mut Socket, wanted: bool) {
-    wait_for(screen, |message| message["online"] == wanted).await;
+    let offline = if wanted { json!([]) } else { json!(["zigbee"]) };
+    wait_for(screen, |message| message["offline"] == offline).await;
 }
 
 async fn press(screen: &mut Socket, on: bool) {
@@ -249,7 +250,7 @@ async fn a_power_cut_loses_nothing() {
     let (_server, url, _) = start_server(port, &folder, false);
     let mut screen = open(&url, &cookie).await.unwrap();
     let first = wait_for(&mut screen, |message| message["type"] == "snapshot").await;
-    assert_eq!((&first["online"], &first["revision"]), (&json!(false), &json!(1)));
+    assert_eq!((&first["offline"], &first["revision"]), (&json!(["zigbee"]), &json!(1)));
     assert_eq!(first["home"]["floors"][0]["rooms"][0]["id"], "salon");
 
     let _broker = start_broker(port, &folder).await;

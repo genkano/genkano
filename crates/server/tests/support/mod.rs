@@ -58,10 +58,15 @@ pub fn free_port() -> u16 {
     TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
 }
 
-/// Lance le programme. Rend l'adresse en direct et le code du premier compte.
+/// Lance le programme avec un courtier.
 pub fn start_server(broker: u16, folder: &Folder, first: bool) -> (Running, String, String) {
+    start_server_with(&["--zigbee2mqtt", &format!("127.0.0.1:{broker}")], folder, first)
+}
+
+/// Lance le programme. Rend l'adresse en direct et le code du premier compte.
+pub fn start_server_with(sources: &[&str], folder: &Folder, first: bool) -> (Running, String, String) {
     let mut command = Command::new(env!("CARGO_BIN_EXE_rusty-home"));
-    command.args(["--adresse", "127.0.0.1:0", "--zigbee2mqtt", &format!("127.0.0.1:{broker}")]);
+    command.args(["--adresse", "127.0.0.1:0"]).args(sources);
     command.arg("--donnees").arg(folder.0.join("maison.db")).stdout(Stdio::piped()).stderr(Stdio::null());
     let mut child = command.spawn().unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines().map(Result::unwrap);
@@ -126,7 +131,7 @@ pub async fn wait_for(socket: &mut Socket, wanted: impl Fn(&Value) -> bool) -> V
             }
         }
     };
-    let found = timeout(Duration::from_secs(15), search).await.is_ok();
+    let found = timeout(Duration::from_secs(20), search).await.is_ok();
     assert!(found, "message attendu jamais reçu, dernier : {last:.300}");
     last
 }

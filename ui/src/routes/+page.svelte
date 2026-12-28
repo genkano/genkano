@@ -6,6 +6,7 @@
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import { concerns } from '#lib/health.ts';
 	import { lampsOf, roomLight, summary } from '#lib/lighting.ts';
+	import { membersOf } from '#lib/live.ts';
 	import type { Room } from '#lib/model.ts';
 
 	const connection = getConnection();
@@ -15,9 +16,7 @@
 	const unplaced = $derived(live.home.devices.filter((device) => !device.placement));
 	const lamps = $derived(lampsOf(live));
 
-	const troubled = $derived(
-		(live.network?.nodes ?? []).filter((node) => concerns(node).length > 0).length
-	);
+	const troubled = $derived(membersOf(live).filter((node) => concerns(node).length > 0).length);
 
 	let chosen = $state<string>();
 	const shown = $derived(floors.some((floor) => floor.id === chosen) ? chosen : floors[0]?.id);
@@ -95,7 +94,7 @@
 				onpower={(device, on) => connection.power(device.id, on)}
 			/>
 		</section>
-	{:else if status === 'open' && live.online && live.home.devices.length === 0}
+	{:else if ready && live.home.devices.length === 0}
 		<p>
 			Aucun appareil trouvé.
 			{#if connection.admin}<a href="/appareils/">Ajouter un appareil</a>{/if}
@@ -106,7 +105,7 @@
 <footer>
 	{#if live.simulated}<span>Maison simulée, aucun appareil réel n’est relié.</span>{/if}
 	{#if connection.admin}<a href="/plan/">Dessiner le plan</a>{/if}
-	{#if connection.admin && live.network}<a href="/appareils/">
+	{#if connection.admin && (live.network || live.matter)}<a href="/appareils/">
 			Appareils{troubled > 0 ? `, ${troubled} à surveiller` : ''}
 		</a>{/if}
 	{#if connection.account}<a href="/comptes/">Comptes</a>{/if}

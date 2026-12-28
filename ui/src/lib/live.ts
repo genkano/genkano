@@ -1,19 +1,21 @@
 import type {
 	HeatingMode,
 	LastAction,
+	MatterNetwork,
 	Network,
 	Node,
 	NumberCapability,
 	ServerMessage,
 	Snapshot,
+	Source,
 	SwitchCapability
 } from './model';
 
 /** La maison telle que le serveur la décrit. */
 export interface LiveHome extends Snapshot {
 	simulated: boolean;
-	/** Le serveur joint les appareils. */
-	online: boolean;
+	/** Les programmes injoignables, parmi ceux que la maison utilise. */
+	offline: Source[];
 	/** Le numéro du plan, à renvoyer pour le modifier. */
 	revision: number;
 	unavailable: string[];
@@ -21,8 +23,10 @@ export interface LiveHome extends Snapshot {
 	actions: Record<string, LastAction>;
 	/** Commandes en attente de confirmation : l'appareil, par numéro de commande. */
 	pending: Record<number, string>;
-	/** Le réseau Zigbee, absent pour une maison simulée. */
+	/** Le réseau Zigbee, si la maison en a un. */
 	network: LiveNetwork | null;
+	/** Le réseau Matter, si la maison en a un. */
+	matter: MatterNetwork | null;
 	/** Le dernier problème à montrer. */
 	problem: string | null;
 }
@@ -43,7 +47,7 @@ function received(network: Network): LiveNetwork {
 export function emptyHome(): LiveHome {
 	return {
 		simulated: false,
-		online: false,
+		offline: [],
 		revision: 0,
 		home: { floors: [], devices: [] },
 		states: {},
@@ -51,6 +55,7 @@ export function emptyHome(): LiveHome {
 		actions: {},
 		pending: {},
 		network: null,
+		matter: null,
 		problem: null
 	};
 }
@@ -59,17 +64,21 @@ export function emptyHome(): LiveHome {
 export function apply(live: LiveHome, message: ServerMessage): void {
 	switch (message.type) {
 		case 'snapshot': {
-			const { simulated, online, revision, home, states, unavailable, actions } = message;
-			Object.assign(live, { simulated, online, revision, home, states, unavailable, actions });
+			const { simulated, offline, revision, home, states, unavailable, actions, matter } = message;
+			Object.assign(live, { simulated, offline, revision, home, states, unavailable, actions });
+			live.matter = matter;
 			live.pending = {};
 			live.network = message.network && received(message.network);
 			return;
 		}
-		case 'online':
-			live.online = message.online;
+		case 'offline':
+			live.offline = message.offline;
 			return;
 		case 'network':
 			live.network = received(message.network);
+			return;
+		case 'matter':
+			live.matter = message.matter;
 			return;
 		case 'rejected':
 			live.problem = `Commande refusée : ${message.reason}.`;
@@ -115,6 +124,25 @@ function applyEvent(live: LiveHome, event: Extract<ServerMessage, { type: 'event
 			}
 		}
 	}
+}
+
+/** Un appareil physique et le réseau où il se trouve. */
+export interface Member extends Node {
+	source: Source;
+	/** Unique dans toute la maison, contrairement à l'adresse. */
+	key: string;
+}
+
+/** Les appareils physiques de tous les réseaux. */
+export function membersOf({ network, matter }: LiveHome): Member[] {
+	const from = (source: Source, nodes: Node[] = []) =>
+		nodes.map((node) => ({ ...node, source, key: `${source}/${node.address}` }));
+	return [...from('zigbee', network?.nodes), ...from('matter', matter?.nodes)];
+}
+
+/** Au moins une partie de la maison répond. */
+export function reachable({ simulated, offline, network, matter }: LiveHome): boolean {
+	return simulated || (network ? 1 : 0) + (matter ? 1 : 0) > offline.length;
 }
 
 export function isOn(live: Snapshot, device: string): boolean {

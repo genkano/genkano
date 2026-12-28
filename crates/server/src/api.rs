@@ -13,8 +13,10 @@ use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, delete, get, post, put};
+use rusty_home_link::RequestError;
+use rusty_home_matter::{Code, Request as MatterRequest};
 use rusty_home_model::{Capability, Command, DeviceId, Plan};
-use rusty_home_zigbee::{Request, RequestError};
+use rusty_home_zigbee::Request;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast::error::RecvError;
@@ -77,6 +79,8 @@ pub fn router(api: Api, interface: &Path) -> Router {
         .route("/history", get(history))
         .route("/network", put(open_network))
         .route("/network/{address}", put(rename_node).delete(remove_node))
+        .route("/matter", post(add_matter))
+        .route("/matter/{address}", put(rename_matter).delete(remove_matter))
         .route("/session", get(session).post(log_in).delete(log_out))
         .route("/setup", post(set_up))
         .route("/password", put(change_password))
@@ -135,21 +139,51 @@ impl From<PlanRefused> for Refused {
     }
 }
 
-impl From<RequestError> for Refused {
-    fn from(error: RequestError) -> Self {
-        let (status, reason) = match error {
-            RequestError::Offline => (StatusCode::SERVICE_UNAVAILABLE, "Zigbee2MQTT ne répond pas."),
-            RequestError::UnknownNode => (StatusCode::NOT_FOUND, "Cet appareil n'est plus dans le réseau."),
-            RequestError::InvalidName => (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "Choisis un nom de 1 à 100 caractères, sans + ni #, qui ne finit pas par une barre et un nombre.",
-            ),
-            RequestError::NameTaken => (StatusCode::CONFLICT, "Un autre appareil porte déjà ce nom."),
-            RequestError::Refused => (StatusCode::BAD_GATEWAY, "Zigbee2MQTT n'a pas pu le faire."),
-            RequestError::NoAnswer => (StatusCode::GATEWAY_TIMEOUT, "Aucune réponse n'est arrivée à temps."),
-        };
-        Self(status, reason.into())
-    }
+/// Explique pourquoi une demande sur le réseau Zigbee n'a pas abouti.
+fn zigbee_refusal(error: RequestError) -> Refused {
+    let (status, reason) = match error {
+        RequestError::Offline => (StatusCode::SERVICE_UNAVAILABLE, "Zigbee2MQTT ne répond pas."),
+        RequestError::InvalidName => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Choisis un nom de 1 à 100 caractères, sans + ni #, qui ne finit pas par une barre et un nombre.",
+        ),
+        RequestError::Refused => (StatusCode::BAD_GATEWAY, "Zigbee2MQTT n'a pas pu le faire."),
+        error => return refusal(error),
+    };
+    Refused(status, reason.into())
+}
+
+/// Explique pourquoi une demande sur le réseau Matter n'a pas abouti.
+fn matter_refusal(adding: bool, error: RequestError) -> Refused {
+    let (status, reason) = match error {
+        RequestError::Offline => (StatusCode::SERVICE_UNAVAILABLE, "Le serveur Matter ne répond pas."),
+        RequestError::InvalidName => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Choisis un nom plus court : un appareil Matter en garde 32 lettres au plus, moins avec des accents.",
+        ),
+        RequestError::Refused if adding => (
+            StatusCode::BAD_GATEWAY,
+            "Appareil introuvable ou ajout refusé. Vérifie qu'il est allumé, en mode d'association, et que le code est le sien.",
+        ),
+        RequestError::Refused => (StatusCode::BAD_GATEWAY, "Le serveur Matter n'a pas pu le faire."),
+        error => return refusal(error),
+    };
+    Refused(status, reason.into())
+}
+
+fn refusal(error: RequestError) -> Refused {
+    let (status, reason) = match error {
+        RequestError::Offline => (StatusCode::SERVICE_UNAVAILABLE, "Le réseau ne répond pas."),
+        RequestError::UnknownNode => (StatusCode::NOT_FOUND, "Cet appareil n'est plus dans le réseau."),
+        RequestError::InvalidName => (StatusCode::UNPROCESSABLE_ENTITY, "Choisis un autre nom."),
+        RequestError::NameTaken => (StatusCode::CONFLICT, "Un autre appareil porte déjà ce nom."),
+        RequestError::InvalidCode => {
+            (StatusCode::UNPROCESSABLE_ENTITY, "Ce code n'est pas valide. Vérifie chaque caractère.")
+        }
+        RequestError::Refused => (StatusCode::BAD_GATEWAY, "La demande a été refusée."),
+        RequestError::NoAnswer => (StatusCode::GATEWAY_TIMEOUT, "Aucune réponse n'est arrivée à temps."),
+    };
+    Refused(status, reason.into())
 }
 
 /// Qui fait la demande.
@@ -224,9 +258,19 @@ impl Api {
     /// Change le réseau Zigbee au nom d'un administrateur.
     async fn request(&self, headers: &HeaderMap, request: Request) -> Result<StatusCode, Refused> {
         self.visitor(headers).await?.admin()?;
-        let answer = self.hub.request(request).await;
-        answer
-            .ok_or_else(|| Refused(StatusCode::NOT_FOUND, "La maison simulée n'a pas de réseau Zigbee.".into()))??;
+        let no_network = || Refused(StatusCode::NOT_FOUND, "Cette maison n'a pas de réseau Zigbee.".into());
+        let zigbee = self.hub.zigbee().ok_or_else(no_network)?;
+        zigbee.request(request).await.map_err(zigbee_refusal)?;
+        Ok(StatusCode::NO_CONTENT)
+    }
+
+    /// Change le réseau Matter au nom d'un administrateur.
+    async fn request_matter(&self, headers: &HeaderMap, request: MatterRequest) -> Result<StatusCode, Refused> {
+        self.visitor(headers).await?.admin()?;
+        let no_network = || Refused(StatusCode::NOT_FOUND, "Cette maison n'a pas de réseau Matter.".into());
+        let matter = self.hub.matter().ok_or_else(no_network)?;
+        let adding = matches!(request, MatterRequest::Add(_));
+        matter.request(request).await.map_err(|error| matter_refusal(adding, error))?;
         Ok(StatusCode::NO_CONTENT)
     }
 }
@@ -269,6 +313,36 @@ async fn remove_node(
     headers: HeaderMap,
 ) -> Result<StatusCode, Refused> {
     api.request(&headers, Request::Remove { address, force }).await
+}
+
+#[derive(Deserialize)]
+struct Pairing {
+    code: String,
+}
+
+async fn add_matter(State(api): State<Api>, headers: HeaderMap, body: Bytes) -> Result<StatusCode, Refused> {
+    api.visitor(&headers).await?.admin()?;
+    let Pairing { code } = read(&body)?;
+    let code = Code::new(&code).map_err(|error| matter_refusal(true, error))?;
+    api.request_matter(&headers, MatterRequest::Add(code)).await
+}
+
+async fn rename_matter(
+    State(api): State<Api>,
+    UrlPath(address): UrlPath<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<StatusCode, Refused> {
+    let NewName { name } = read(&body)?;
+    api.request_matter(&headers, MatterRequest::Rename { address, name }).await
+}
+
+async fn remove_matter(
+    State(api): State<Api>,
+    UrlPath(address): UrlPath<String>,
+    headers: HeaderMap,
+) -> Result<StatusCode, Refused> {
+    api.request_matter(&headers, MatterRequest::Remove { address }).await
 }
 
 /// La courbe demandée.

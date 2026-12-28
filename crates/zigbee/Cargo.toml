@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 rumqttc.workspace = true
+rusty-home-link.workspace = true
 rusty-home-model.workspace = true
 serde.workspace = true
 serde_json.workspace = true

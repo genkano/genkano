@@ -1,0 +1,9 @@
+{
+	"name": "maison-matter-virtuelle",
+	"private": true,
+	"type": "module",
+	"dependencies": {
+		"@matter/main": "0.18.2",
+		"matter-server": "1.6.2"
+	}
+}

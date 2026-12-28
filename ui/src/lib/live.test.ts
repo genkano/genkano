@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { gesture, lastPress, describe as text } from './format';
-import { apply, emptyHome, isOn, numberOf, type LiveHome } from './live';
+import { apply, emptyHome, isOn, membersOf, numberOf, reachable, type LiveHome } from './live';
 import type { CommandStatus, HomeEvent, State } from './model';
 
 function lampHome(): LiveHome {
@@ -8,7 +8,7 @@ function lampHome(): LiveHome {
 	apply(live, {
 		type: 'snapshot',
 		simulated: false,
-		online: true,
+		offline: [],
 		revision: 0,
 		home: {
 			floors: [],
@@ -17,7 +17,8 @@ function lampHome(): LiveHome {
 		states: { a: [{ capability: 'power', value: false }] },
 		unavailable: [],
 		actions: {},
-		network: null
+		network: null,
+		matter: null
 	});
 	return live;
 }
@@ -49,6 +50,34 @@ describe('état en direct', () => {
 		command(live, 1, { status: 'confirmed' });
 		expect(live.pending).toEqual({});
 		expect(live.problem).toBeNull();
+	});
+
+	it('réunit les appareils des deux réseaux', () => {
+		const live = lampHome();
+		expect(reachable(live)).toBe(false);
+		const health = {
+			silent: false,
+			last_heard_ms: null,
+			battery: null,
+			weak_battery: false,
+			weak_link: false
+		};
+		const node = {
+			address: '1',
+			name: 'x',
+			product: null,
+			progress: 'ready',
+			devices: [],
+			health
+		} as const;
+		const nodes = [{ ...node, devices: [] }];
+		apply(live, { type: 'network', network: { open_s: null, availability: true, nodes } });
+		apply(live, { type: 'matter', matter: { bluetooth: false, nodes } });
+		expect(membersOf(live).map(({ key }) => key)).toEqual(['zigbee/1', 'matter/1']);
+		apply(live, { type: 'offline', offline: ['matter'] });
+		expect(reachable(live)).toBe(true);
+		apply(live, { type: 'offline', offline: ['zigbee', 'matter'] });
+		expect(reachable(live)).toBe(false);
 	});
 
 	it('compte le temps d’ouverture du réseau avec l’horloge du navigateur', () => {
@@ -83,7 +112,7 @@ describe('état en direct', () => {
 	it('oublie les commandes en attente après une reconnexion', () => {
 		const live = lampHome();
 		command(live, 1, { status: 'sent' });
-		apply(live, { type: 'snapshot', ...lampHome(), network: null });
+		apply(live, { type: 'snapshot', ...lampHome(), network: null, matter: null });
 		expect(live.pending).toEqual({});
 	});
 

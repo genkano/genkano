@@ -5,12 +5,14 @@ use std::fmt;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rumqttc::{AsyncClient, ClientError, Event, EventLoop, MqttOptions, NetworkOptions, Packet, Publish, QoS};
+use rusty_home_link::{Closed, RequestError};
 use rusty_home_model::{Command, CommandId, DeviceId};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{MissedTickBehavior, interval, sleep};
 
-use crate::bridge::{Bridge, Output, Update};
-use crate::network::{Request, RequestError};
+use crate::Update;
+use crate::bridge::{Bridge, Output};
+use crate::network::Request;
 
 const FIRST_RETRY: Duration = Duration::from_secs(1);
 const LONGEST_RETRY: Duration = Duration::from_secs(30);
@@ -64,18 +66,6 @@ impl fmt::Debug for Credentials {
         f.debug_struct("Credentials").field("username", &self.username).finish_non_exhaustive()
     }
 }
-
-/// La connexion est arrêtée.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Closed;
-
-impl fmt::Display for Closed {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("la connexion à Zigbee2MQTT est arrêtée")
-    }
-}
-
-impl std::error::Error for Closed {}
 
 /// Envoie des commandes aux appareils. La connexion s'arrête quand toutes les
 /// copies ont disparu, ou quand plus personne ne reçoit les changements.

@@ -1,6 +1,6 @@
 import { createContext } from 'svelte';
 import { read, request } from './api';
-import { apply, emptyHome } from './live';
+import { apply, emptyHome, reachable } from './live';
 import type { Command, Plan, ServerMessage, Session } from './model';
 
 const FIRST_RETRY = 500;
@@ -26,7 +26,7 @@ export class Connection {
 	admin = $derived(this.session?.status === 'open' || this.account?.role === 'admin');
 
 	/** Les commandes peuvent partir. */
-	ready = $derived(this.status === 'open' && this.live.online);
+	ready = $derived(this.status === 'open' && reachable(this.live));
 
 	#socket: WebSocket | undefined;
 	#timer: ReturnType<typeof setTimeout> | undefined;

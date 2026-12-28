@@ -1,13 +1,13 @@
 <script lang="ts">
 	import { request } from '#lib/api.ts';
 	import { concerns } from '#lib/health.ts';
-	import type { Node } from '#lib/model.ts';
+	import type { Member } from '#lib/live.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
 	import Form from './Form.svelte';
 
 	interface Props {
-		node: Node;
+		node: Member;
 		/** L'appareil vient d'entrer dans le réseau. */
 		fresh?: boolean;
 		/** Il reste à le poser sur le plan. */
@@ -21,7 +21,7 @@
 		joining: 'Reconnaissance en cours, garde l’appareil éveillé',
 		ready: '',
 		failed: 'Reconnaissance échouée. Retire-le, puis recommence près du coordinateur.',
-		unsupported: 'Modèle inconnu de Zigbee2MQTT'
+		unsupported: 'Aucune fonction reconnue'
 	};
 
 	let mode = $state<'closed' | 'rename' | 'remove'>('closed');
@@ -31,10 +31,14 @@
 	/** L'appareil n'a pas pu être retiré normalement. */
 	let stuck = $state(false);
 
-	const path = $derived(`network/${encodeURIComponent(node.address)}`);
+	const matter = $derived(node.source === 'matter');
+	const path = $derived(`${matter ? 'matter' : 'network'}/${encodeURIComponent(node.address)}`);
+	/** La place qu'un appareil Matter garde pour son nom. */
+	const longest = $derived(matter ? 32 : 100);
 	const details = $derived(
 		[
 			node.product,
+			matter && node.devices.length > 1 ? `${node.devices.length} appareils` : '',
 			PROGRESS[node.progress],
 			node.health.battery === null ? '' : `Pile ${node.health.battery}\u00a0%`
 		]
@@ -60,7 +64,8 @@
 		busy = true;
 		problem = await request('DELETE', stuck ? `${path}?force=true` : path);
 		busy = false;
-		if (problem) stuck = true;
+		// Le serveur Matter oublie de lui-même un appareil qui ne répond pas.
+		if (problem) stuck = !matter;
 		else mode = 'closed';
 	}
 </script>
@@ -97,7 +102,7 @@
 
 	{#if mode === 'rename'}
 		<Form action="Enregistrer le nom" onsubmit={rename}>
-			<Field label="Nom" autocomplete="off" maxlength={100} bind:value={name} />
+			<Field label="Nom" autocomplete="off" maxlength={longest} bind:value={name} />
 		</Form>
 		<Button variant="outlined" onclick={() => choose('closed')}>Annuler</Button>
 	{:else if mode === 'remove'}
@@ -105,6 +110,12 @@
 			{#if stuck}
 				{problem} Tu peux l’oublier quand même. S’il fonctionne encore, réinitialise-le ensuite, car il
 				garde la clé du réseau.
+			{:else if matter}
+				{problem}
+				{node.name} quittera la maison. Pour le reprendre, il faudra l’ajouter de nouveau avec un code.
+				{#if node.health.silent}
+					Comme il ne répond pas, il gardera ses anciens réglages : réinitialise-le ensuite.
+				{/if}
 			{:else}
 				{node.name} quittera le réseau Zigbee. Pour le reprendre, il faudra l’ajouter de nouveau.
 			{/if}

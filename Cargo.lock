@@ -1091,6 +1091,29 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
+name = "rusty-home-link"
+version = "0.1.0"
+dependencies = [
+ "rusty-home-model",
+ "serde",
+]
+
+[[package]]
+name = "rusty-home-matter"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "rusty-home-link",
+ "rusty-home-model",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-tungstenite 0.30.0",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "rusty-home-model"
 version = "0.1.0"
 dependencies = [
@@ -1112,6 +1135,8 @@ dependencies = [
  "rumqttc",
  "rusqlite",
  "rustls-pki-types",
+ "rusty-home-link",
+ "rusty-home-matter",
  "rusty-home-model",
  "rusty-home-sim",
  "rusty-home-zigbee",
@@ -1139,6 +1164,7 @@ name = "rusty-home-zigbee"
 version = "0.1.0"
 dependencies = [
  "rumqttc",
+ "rusty-home-link",
  "rusty-home-model",
  "serde",
  "serde_json",

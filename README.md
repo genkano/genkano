@@ -2,7 +2,7 @@
 
 Domotique locale en Rust, pilotée depuis le plan de la maison.
 
-Le projet en est à la phase 2 : l'interface pilote une maison simulée ou les appareils d'un Zigbee2MQTT. Le plan se dessine dans l'interface, un administrateur y ajoute, renomme et retire les appareils Zigbee, et des comptes locaux protègent la maison.
+Le projet en est à la phase 2 : l'interface pilote une maison simulée, les appareils d'un Zigbee2MQTT ou ceux d'un serveur Matter. Le plan se dessine dans l'interface, un administrateur y ajoute, renomme et retire les appareils, et des comptes locaux protègent la maison.
 
 - [Plan du projet](https://claude.ai/artifact/HbXZ3NfP6H2QoCuydKLMow)
 - [Maquettes, direction Plan vivant](https://claude.ai/artifact/SA1jmuQwtnKMBAQBeTsMHF)
@@ -24,7 +24,15 @@ cargo run --release -p rusty-home-server -- --zigbee2mqtt adresse-du-courtier
 
 Si le courtier est Mosquitto, ajouter `set_tcp_nodelay true` à sa configuration : sinon, il retient les changements d'état jusqu'à 40 ms.
 
-Le programme affiche alors un code : l'interface le demande pour créer le premier compte, administrateur. Un administrateur dessine le plan et gère les comptes, un membre pilote la maison. La maison simulée n'a pas de compte.
+Pour relier des appareils Matter, installer [matterjs-server](https://github.com/matter-js/matterjs-server), le serveur Matter de l'Open Home Foundation, sur une machine reliée en IPv6 au réseau de la maison :
+
+```sh
+cargo run --release -p rusty-home-server -- --matter adresse-du-serveur
+```
+
+Son port habituel est 5580, et les deux options vont ensemble. Ce serveur n'a pas de mot de passe : ne pas l'ouvrir au-delà de la machine ou d'un réseau de confiance. Sans Bluetooth, il n'ajoute que des appareils déjà présents sur le réseau, partagés depuis une autre application.
+
+Avec de vrais appareils, le programme affiche un code : l'interface le demande pour créer le premier compte, administrateur. Un administrateur dessine le plan et gère les comptes, un membre pilote la maison. La maison simulée n'a pas de compte.
 
 Le plan, les comptes et l'historique sont gardés dans `rusty-home.db`, dans le dossier courant ; `--donnees` choisit un autre fichier. Celui de la maison simulée est oublié à l'arrêt.
 
@@ -49,6 +57,8 @@ cargo run -p rusty-home-zigbee --example ecouter -- adresse-du-courtier
 
 | Dossier | Contenu |
 | --- | --- |
+| `crates/link` | Ce que partagent Zigbee et Matter : changements, appareils physiques, santé et suivi des commandes |
+| `crates/matter` | Connexion à matterjs-server : appareils, ponts, valeurs, commandes, ajout et retrait, reconnexion |
 | `crates/model` | Plan, pièces, appareils, capacités, états, commandes et événements |
 | `crates/server` | Programme `rusty-home` : état de la maison, comptes, sauvegarde SQLite, historique, connexion chiffrée, API `/api/v1` et interface |
 | `crates/sim` | Maison simulée de 20 pièces et 549 entités, toujours identique pour une même graine |
@@ -63,8 +73,15 @@ Les distances du plan sont en centimètres et les températures en dixièmes de 
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo test --workspace -- --ignored # avec Mosquitto installé
+cargo test --workspace -- --ignored # avec Mosquitto et les paquets de l'essai Matter
 cd ui && npm run lint && npm run check && npm test && npm run build
+```
+
+L'essai Matter, dans `crates/server/tests/matter.rs`, ajoute, pilote et retire des appareils virtuels avec le vrai matterjs-server. Il tourne aussi avec `--ignored`, une fois ses paquets installés :
+
+```sh
+npm ci --prefix crates/matter/tests/maison
+cargo test -p rusty-home-server --test matter -- --ignored
 ```
 
 Les essais de panne, dans `crates/server/tests/failures.rs`, coupent le courtier, le réseau, Zigbee2MQTT et le courant, puis vérifient que la maison se rétablit seule. Ils demandent `mosquitto` :

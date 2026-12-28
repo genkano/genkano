@@ -1,7 +1,7 @@
 //! La santé d'un appareil du réseau : son silence, sa pile et son lien radio.
 
+use rusty_home_link::Health;
 use rusty_home_model::Percent;
-use serde::Serialize;
 use serde_json::{Map, Value};
 
 /// Sans contrôle par Zigbee2MQTT, un appareil est muet après ce silence. C'est
@@ -14,22 +14,6 @@ const BATTERY: (f64, f64) = (15.0, 20.0);
 const LINK: (f64, f64) = (40.0, 55.0);
 /// Le poids d'un nouveau message dans la qualité moyenne du lien.
 const LINK_WEIGHT: f64 = 0.2;
-
-/// La santé d'un appareil physique.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
-pub struct Health {
-    /// L'appareil ne donne plus signe de vie.
-    pub silent: bool,
-    /// Le dernier message d'un appareil muet, en millisecondes depuis l'époque
-    /// Unix. Absent s'il n'a rien envoyé depuis le démarrage.
-    pub last_heard_ms: Option<u64>,
-    /// La charge de sa pile, s'il en a une et qu'il la mesure.
-    pub battery: Option<Percent>,
-    /// La pile est à changer.
-    pub weak_battery: bool,
-    /// Le lien radio risque de se couper.
-    pub weak_link: bool,
-}
 
 /// Suit la santé d'un appareil, message après message.
 #[derive(Default)]

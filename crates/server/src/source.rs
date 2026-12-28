@@ -1,18 +1,19 @@
-//! D'où viennent les appareils : une maison simulée ou Zigbee2MQTT.
+//! D'où viennent les appareils : une maison simulée, ou Zigbee2MQTT et un serveur Matter.
 
 use std::collections::BTreeMap;
 use std::error::Error;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use rusty_home_model::{CommandId, DeviceStates};
+use rusty_home_link::Update;
+use rusty_home_model::DeviceStates;
 use rusty_home_sim::SimulatedHome;
-use rusty_home_zigbee::{Config, Update, connect};
 use tokio::sync::mpsc;
 use tokio::time::{MissedTickBehavior, interval};
 
 use crate::Hub;
 use crate::history::{Measure, Recorder, measured, record};
+use crate::hub::SourceNetwork;
 use crate::store::{Store, StoreError};
 
 const QUEUE: usize = 256;
@@ -80,34 +81,35 @@ pub fn simulate() -> Result<Arc<Hub>, Box<dyn Error>> {
             };
             let Some(hub) = shared.upgrade() else { return };
             for event in events {
-                hub.apply(Update::Event(event));
+                hub.apply(rusty_home_zigbee::Update::Event(event));
             }
         }
     });
     Ok(hub)
 }
 
-/// Relie les appareils d'un Zigbee2MQTT et les pose sur le plan enregistré.
-pub fn zigbee(config: Config, store: Arc<Store>) -> Result<Arc<Hub>, StoreError> {
-    let (commands, mut requested) = mpsc::channel(QUEUE);
-    let (zigbee, mut updates) = connect(config);
-    let hub = Arc::new(Hub::real(store, commands, Some(zigbee.clone()))?);
-    tokio::spawn(async move {
-        let mut next = 1;
-        while let Some((device, command)) = requested.recv().await {
-            if zigbee.send(CommandId(next), device, command).await.is_err() {
-                return;
-            }
-            next += 1;
-        }
-    });
+/// Relie de vrais appareils et les pose sur le plan enregistré.
+pub fn real(
+    zigbee: Option<rusty_home_zigbee::Config>,
+    matter: Option<rusty_home_matter::Config>,
+    store: Arc<Store>,
+) -> Result<Arc<Hub>, StoreError> {
+    let (zigbee, zigbee_updates) = zigbee.map(rusty_home_zigbee::connect).unzip();
+    let (matter, matter_updates) = matter.map(rusty_home_matter::connect).unzip();
+    let hub = Arc::new(Hub::real(store, zigbee, matter)?);
     tokio::spawn(record(Arc::downgrade(&hub)));
-    let shared = Arc::downgrade(&hub);
-    tokio::spawn(async move {
-        while let Some(update) = updates.recv().await {
-            let Some(hub) = shared.upgrade() else { return };
-            hub.apply(update);
-        }
-    });
+    if let Some(updates) = zigbee_updates {
+        tokio::spawn(follow(Arc::downgrade(&hub), updates));
+    }
+    if let Some(updates) = matter_updates {
+        tokio::spawn(follow(Arc::downgrade(&hub), updates));
+    }
     Ok(hub)
+}
+
+async fn follow<N: SourceNetwork>(hub: Weak<Hub>, mut updates: mpsc::Receiver<Update<N>>) {
+    while let Some(update) = updates.recv().await {
+        let Some(hub) = hub.upgrade() else { return };
+        hub.apply(update);
+    }
 }
