@@ -19,6 +19,8 @@ export type State =
 	  };
 
 export type Capability = State['capability'];
+export type SwitchCapability = Extract<State, { value: boolean }>['capability'];
+export type NumberCapability = Extract<State, { value: number }>['capability'];
 
 export interface Position {
 	x: number;
@@ -61,7 +63,16 @@ export interface Snapshot {
 	states: Record<string, State[]>;
 }
 
-export type Command = { command: 'set_power'; value: boolean };
+export type Command =
+	| { command: 'set_power' | 'set_lock'; value: boolean }
+	| {
+			command:
+				| 'set_brightness'
+				| 'set_color_temperature'
+				| 'set_cover_position'
+				| 'set_target_temperature';
+			value: number;
+	  };
 
 export type CommandStatus =
 	{ status: 'requested' | 'sent' | 'confirmed' } | { status: 'failed'; reason: string };

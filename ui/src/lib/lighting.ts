@@ -1,5 +1,5 @@
-import { brightnessOf, isOn, type LiveHome } from './live';
-import type { Position } from './model';
+import { isOn, numberOf, type LiveHome } from './live';
+import type { Position, Rect } from './model';
 
 export interface Lamp {
 	id: string;
@@ -27,7 +27,7 @@ export function lampsOf(live: LiveHome): Lamp[] {
 			room: placement.room,
 			position: placement.position,
 			on: isOn(live, id),
-			brightness: brightnessOf(live, id),
+			brightness: numberOf(live, id, 'brightness') ?? 0,
 			available: !live.unavailable.includes(id),
 			busy: busy.has(id)
 		};
@@ -47,6 +47,11 @@ export const MIN_LIGHT_SHARE = 70;
 /** Part de la couleur lumière dans le fond de la pièce, en pourcentage. */
 export function lightShare(light: number): number {
 	return light === 0 ? 0 : MIN_LIGHT_SHARE + (light * (100 - MIN_LIGHT_SHARE)) / 100;
+}
+
+/** Portée du halo d'une lampe, selon sa luminosité et la taille de la pièce. */
+export function glowRadius(area: Rect, lamp: Lamp): number {
+	return lamp.on ? Math.max(area.width, area.length) * (0.25 + lamp.brightness / 250) : 0;
 }
 
 /** Résumé en une phrase de l'éclairage de la maison. */

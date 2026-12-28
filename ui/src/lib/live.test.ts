@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { describe as text } from './format';
-import { apply, brightnessOf, emptyHome, isOn, type LiveHome } from './live';
+import { apply, emptyHome, isOn, numberOf, type LiveHome } from './live';
 import type { CommandStatus, HomeEvent } from './model';
 
 function lampHome(): LiveHome {
@@ -36,7 +36,7 @@ describe('état en direct', () => {
 		send(live, { ...change, data: { capability: 'power', value: true } });
 		expect(live.states.a).toHaveLength(2);
 		expect(isOn(live, 'a')).toBe(true);
-		expect(brightnessOf(live, 'a')).toBe(40);
+		expect(numberOf(live, 'a', 'brightness')).toBe(40);
 	});
 
 	it('suit une commande jusqu’à sa confirmation', () => {

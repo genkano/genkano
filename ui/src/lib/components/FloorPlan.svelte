@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { lightShare, roomLight, type Lamp } from '#lib/lighting.ts';
+	import { glowRadius, lightShare, roomLight, type Lamp } from '#lib/lighting.ts';
 	import type { Floor, Room } from '#lib/model.ts';
-	import LampIcon from './LampIcon.svelte';
+	import Icon from './Icon.svelte';
 
 	interface Props {
 		floor: Floor;
@@ -33,10 +33,6 @@
 	);
 
 	const percent = (part: number, whole: number) => `${(part / whole) * 100}%`;
-
-	/** Portée du halo d'une lampe, selon sa luminosité et la taille de la pièce. */
-	const reach = ({ area }: Room, lamp: Lamp) =>
-		lamp.on ? Math.max(area.width, area.length) * (0.25 + lamp.brightness / 250) : 0;
 </script>
 
 <section aria-label={floor.name} style:aspect-ratio="{floor.width} / {floor.length}">
@@ -46,7 +42,11 @@
 			<rect class="floor" {x} {y} {width} height={length} style:--share="{share}%" />
 			<g clip-path="url(#{uid}-{room.id})">
 				{#each lamps as lamp (lamp.id)}
-					<circle cx={lamp.position.x} cy={lamp.position.y} style:r="{reach(room, lamp)}px" />
+					<circle
+						cx={lamp.position.x}
+						cy={lamp.position.y}
+						style:r="{glowRadius(room.area, lamp)}px"
+					/>
 				{/each}
 			</g>
 		{/each}
@@ -74,7 +74,7 @@
 					aria-label="Lumière, {room.name}"
 					onclick={() => ontoggle(room, light === 0)}
 				>
-					<LampIcon />
+					<Icon name="lamp" />
 				</button>
 			{/if}
 		</div>

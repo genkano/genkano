@@ -2,17 +2,18 @@
 	interface Props {
 		label: string;
 		value: string;
+		disabled?: boolean;
 		onchange: (direction: 1 | -1) => void;
 	}
 
-	let { label, value, onchange }: Props = $props();
+	let { label, value, disabled = false, onchange }: Props = $props();
 </script>
 
 <div role="group" aria-label={label}>
 	<p>{label}</p>
-	<button type="button" aria-label="Réduire" onclick={() => onchange(-1)}>−</button>
+	<button type="button" {disabled} aria-label="Réduire" onclick={() => onchange(-1)}>−</button>
 	<output>{value}</output>
-	<button type="button" aria-label="Agrandir" onclick={() => onchange(1)}>+</button>
+	<button type="button" {disabled} aria-label="Agrandir" onclick={() => onchange(1)}>+</button>
 </div>
 
 <style>
@@ -38,6 +39,11 @@
 		color: var(--on-panel);
 		font-size: var(--text-l);
 		font-weight: var(--bold);
+	}
+
+	button:disabled {
+		opacity: 0.55;
+		cursor: default;
 	}
 
 	button:focus-visible {

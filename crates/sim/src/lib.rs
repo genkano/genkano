@@ -126,7 +126,16 @@ impl SimulatedHome {
             let reason = "L'appareil ne répond pas".to_owned();
             self.advance(&mut record, CommandStatus::Failed { reason }, &mut events);
         } else {
-            events.extend(self.report(device, command.target_state()));
+            // Comme une vraie lampe : régler la luminosité allume, zéro éteint.
+            let states = match command {
+                Command::SetBrightness(Percent::MIN) => vec![State::Power(false)],
+                Command::SetBrightness(_) => vec![State::Power(true), command.target_state()],
+                _ => vec![command.target_state()],
+            };
+            let known = self.home.device(device).map(|device| device.capabilities.clone()).unwrap_or_default();
+            for state in states.into_iter().filter(|state| known.contains(&state.capability())) {
+                events.extend(self.report(device, state));
+            }
             self.advance(&mut record, CommandStatus::Confirmed, &mut events);
         }
         Ok(events)

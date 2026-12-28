@@ -35,13 +35,15 @@ export class Connection {
 		return () => this.#close();
 	}
 
+	/** Envoie une commande et oublie le problème précédent. */
 	send(device: string, command: Command) {
-		if (this.ready) this.#socket?.send(JSON.stringify({ device, ...command }));
+		if (!this.ready) return;
+		this.live.problem = null;
+		this.#socket?.send(JSON.stringify({ device, ...command }));
 	}
 
 	/** Allume ou éteint un appareil. */
 	power(device: string, on: boolean) {
-		this.live.problem = null;
 		this.send(device, { command: 'set_power', value: on });
 	}
 

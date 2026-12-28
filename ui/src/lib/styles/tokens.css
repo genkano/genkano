@@ -23,6 +23,9 @@
 	--on-panel: #ffffff;
 	--on-panel-quiet: #d9d2f7;
 	--track: #6457ab;
+	/* Du blanc chaud au blanc froid */
+	--white-warm: #ffb45c;
+	--white-cool: #cfe4ff;
 	--action: light-dark(#2a1f66, #f5c535);
 	--on-action: light-dark(#ffffff, #2a1f66);
 

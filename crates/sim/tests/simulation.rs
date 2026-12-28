@@ -79,3 +79,16 @@ fn the_interface_demo_is_up_to_date() {
     let command = "cargo run -p rusty-home-sim -- maison > ui/src/lib/demo/home.json";
     assert!(demo == simulation(1).snapshot(), "démo périmée, relancer : {command}");
 }
+
+#[test]
+fn brightness_switches_the_lamp() {
+    let mut home = simulation(1);
+    let lamp = DeviceId::new("salon.plafonnier").unwrap();
+    let level = Percent::new(40).unwrap();
+    home.execute(&lamp, Command::SetPower(false)).unwrap();
+    home.execute(&lamp, Command::SetBrightness(level)).unwrap();
+    assert_eq!(home.state(&lamp, Capability::Power), Some(State::Power(true)));
+    home.execute(&lamp, Command::SetBrightness(Percent::MIN)).unwrap();
+    assert_eq!(home.state(&lamp, Capability::Power), Some(State::Power(false)));
+    assert_eq!(home.state(&lamp, Capability::Brightness), Some(State::Brightness(level)));
+}

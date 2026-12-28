@@ -1,4 +1,4 @@
-import type { ServerMessage, Snapshot } from './model';
+import type { NumberCapability, ServerMessage, Snapshot, SwitchCapability } from './model';
 
 /** La maison telle que le serveur la décrit. */
 export interface LiveHome extends Snapshot {
@@ -77,14 +77,30 @@ function applyEvent(live: LiveHome, event: Extract<ServerMessage, { type: 'event
 	}
 }
 
-export function isOn({ states }: Snapshot, device: string): boolean {
-	return (states[device] ?? []).some((state) => state.capability === 'power' && state.value);
+export function isOn(live: Snapshot, device: string): boolean {
+	return switchOf(live, device, 'power') ?? false;
 }
 
-/** La luminosité réglée, ou 0 si la lampe ne l'a pas encore donnée. */
-export function brightnessOf({ states }: Snapshot, device: string): number {
+/** Une valeur vraie ou fausse, ou `undefined` si l'appareil ne l'a pas encore donnée. */
+export function switchOf(
+	{ states }: Snapshot,
+	device: string,
+	capability: SwitchCapability
+): boolean | undefined {
 	for (const state of states[device] ?? []) {
-		if (state.capability === 'brightness') return state.value;
+		if (state.capability === capability) return state.value as boolean;
 	}
-	return 0;
+	return undefined;
+}
+
+/** Une mesure ou un réglage, ou `undefined` si l'appareil ne l'a pas encore donné. */
+export function numberOf(
+	{ states }: Snapshot,
+	device: string,
+	capability: NumberCapability
+): number | undefined {
+	for (const state of states[device] ?? []) {
+		if (state.capability === capability) return state.value as number;
+	}
+	return undefined;
 }

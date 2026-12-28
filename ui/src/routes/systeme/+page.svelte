@@ -1,6 +1,6 @@
 <script lang="ts">
 	import Button from '#lib/components/Button.svelte';
-	import Dimmer from '#lib/components/Dimmer.svelte';
+	import Slider from '#lib/components/Slider.svelte';
 
 	const colors = [
 		{ name: 'ground', text: 'ink', use: 'Fond de l’écran' },
@@ -70,7 +70,14 @@
 
 	<section>
 		<h2>Commandes</h2>
-		<Dimmer label="Lampadaire" bind:value={brightness} />
+		<div class="panel">
+			<Slider
+				label="Lampadaire"
+				value={brightness}
+				text={brightness === 0 ? 'Éteint' : `${brightness} %`}
+				onchange={(value) => (brightness = value)}
+			/>
+		</div>
 		<div class="buttons">
 			<Button onclick={() => (brightness = 100)}>Plein feu</Button>
 			<Button variant="outlined" onclick={() => (brightness = 0)}>Éteindre</Button>
@@ -133,6 +140,13 @@
 	.space span {
 		height: var(--space-4);
 		background: var(--ink);
+	}
+
+	.panel {
+		padding: var(--space-5);
+		border-radius: var(--radius);
+		background: var(--panel);
+		color: var(--on-panel);
 	}
 
 	.buttons {
