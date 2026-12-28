@@ -15,7 +15,7 @@ axum = { version = "0.8", default-features = false, features = ["http1", "query"
 axum-server = { version = "0.9", features = ["tls-rustls-ring"] }
 chrono = { version = "0.4", default-features = false }
 getrandom = "0.4"
-jiff = { version = "1.1", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always", "tzdb-zoneinfo"] }
+jiff = { version = "1.1", default-features = false, features = ["serde", "std", "tz-system", "tzdb-bundle-always", "tzdb-zoneinfo"] }
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 rusty-home-automation = { path = "crates/automation" }

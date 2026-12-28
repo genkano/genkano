@@ -8,7 +8,7 @@ use rusqlite::{Connection, ErrorCode, OptionalExtension};
 use rusty_home_model::Plan;
 use thiserror::Error;
 
-const VERSION: i64 = 5;
+const VERSION: i64 = 6;
 
 /// La sauvegarde ne peut pas être lue ou écrite.
 #[derive(Debug, Error)]
@@ -140,6 +140,17 @@ impl Store {
                 ) STRICT;
                 ALTER TABLE account ADD COLUMN home INTEGER NOT NULL DEFAULT 1 CHECK (home IN (0, 1));
                 PRAGMA user_version = 5;",
+            )?;
+            change.commit()?;
+        }
+        if version < 6 {
+            let change = connection.transaction()?;
+            change.execute_batch(
+                "CREATE TABLE pending (
+                    automation INTEGER PRIMARY KEY REFERENCES automation (id) ON DELETE CASCADE,
+                    data TEXT NOT NULL
+                ) STRICT;
+                PRAGMA user_version = 6;",
             )?;
             change.commit()?;
         }

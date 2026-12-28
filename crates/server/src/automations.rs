@@ -1,18 +1,19 @@
 //! Les automatisations : leur sauvegarde, leur horloge et l'envoi de leurs commandes.
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use jiff::Timestamp;
 use rusqlite::OptionalExtension;
 use rusty_home_automation::{
-    Automation, AutomationId, Calendar, Effect, Engine, Now, Place, Scene, SceneCommand, SceneId, Skip,
+    Automation, AutomationId, Calendar, Effect, Engine, Now, Pending, Place, Scene, SceneCommand, SceneId, Skip,
 };
 use rusty_home_model::{Command, DeviceId};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio::sync::{mpsc, watch};
-use tokio::time::{Instant, sleep_until};
+use tokio::time::{Instant, sleep, sleep_until};
 
 use crate::Hub;
 use crate::store::{Store, StoreError};
@@ -20,6 +21,11 @@ use crate::store::{Store, StoreError};
 /// Commandes en attente d'envoi. Au-delà, les suivantes sont perdues : la
 /// maison ne s'arrête jamais pour attendre une automatisation.
 const QUEUE: usize = 1024;
+/// Temps entre deux écritures des attentes, pour ménager la carte SD.
+const SAVE_GAP: Duration = Duration::from_secs(1);
+
+/// Les attentes de chaque automatisation.
+type AllPending = BTreeMap<AutomationId, Pending>;
 
 /// Une commande demandée par une automatisation.
 struct Order {
@@ -33,19 +39,25 @@ pub(crate) struct Automations {
     origin: Instant,
     orders: mpsc::Sender<Order>,
     wake: watch::Sender<Option<Instant>>,
+    pending: watch::Sender<AllPending>,
 }
 
 /// L'autre côté, suivi par [`follow_automations`].
 pub(crate) struct Orders {
     orders: mpsc::Receiver<Order>,
     wake: watch::Receiver<Option<Instant>>,
+    pending: watch::Receiver<AllPending>,
 }
 
 impl Automations {
     pub(crate) fn new() -> (Self, Orders) {
         let (orders, received) = mpsc::channel(QUEUE);
         let (wake, woken) = watch::channel(None);
-        (Self { origin: Instant::now(), orders, wake }, Orders { orders: received, wake: woken })
+        let (pending, changed) = watch::channel(AllPending::new());
+        (
+            Self { origin: Instant::now(), orders, wake, pending },
+            Orders { orders: received, wake: woken, pending: changed },
+        )
     }
 
     pub(crate) fn now(&self) -> Now {
@@ -77,11 +89,20 @@ impl Automations {
         }
         let next = engine.next_wake().map(|at_ms| self.origin + Duration::from_millis(at_ms));
         self.wake.send_if_modified(|wake| std::mem::replace(wake, next) != next);
+        let pending = engine.pending();
+        self.pending.send_if_modified(|known| {
+            let changed = *known != pending;
+            *known = pending;
+            changed
+        });
     }
 }
 
 /// Envoie les commandes et réveille le moteur, jusqu'à la fin de la maison.
-pub(crate) async fn follow_automations(hub: Weak<Hub>, Orders { mut orders, mut wake }: Orders) {
+pub(crate) async fn follow_automations(hub: Weak<Hub>, Orders { mut orders, mut wake, pending }: Orders) {
+    if let Some(hub) = hub.upgrade() {
+        tokio::spawn(save_pending(Arc::clone(hub.store()), pending));
+    }
     loop {
         let next = *wake.borrow_and_update();
         let order = tokio::select! {
@@ -104,6 +125,17 @@ pub(crate) async fn follow_automations(hub: Weak<Hub>, Orders { mut orders, mut 
                 }
             }
         }
+    }
+}
+
+/// Écrit les attentes à chaque changement, jusqu'à la fin de la maison.
+async fn save_pending(store: Arc<Store>, mut pending: watch::Receiver<AllPending>) {
+    while pending.changed().await.is_ok() {
+        let current = pending.borrow_and_update().clone();
+        if let Err(error) = store.save_pending(current).await {
+            tracing::error!(%error, "attentes des automatisations non enregistrées");
+        }
+        sleep(SAVE_GAP).await;
     }
 }
 
@@ -159,8 +191,15 @@ impl Store {
     ) -> Result<bool, StoreError> {
         let definition = serde_json::to_string(item)?;
         self.run(move |connection| {
+            let change = connection.transaction()?;
             let query = format!("UPDATE {} SET definition = ?2 WHERE id = ?1", shelf.table());
-            Ok(connection.execute(&query, (id, definition))? > 0)
+            let known = change.execute(&query, (id, definition))? > 0;
+            if let Shelf::Automations = shelf {
+                // Une attente n'a de sens qu'avec sa définition.
+                change.execute("DELETE FROM pending WHERE automation = ?1", [id])?;
+            }
+            change.commit()?;
+            Ok(known)
         })
         .await
     }
@@ -169,6 +208,34 @@ impl Store {
     pub(crate) async fn remove(self: &Arc<Self>, shelf: Shelf, id: i64) -> Result<bool, StoreError> {
         self.run(move |connection| {
             Ok(connection.execute(&format!("DELETE FROM {} WHERE id = ?1", shelf.table()), [id])? > 0)
+        })
+        .await
+    }
+
+    /// Les attentes au moment de l'arrêt. Une seule illisible est oubliée.
+    pub(crate) fn pending(&self) -> Result<AllPending, StoreError> {
+        let connection = self.connection();
+        let mut rows = connection.prepare("SELECT automation, data FROM pending")?;
+        let rows = rows.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        let rows: Vec<(i64, String)> = rows.collect::<Result<_, _>>()?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|(id, data)| Some((AutomationId(id), serde_json::from_str(&data).ok()?)))
+            .collect())
+    }
+
+    async fn save_pending(self: &Arc<Self>, pending: AllPending) -> Result<(), StoreError> {
+        self.run(move |connection| {
+            let change = connection.transaction()?;
+            change.execute("DELETE FROM pending", [])?;
+            for (id, pending) in pending {
+                // L'automatisation a pu être effacée entre-temps.
+                change.execute(
+                    "INSERT INTO pending (automation, data) SELECT id, ?2 FROM automation WHERE id = ?1",
+                    (id.0, serde_json::to_string(&pending)?),
+                )?;
+            }
+            Ok(change.commit()?)
         })
         .await
     }
@@ -390,5 +457,24 @@ mod tests {
         hub.remove_automation(1).await.unwrap();
         hub.remove_scene(1).await.unwrap();
         assert!(matches!(hub.run_scene(1).await, Err(ChangeRefused::Unknown)));
+    }
+
+    #[tokio::test]
+    async fn pending_waits_follow_their_automation() {
+        let store = Arc::new(Store::open(":memory:".as_ref()).unwrap());
+        let automation = automation("Attendre", json!({"do": "wait", "seconds": 60}));
+        let id = store.add(Shelf::Automations, &automation).await.unwrap();
+        let one = r#"{"runs":[{"index":1,"until":"2026-01-05T06:00:00Z"}],"held":[],"waiting":0}"#;
+        let one: Pending = serde_json::from_str(one).unwrap();
+        // La seconde a été effacée entre-temps.
+        let all = AllPending::from([(AutomationId(id), one.clone()), (AutomationId(id + 1), one.clone())]);
+        store.save_pending(all.clone()).await.unwrap();
+        assert_eq!(store.pending().unwrap(), AllPending::from([(AutomationId(id), one)]));
+
+        store.change(Shelf::Automations, id, &automation).await.unwrap();
+        assert!(store.pending().unwrap().is_empty());
+        store.save_pending(all).await.unwrap();
+        store.remove(Shelf::Automations, id).await.unwrap();
+        assert!(store.pending().unwrap().is_empty());
     }
 }

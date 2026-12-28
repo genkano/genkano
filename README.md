@@ -102,7 +102,7 @@ curl http://127.0.0.1:8420/api/v1/automations --data '{
 
 Sans endroit, les horaires suivent l'heure de la machine et ceux du soleil ne se lancent pas. Personne ne détecte encore les départs : chacun annonce le sien. Un horaire manqué pendant un arrêt ou une veille est perdu.
 
-Un redémarrage du serveur interrompt les automatisations en cours. `crates/automation/src/definition.rs` décrit tous les champs.
+Une attente survit à un redémarrage du serveur ou à une coupure de courant. Elle continue une fois les appareils revenus, après dix secondes pour recevoir leurs valeurs, ou au bout de cinq minutes s'il en manque. Une attente finie depuis plus de 24 heures est abandonnée, et une automatisation modifiée repart de zéro. Une attente commencée moins d'une seconde avant la coupure peut être perdue. `crates/automation/src/definition.rs` décrit tous les champs.
 
 Pour travailler sur l'interface, laisser le serveur ouvert et lancer `npm run dev` dans `ui`. Deux autres commandes aident à chercher un problème :
 

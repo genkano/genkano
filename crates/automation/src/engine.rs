@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::calendar::Calendar;
 use crate::definition::{Action, Automation, Condition, Mode, Trigger};
+use crate::pending::{Alarm, Paused, Pending};
 use crate::scene::{Scene, SceneId};
 
 /// Au-delà de `BURST` lancements en `BURST_MS`, deux automatisations se
@@ -164,7 +165,7 @@ struct Watch {
     /// Le dernier résultat du test, ou `None` avant la première valeur.
     met: Option<bool>,
     /// Le moment où le test aura été vrai assez longtemps.
-    due: Option<u64>,
+    due: Option<Alarm>,
     /// Le prochain passage d'un horaire.
     next: Option<Timestamp>,
 }
@@ -184,7 +185,7 @@ impl Watch {
     }
 
     /// Indique si le déclencheur se lance maintenant.
-    fn observe(&mut self, trigger: &Trigger, change: Change<'_>, now_ms: u64) -> bool {
+    fn observe(&mut self, trigger: &Trigger, change: Change<'_>, now: Now) -> bool {
         let (met, held) = match (trigger, change) {
             (Trigger::Presence { home, held_s }, Change::Presence(occupied)) => (occupied == *home, held_s),
             (Trigger::Action { device, action }, Change::Event(event)) => {
@@ -201,7 +202,7 @@ impl Watch {
             }
             (Trigger::Availability { device, available, held_s }, Change::Event(event)) if *device == event.device => {
                 match event.kind {
-                    EventKind::AvailabilityChanged(now) => (now == *available, held_s),
+                    EventKind::AvailabilityChanged(current) => (current == *available, held_s),
                     _ => return false,
                 }
             }
@@ -214,7 +215,7 @@ impl Watch {
         if !met || before != Some(false) {
             return false;
         }
-        self.due = held.map(|held| now_ms + held.as_ms());
+        self.due = held.map(|held| Alarm::new(now, held.as_ms()));
         self.due.is_none()
     }
 }
@@ -222,7 +223,7 @@ impl Watch {
 /// Une exécution en attente.
 struct Run {
     step: usize,
-    wake: u64,
+    wake: Alarm,
 }
 
 struct Loaded {
@@ -309,7 +310,7 @@ impl Loaded {
                     })),
                 },
                 Step::Wait(duration) => {
-                    self.runs.push(Run { step, wake: around.now.ms + duration });
+                    self.runs.push(Run { step, wake: Alarm::new(around.now, *duration) });
                     return;
                 }
                 Step::Unless(condition, target) => {
@@ -330,19 +331,64 @@ impl Loaded {
             if passed {
                 watch.next = next_passage(&self.automation.triggers[index], around.calendar, wall);
             }
-            if passed || watch.due.take_if(|due| *due <= ms).is_some() {
+            if passed || watch.due.take_if(|due| due.at <= ms).is_some() {
                 self.trigger(id, around, out);
             }
         }
         // La plus ancienne d'abord. Une exécution qui continue attend au moins
         // une seconde de plus : la boucle se termine.
-        while let Some(index) = self.runs.iter().position(|run| run.wake <= ms) {
+        while let Some(index) = self.runs.iter().position(|run| run.wake.at <= ms) {
             let run = self.runs.remove(index);
             self.advance(id, run.step, around, out);
         }
         while self.waiting > 0 && self.runs.is_empty() {
             self.waiting -= 1;
             self.start(id, around, out);
+        }
+    }
+
+    fn alarms(&mut self) -> impl Iterator<Item = &mut Alarm> {
+        self.runs
+            .iter_mut()
+            .map(|run| &mut run.wake)
+            .chain(self.watches.iter_mut().filter_map(|watch| watch.due.as_mut()))
+    }
+
+    fn pending(&self) -> Pending {
+        let runs = self.runs.iter().map(|run| Paused { index: run.step, until: run.wake.until }).collect();
+        let held = self.watches.iter().enumerate();
+        let held = held.filter_map(|(index, watch)| Some(Paused { index, until: watch.due?.until })).collect();
+        Pending { runs, held, waiting: self.waiting }
+    }
+
+    fn restore(&mut self, pending: Pending, now: Now) {
+        let max = match self.automation.mode {
+            Mode::Single | Mode::Restart => 1,
+            Mode::Queued { max } | Mode::Parallel { max } => usize::from(max),
+        };
+        for Paused { index, until } in pending.runs.into_iter().take(max) {
+            // Une exécution n'attend jamais ailleurs que juste après cette étape.
+            let before = index.checked_sub(1).and_then(|before| self.steps.get(before));
+            if let Some(Step::Wait(duration)) = before
+                && let Some(wake) = Alarm::restored(until, *duration, now)
+            {
+                self.runs.push(Run { step: index, wake });
+            }
+        }
+        if let Mode::Queued { .. } = self.automation.mode {
+            self.waiting = pending.waiting.min(max.saturating_sub(self.runs.len()));
+        }
+        for Paused { index, until } in pending.held {
+            let trigger = self.automation.triggers.get(index);
+            let (Some(watch), Some(trigger)) = (self.watches.get_mut(index), trigger) else { continue };
+            if let Trigger::State { held_s: Some(held), .. }
+            | Trigger::Availability { held_s: Some(held), .. }
+            | Trigger::Presence { held_s: Some(held), .. } = trigger
+            {
+                watch.due = Alarm::restored(until, held.as_ms(), now);
+                // Le test était vrai. S'il ne l'est plus, la première valeur l'annulera.
+                watch.met = Some(true);
+            }
         }
     }
 
@@ -360,7 +406,8 @@ impl Loaded {
             now.ms + u64::try_from(left).unwrap_or(u64::MAX).min(CLOCK_CHECK_MS)
         });
         let dues = self.watches.iter().filter_map(|watch| watch.due);
-        dues.chain(self.runs.iter().map(|run| run.wake)).chain(passages).min()
+        let alarms = dues.chain(self.runs.iter().map(|run| run.wake));
+        alarms.map(|alarm| alarm.at).chain(passages).min()
     }
 }
 
@@ -393,6 +440,28 @@ impl Engine {
         }
     }
 
+    /// Ce que chaque automatisation a en cours, à garder pour un redémarrage.
+    pub fn pending(&self) -> BTreeMap<AutomationId, Pending> {
+        let all = self.loaded.iter().map(|(&id, loaded)| (id, loaded.pending()));
+        all.filter(|(_, pending)| *pending != Pending::default()).collect()
+    }
+
+    /// Reprend ce qu'une automatisation avait en cours. Elle attend d'abord
+    /// [`Engine::ready`], cinq minutes au plus.
+    pub fn restore(&mut self, id: AutomationId, pending: Pending, now: Now) {
+        self.follow_clock(now);
+        if let Some(loaded) = self.loaded.get_mut(&id).filter(|loaded| loaded.automation.enabled) {
+            loaded.restore(pending, now);
+        }
+    }
+
+    /// Les appareils sont revenus : les attentes gardées continuent, après le
+    /// temps d'en recevoir les valeurs.
+    pub fn ready(&mut self, now: Now) {
+        self.follow_clock(now);
+        self.loaded.values_mut().flat_map(Loaded::alarms).for_each(|alarm| alarm.release(now));
+    }
+
     /// Retire une automatisation et arrête ses exécutions.
     pub fn remove(&mut self, id: AutomationId) {
         self.loaded.remove(&id);
@@ -420,7 +489,7 @@ impl Engine {
         for (&id, loaded) in enabled(&mut self.loaded) {
             let mut triggered = false;
             for (watch, trigger) in loaded.watches.iter_mut().zip(&loaded.automation.triggers) {
-                triggered |= watch.observe(trigger, change, now.ms);
+                triggered |= watch.observe(trigger, change, now);
             }
             // Un même changement ne lance qu'une exécution.
             if triggered {
@@ -453,8 +522,10 @@ impl Engine {
     fn follow_clock(&mut self, now: Now) {
         let Some(last) = self.last.replace(now) else { return };
         let passed = SignedDuration::from_millis(i64::try_from(now.ms.saturating_sub(last.ms)).unwrap_or(i64::MAX));
-        if (now.wall.duration_since(last.wall) - passed).abs() > CLOCK_JUMP {
+        let jump = now.wall.duration_since(last.wall) - passed;
+        if jump.abs() > CLOCK_JUMP {
             for loaded in self.loaded.values_mut() {
+                loaded.alarms().for_each(|alarm| alarm.shift(jump));
                 loaded.reschedule(&self.calendar, now.wall);
             }
         }
@@ -843,5 +914,105 @@ mod tests {
         let film = json!({"name": "Film", "commands": [set("a", false), set("b", true)]});
         scene.house.scenes.insert(SceneId(7), serde_json::from_value(film).unwrap());
         assert_eq!(commands(&scene.press()), [("a", false), ("b", true)]);
+    }
+
+    /// Redémarre après `seconds` d'arrêt, avec les mêmes automatisations.
+    fn restart(before: Stage, seconds: i64, automation: Value) -> Stage {
+        let saved = serde_json::to_string(&before.engine.pending()).unwrap();
+        let mut after = Stage { clock_s: before.now().wall.as_second() + seconds, ..Stage::default() };
+        after.add(1, automation);
+        let now = after.now();
+        for (id, pending) in serde_json::from_str::<BTreeMap<AutomationId, Pending>>(&saved).unwrap() {
+            after.engine.restore(id, pending, now);
+        }
+        after
+    }
+
+    fn timer(mode: Value) -> Value {
+        let actions = json!([turn("a", true), {"do": "wait", "seconds": 120}, turn("a", false), turn("b", true)]);
+        on_press(mode, json!([]), actions)
+    }
+
+    fn pressed() -> Stage {
+        let mut scene = Stage::at("2026-01-05T06:00:00Z");
+        scene.add(1, timer(json!({"type": "single"})));
+        scene.press();
+        scene.wait(20);
+        scene
+    }
+
+    #[test]
+    fn a_wait_continues_after_a_restart() {
+        let single = || timer(json!({"type": "single"}));
+        let mut scene = restart(pressed(), 30, single());
+        scene.engine.ready(scene.now());
+        assert_eq!(scene.press(), [Effect::Skipped(AutomationId(1), Skip::Busy)]);
+        assert!(scene.wait(69).is_empty());
+        assert_eq!(commands(&scene.wait(1)), [("a", false), ("b", true)]);
+        assert!(scene.engine.pending().is_empty());
+
+        // Finie pendant l'arrêt : elle attend seulement les appareils.
+        let mut scene = restart(pressed(), 3600, single());
+        assert!(scene.wait(60).is_empty());
+        scene.engine.ready(scene.now());
+        assert!(scene.wait(9).is_empty());
+        assert_eq!(commands(&scene.wait(1)).len(), 2);
+
+        // Un réseau qui ne revient pas ne bloque pas le reste pour toujours.
+        let mut scene = restart(pressed(), 3600, single());
+        assert_eq!(commands(&scene.wait(300)).len(), 2);
+
+        let mut scene = restart(pressed(), 25 * 3600, single());
+        assert!(scene.wait(600).is_empty(), "trop ancienne");
+        assert_eq!(commands(&scene.press()), [("a", true)]);
+    }
+
+    #[test]
+    fn a_wrong_clock_does_not_stretch_a_wait() {
+        let mut scene = restart(pressed(), -30 * 24 * 3600, timer(json!({"type": "single"})));
+        scene.engine.ready(scene.now());
+        // L'heure exacte arrive ensuite, et ne change rien à la durée.
+        scene.clock_s += 30 * 24 * 3600;
+        scene.engine.tick(scene.now(), &scene.house);
+        let until = scene.engine.pending()[&AutomationId(1)].runs[0].until;
+        assert_eq!(until.duration_since(scene.now().wall).as_secs(), 120);
+        assert!(scene.wait(119).is_empty());
+        assert_eq!(commands(&scene.wait(1)).len(), 2);
+    }
+
+    #[test]
+    fn a_queue_survives_and_a_changed_step_does_not() {
+        let queued = json!({"type": "queued", "max": 3});
+        let mut scene = Stage::at("2026-01-05T06:00:00Z");
+        scene.add(1, timer(queued.clone()));
+        for _ in 0..3 {
+            scene.press();
+        }
+        let mut scene = restart(scene, 0, timer(queued));
+        assert_eq!(commands(&scene.wait(3600)).iter().filter(|(device, _)| *device == "b").count(), 3);
+
+        let other = on_press(json!({"type": "single"}), json!([]), json!([turn("a", true), turn("b", true)]));
+        let mut scene = restart(pressed(), 0, other);
+        assert!(scene.wait(3600).is_empty());
+    }
+
+    #[test]
+    fn a_held_state_continues_unless_it_changed() {
+        let held = || {
+            let mut scene = Stage::at("2026-01-05T06:00:00Z");
+            scene.state("presence", State::Occupancy(false));
+            scene.add(1, on_motion(json!(60)));
+            scene.state("presence", State::Occupancy(true));
+            restart(scene, 5, on_motion(json!(60)))
+        };
+        let mut scene = held();
+        scene.engine.ready(scene.now());
+        scene.state("presence", State::Occupancy(true));
+        assert!(scene.wait(54).is_empty());
+        assert_eq!(commands(&scene.wait(1)), [("lampe", true)]);
+        let mut scene = held();
+        scene.engine.ready(scene.now());
+        scene.state("presence", State::Occupancy(false));
+        assert!(scene.wait(600).is_empty());
     }
 }

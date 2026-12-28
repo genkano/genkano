@@ -267,6 +267,12 @@ impl Hub {
         for (id, automation) in store.shelf(Shelf::Automations)? {
             world.with_engine(|engine, world| engine.set(AutomationId(id), automation, now, world));
         }
+        for (id, pending) in store.pending()? {
+            world.engine.restore(id, pending, now);
+        }
+        if world.offline.is_empty() {
+            world.engine.ready(now);
+        }
         automations.follow(Vec::new(), &world.engine);
         let messages = broadcast::channel(BACKLOG).0;
         let saving = tokio::sync::Mutex::new(());
@@ -309,6 +315,9 @@ impl Hub {
             Update::Online(online) => {
                 if online {
                     world.offline.remove(&N::SOURCE);
+                    if world.offline.is_empty() {
+                        world.engine.ready(self.automations.now());
+                    }
                 } else {
                     world.offline.insert(N::SOURCE);
                 }

@@ -263,6 +263,47 @@ async fn a_power_cut_loses_nothing() {
     lamp_is(&mut screen, true).await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "demande mosquitto"]
+async fn a_power_cut_does_not_forget_the_lamp() {
+    let folder = Folder::new("reprise");
+    let port = free_port();
+    let broker = start_broker(port, &folder).await;
+    let zigbee = FakeZigbee2mqtt::start(port, false);
+    let (server, url, code) = start_server(port, &folder, true);
+    let cookie = create_account(&url, &code).await;
+    let mut screen = ready_screen(&url, &cookie).await;
+    press(&mut screen, false).await;
+    assert_eq!(outcome(&mut screen).await, Ok(()));
+    let automation = json!({
+        "name": "Éteindre après un moment",
+        "triggers": [{"on": "state", "device": LAMP, "test": {"comparison": "equal", "capability": "power", "value": true}}],
+        "actions": [
+            {"do": "wait", "seconds": 2},
+            {"do": "command", "device": LAMP, "command": "set_power", "value": false}
+        ]
+    });
+    let (status, answer) = http(&url, "POST", "automations", &cookie, &automation).await;
+    assert!(status < 300, "{status} {answer}");
+    press(&mut screen, true).await;
+    assert_eq!(outcome(&mut screen).await, Ok(()));
+    // Le temps d'écrire l'attente, puis tout s'arrête sans prévenir.
+    sleep(Duration::from_millis(500)).await;
+    drop((server, zigbee, broker));
+    sleep(Duration::from_secs(2)).await;
+
+    // L'attente s'est finie pendant la coupure, mais la lampe n'est pas encore là.
+    let (_server, url, _) = start_server(port, &folder, false);
+    let mut screen = open(&url, &cookie).await.unwrap();
+    wait_for(&mut screen, |message| message["type"] == "snapshot").await;
+    let _broker = start_broker(port, &folder).await;
+    let _zigbee = FakeZigbee2mqtt::start(port, true);
+    let back = Instant::now();
+    lamp_is(&mut screen, true).await;
+    lamp_is(&mut screen, false).await;
+    assert!(back.elapsed() > Duration::from_secs(9), "les appareils ont le temps de répondre");
+}
+
 #[test]
 fn a_damaged_database_is_explained_and_kept() {
     let folder = Folder::new("donnees");
