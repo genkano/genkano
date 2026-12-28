@@ -180,8 +180,9 @@ as_user() {
 install_packages() {
     case $MANAGER in
         apt-get)
+            # Au premier démarrage, le système installe souvent ses propres mises à jour.
             apt-get update -qq
-            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "$@"
+            DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y -qq --no-install-recommends "$@"
             ;;
         dnf) dnf install -y -q "$@" ;;
         pacman)
