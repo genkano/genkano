@@ -16,6 +16,7 @@ use rusty_home_model::{
 };
 
 use rng::Rng;
+use serde_json::json;
 
 /// La simulation refuse une commande avant de l'envoyer.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,6 +84,13 @@ impl SimulatedHome {
     /// La dernière valeur d'une capacité.
     pub fn state(&self, device: &DeviceId, capability: Capability) -> Option<State> {
         self.states.get(device)?.get(capability)
+    }
+
+    /// La maison et toutes ses valeurs, au format attendu par l'interface.
+    pub fn snapshot(&self) -> serde_json::Value {
+        let states: BTreeMap<&str, Vec<State>> =
+            self.states.iter().map(|(id, states)| (id.as_str(), states.iter().collect())).collect();
+        json!({ "home": self.home, "states": states })
     }
 
     /// Rend un appareil joignable ou muet, pour tester les pannes.

@@ -1,0 +1,64 @@
+/* Système visuel Plan vivant. Le premier choix de light-dark() vaut le jour, le second la nuit. */
+:root {
+	color-scheme: light dark;
+
+	/* Fond de l'écran */
+	--ground: light-dark(#d9d2f7, #171238);
+	--ink: light-dark(#2a1f66, #ece8ff);
+
+	/* Le plan : une pièce éteinte prend la couleur du sol, une pièce allumée celle de la lumière */
+	--floor: light-dark(#c3b9f0, #2f2768);
+	--on-floor: light-dark(#2a1f66, #ece8ff);
+	--light: light-dark(#ffd23f, #f5c535);
+	--on-light: #2a1f66;
+	--glow: #ffe894;
+	--wall: light-dark(#2a1f66, #0b0820);
+	--shadow: light-dark(#b4aae0, #0f0b28);
+	--lamp-off: light-dark(#a99ddf, #463b8c);
+	--lamp-on: #ffffff;
+
+	/* Panneaux et actions */
+	--panel: light-dark(#2a1f66, #251d58);
+	--on-panel: #ffffff;
+	--on-panel-quiet: #d9d2f7;
+	--track: #6457ab;
+	--action: light-dark(#2a1f66, #f5c535);
+	--on-action: light-dark(#ffffff, #2a1f66);
+
+	/* Typographie */
+	--font: 'Lexend Variable', system-ui, sans-serif;
+	--text-s: 0.875rem;
+	--text-m: 1rem;
+	--text-l: 1.1875rem;
+	--text-xl: 2rem;
+	--text-display: 3.25rem;
+	--regular: 400;
+	--strong: 600;
+	--bold: 700;
+
+	/* Espacements */
+	--space-1: 0.25rem;
+	--space-2: 0.5rem;
+	--space-3: 0.75rem;
+	--space-4: 1rem;
+	--space-5: 1.5rem;
+	--space-6: 2.5rem;
+	--touch: 2.75rem;
+
+	/* Formes */
+	--radius: 0.875rem;
+	--round: 50%;
+	--line: 3px;
+
+	/* Mouvements : un geste répond vite, la lumière monte plus doucement */
+	--fast: 120ms;
+	--lighting: 420ms;
+	--ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	:root {
+		--fast: 0ms;
+		--lighting: 0ms;
+	}
+}

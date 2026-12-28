@@ -1,0 +1,38 @@
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+body {
+	margin: 0;
+	background: var(--ground);
+	color: var(--ink);
+	font: var(--regular) var(--text-m) / 1.5 var(--font);
+}
+
+h1,
+h2,
+p {
+	margin: 0;
+}
+
+h1 {
+	font-size: var(--text-xl);
+	font-weight: var(--bold);
+	line-height: 1.1;
+}
+
+button {
+	font: inherit;
+	cursor: pointer;
+}
+
+a {
+	color: inherit;
+}
+
+:focus-visible {
+	outline: var(--line) solid var(--ink);
+	outline-offset: 2px;
+}

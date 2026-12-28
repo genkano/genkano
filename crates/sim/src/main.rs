@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusty_home_sim::SimulatedHome;
 
 const USAGE: &str = "Usage :
-  rusty-home-sim maison             affiche le plan et les appareils
+  rusty-home-sim maison             affiche le plan, les appareils et leurs valeurs
   rusty-home-sim evenements [N]     affiche N événements, un par ligne (20 par défaut)";
 
 fn main() -> ExitCode {
@@ -54,7 +54,7 @@ fn simulation() -> Result<SimulatedHome, Box<dyn Error>> {
 
 fn print_home() -> Result<(), Box<dyn Error>> {
     let mut out = BufWriter::new(io::stdout().lock());
-    serde_json::to_writer_pretty(&mut out, simulation()?.home())?;
+    serde_json::to_writer(&mut out, &simulation()?.snapshot())?;
     writeln!(out)?;
     Ok(out.flush()?)
 }

@@ -7,67 +7,72 @@ use rusty_home_model::{
 
 use crate::rng::Rng;
 
-const ROOM: u32 = 400;
-const COLUMNS: u32 = 5;
+const FLOOR_WIDTH: u32 = 1000;
+const FLOOR_LENGTH: u32 = 1400;
+
 /// Identifiant et nom affiché.
 type Label = (&'static str, &'static str);
 
-const FLOORS: [(Label, [Label; 10]); 2] = [
+/// Les pièces de chaque étage : bord gauche, bord haut, largeur et longueur.
+/// Elles couvrent tout l'étage.
+type RoomPlan = (Label, [u32; 4]);
+
+const FLOORS: [(Label, [RoomPlan; 10]); 2] = [
     (
         ("rdc", "Rez-de-chaussée"),
         [
-            ("entree", "Entrée"),
-            ("salon", "Salon"),
-            ("salle-a-manger", "Salle à manger"),
-            ("cuisine", "Cuisine"),
-            ("cellier", "Cellier"),
-            ("bureau", "Bureau"),
-            ("bibliotheque", "Bibliothèque"),
-            ("buanderie", "Buanderie"),
-            ("garage", "Garage"),
-            ("veranda", "Véranda"),
+            (("cuisine", "Cuisine"), [0, 0, 400, 350]),
+            (("salon", "Salon"), [400, 0, 600, 500]),
+            (("salle-a-manger", "Salle à manger"), [0, 350, 400, 300]),
+            (("entree", "Entrée"), [400, 500, 300, 400]),
+            (("bureau", "Bureau"), [700, 500, 300, 400]),
+            (("cellier", "Cellier"), [0, 650, 400, 150]),
+            (("buanderie", "Buanderie"), [0, 800, 400, 150]),
+            (("bibliotheque", "Bibliothèque"), [0, 950, 400, 450]),
+            (("garage", "Garage"), [400, 900, 350, 500]),
+            (("veranda", "Véranda"), [750, 900, 250, 500]),
         ],
     ),
     (
         ("etage", "Étage"),
         [
-            ("palier", "Palier"),
-            ("chambre-1", "Chambre 1"),
-            ("chambre-2", "Chambre 2"),
-            ("chambre-3", "Chambre 3"),
-            ("chambre-amis", "Chambre d'amis"),
-            ("salle-de-bain", "Salle de bain"),
-            ("salle-d-eau", "Salle d'eau"),
-            ("dressing", "Dressing"),
-            ("salle-de-jeux", "Salle de jeux"),
-            ("atelier", "Atelier"),
+            (("chambre-1", "Chambre 1"), [0, 0, 500, 400]),
+            (("chambre-2", "Chambre 2"), [500, 0, 500, 400]),
+            (("salle-de-bain", "Salle de bain"), [0, 400, 300, 250]),
+            (("palier", "Palier"), [300, 400, 400, 500]),
+            (("dressing", "Dressing"), [700, 400, 300, 250]),
+            (("salle-d-eau", "Salle d'eau"), [0, 650, 300, 250]),
+            (("atelier", "Atelier"), [700, 650, 300, 250]),
+            (("chambre-3", "Chambre 3"), [0, 900, 350, 500]),
+            (("chambre-amis", "Chambre d'amis"), [350, 900, 300, 500]),
+            (("salle-de-jeux", "Salle de jeux"), [650, 900, 350, 500]),
         ],
     ),
 ];
 
-/// Les appareils de chaque pièce, avec leur décalage dans la pièce.
+/// Les appareils de chaque pièce, avec leur place en pourcentage de la pièce.
 const DEVICES: [(&str, &str, u32, u32, &[Capability]); 10] = {
     use Capability::*;
     [
-        ("plafonnier", "Plafonnier", 200, 200, &[Power, Brightness, ColorTemperature]),
-        ("lampadaire", "Lampadaire", 350, 50, &[Power, Brightness, ColorTemperature]),
-        ("bandeau", "Bandeau", 50, 200, &[Power, Brightness, ColorTemperature]),
-        ("prise", "Prise", 380, 300, &[Power, Consumption]),
-        ("volet-gauche", "Volet gauche", 100, 10, &[CoverPosition, Battery]),
-        ("volet-droit", "Volet droit", 300, 10, &[CoverPosition, Battery]),
-        ("climat", "Capteur de climat", 20, 350, &[Temperature, Humidity, Battery]),
-        ("presence", "Détecteur de présence", 380, 380, &[Occupancy, Battery]),
-        ("fenetre", "Contact de fenêtre", 200, 10, &[Contact, Battery]),
-        ("radiateur", "Radiateur", 20, 100, &[TargetTemperature, Temperature, Battery]),
+        ("plafonnier", "Plafonnier", 50, 45, &[Power, Brightness, ColorTemperature]),
+        ("lampadaire", "Lampadaire", 85, 15, &[Power, Brightness, ColorTemperature]),
+        ("bandeau", "Bandeau", 12, 60, &[Power, Brightness, ColorTemperature]),
+        ("prise", "Prise", 95, 75, &[Power, Consumption]),
+        ("volet-gauche", "Volet gauche", 25, 2, &[CoverPosition, Battery]),
+        ("volet-droit", "Volet droit", 75, 2, &[CoverPosition, Battery]),
+        ("climat", "Capteur de climat", 5, 88, &[Temperature, Humidity, Battery]),
+        ("presence", "Détecteur de présence", 95, 95, &[Occupancy, Battery]),
+        ("fenetre", "Contact de fenêtre", 50, 2, &[Contact, Battery]),
+        ("radiateur", "Radiateur", 5, 25, &[TargetTemperature, Temperature, Battery]),
     ]
 };
 
 pub(crate) fn build() -> Result<Home, Box<dyn Error>> {
     let mut home = Home::default();
     for ((floor_id, floor_name), rooms) in FLOORS {
-        let mut floor = Floor::new(FloorId::new(floor_id)?, floor_name, COLUMNS * ROOM, 2 * ROOM);
-        for (index, (id, name)) in (0..).zip(rooms) {
-            let area = Rect { x: index % COLUMNS * ROOM, y: index / COLUMNS * ROOM, width: ROOM, length: ROOM };
+        let mut floor = Floor::new(FloorId::new(floor_id)?, floor_name, FLOOR_WIDTH, FLOOR_LENGTH);
+        for ((id, name), [x, y, width, length]) in rooms {
+            let area = Rect { x, y, width, length };
             floor.add_room(Room { id: RoomId::new(id)?, name: name.into(), area })?;
         }
         home.add_floor(floor)?;
@@ -80,7 +85,7 @@ pub(crate) fn build() -> Result<Home, Box<dyn Error>> {
         }
         if room.id.as_str() == "entree" {
             let lock = [Capability::Lock, Capability::Battery];
-            home.add_device(device(room, "serrure", "Serrure", 10, 200, &lock)?)?;
+            home.add_device(device(room, "serrure", "Serrure", 2, 50, &lock)?)?;
         }
     }
     Ok(home)
@@ -99,7 +104,10 @@ fn device(
         name: name.into(),
         placement: Some(Placement {
             room: room.id.clone(),
-            position: Position { x: room.area.x + dx, y: room.area.y + dy },
+            position: Position {
+                x: room.area.x + room.area.width * dx / 100,
+                y: room.area.y + room.area.length * dy / 100,
+            },
         }),
         capabilities: capabilities.iter().copied().collect(),
     })
@@ -107,7 +115,7 @@ fn device(
 
 pub(crate) fn initial_state(capability: Capability, rng: &mut Rng) -> Result<State, OutOfRange> {
     Ok(match capability {
-        Capability::Power => State::Power(rng.below(3) == 0),
+        Capability::Power => State::Power(rng.below(5) == 0),
         Capability::Brightness => State::Brightness(Percent::try_from(rng.between(20, 100))?),
         Capability::ColorTemperature => State::ColorTemperature(Mired::try_from(rng.between(200, 450))?),
         Capability::CoverPosition => State::CoverPosition(Percent::try_from(rng.between(0, 100))?),
