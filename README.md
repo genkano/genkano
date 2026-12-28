@@ -77,7 +77,7 @@ La connexion est alors chiffrée avec un certificat créé une seule fois à cô
 
 La température, l'humidité et la consommation sont relevées toutes les 10 secondes et résumées toutes les 5 minutes : minimum, moyenne et maximum. Après 31 jours, une ligne par heure suffit, et tout s'efface après 2 ans. Une coupure perd 5 minutes de mesures au plus.
 
-Le serveur exécute des automatisations : un déclencheur (valeur, bouton, appareil muet, heure, soleil, présence), des conditions et des actions, avec délais, choix et scènes. Leur éditeur viendra plus tard ; un administrateur les gère pour l'instant par l'API. Sur la maison simulée :
+Le serveur exécute des automatisations : un déclencheur (valeur, bouton, appareil muet, heure, soleil, présence), des conditions et des actions, avec délais, choix et scènes. L'écran « Automatisations » les montre comme des phrases : un administrateur en touche les mots pour les changer, et peut copier l'état d'une pièce pour en faire une scène. L'API fait de même. Sur la maison simulée :
 
 ```sh
 curl http://127.0.0.1:8420/api/v1/automations --data '{

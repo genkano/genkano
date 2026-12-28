@@ -104,6 +104,7 @@
 
 <footer>
 	{#if live.simulated}<span>Maison simulée, aucun appareil réel n’est relié.</span>{/if}
+	<a href="/automatisations/">Automatisations</a>
 	{#if connection.admin}<a href="/plan/">Dessiner le plan</a>{/if}
 	{#if connection.admin && (live.network || live.matter)}<a href="/appareils/">
 			Appareils{troubled > 0 ? `, ${troubled} à surveiller` : ''}

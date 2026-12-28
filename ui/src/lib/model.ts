@@ -218,3 +218,72 @@ export interface Curve {
 	/** Début du point, puis valeurs la plus basse, moyenne et la plus haute. */
 	points: [at_s: number, low: number, mean: number, high: number][];
 }
+
+/** Compare une valeur à une autre, de la même capacité. */
+export type Test = { comparison: 'equal' | 'above' | 'below' } & State;
+
+export type Day =
+	'monday' | 'tuesday' | 'wednesday' | 'thursday' | 'friday' | 'saturday' | 'sunday';
+
+export type SunEvent = 'sunrise' | 'sunset';
+
+/** Ce qui lance une automatisation. Écrit aussi dans `crates/automation/src/definition.rs`. */
+export type Trigger =
+	| { on: 'state'; device: string; test: Test; held_s?: number }
+	| { on: 'action'; device: string; action: string }
+	| { on: 'availability'; device: string; available: boolean; held_s?: number }
+	/** Tous les jours si la liste manque. L'heure s'écrit « 07:30 ». */
+	| { on: 'time'; at: string; days?: Day[] }
+	/** Un décalage négatif lance avant. */
+	| { on: 'sun'; event: SunEvent; offset_min?: number; days?: Day[] }
+	| { on: 'presence'; home: boolean; held_s?: number };
+
+export type Condition =
+	| { if: 'state'; device: string; test: Test }
+	| { if: 'time'; after: string; before: string; days?: Day[] }
+	| { if: 'sun'; up: boolean }
+	| { if: 'presence'; home: boolean }
+	| { if: 'all' | 'any'; conditions: Condition[] }
+	| { if: 'not'; condition: Condition };
+
+/** Une commande et l'appareil visé. */
+export type Order = { device: string } & Command;
+
+export type Action =
+	| ({ do: 'command' } & Order)
+	| { do: 'scene'; scene: number }
+	| { do: 'wait'; seconds: number }
+	| { do: 'if'; condition: Condition; then: Action[]; else?: Action[] };
+
+/** Que faire d'un déclenchement pendant une exécution. */
+export type Mode = { type: 'single' | 'restart' } | { type: 'queued' | 'parallel'; max: number };
+
+export interface Automation {
+	name: string;
+	enabled: boolean;
+	mode: Mode;
+	triggers: Trigger[];
+	conditions: Condition[];
+	actions: Action[];
+}
+
+export interface Scene {
+	name: string;
+	commands: Order[];
+}
+
+/** Un élément enregistré, avec son numéro. */
+export type Numbered<T> = { id: number } & T;
+
+/** L'endroit de la maison. */
+export interface Place {
+	latitude: number;
+	longitude: number;
+	time_zone: string;
+}
+
+/** Réponse de `/api/v1/presence`. `occupied` est `null` si personne ne l'a dit. */
+export interface Presence {
+	home: boolean;
+	occupied: boolean | null;
+}
