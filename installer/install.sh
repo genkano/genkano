@@ -567,7 +567,10 @@ check_dependencies() {
 }
 
 # Le résultat d'une commande dans l'environnement habituel d'un compte.
-user_shell() { as_user "$1" sh -c ". \"\$HOME/.cargo/env\" 2>/dev/null; $2" 2>/dev/null || true; }
+# Un « . » sur un fichier absent arrêterait le shell.
+user_shell() {
+    as_user "$1" sh -c "[ ! -f \"\$HOME/.cargo/env\" ] || . \"\$HOME/.cargo/env\"; $2" 2>/dev/null || true
+}
 
 # require COMMANDE PAQUET...
 require() {
@@ -717,7 +720,7 @@ build() {
         say "Téléchargement de Rust"
         curl --proto '=https' --tlsv1.2 -fsSL -o "$WORK/rustup.sh" https://sh.rustup.rs
         chmod 755 "$WORK"
-        as_user "$builder" env "CARGO_HOME=$tools/cargo" "RUSTUP_HOME=$tools/rustup" \
+        quietly as_user "$builder" env "CARGO_HOME=$tools/cargo" "RUSTUP_HOME=$tools/rustup" "TMPDIR=$tools" \
             sh "$WORK/rustup.sh" -y -q --profile minimal --default-toolchain stable --no-modify-path
     fi
     # Compter 1 Go par compilation en parallèle évite de saturer un Raspberry Pi.
@@ -733,7 +736,7 @@ build() {
     say "Compilation de Rusty Home, plusieurs minutes sur une petite machine"
     # shellcheck disable=SC2016
     as_user "$builder" env "CARGO_BUILD_JOBS=$cores" "tools=$tools" "BUILD_RUST=$BUILD_RUST" sh -c '
-        . "$HOME/.cargo/env" 2>/dev/null
+        [ ! -f "$HOME/.cargo/env" ] || . "$HOME/.cargo/env"
         if [ -n "$BUILD_RUST" ]; then
             export CARGO_HOME="$tools/cargo" RUSTUP_HOME="$tools/rustup"
             PATH=$tools/cargo/bin:$PATH
