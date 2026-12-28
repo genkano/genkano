@@ -74,6 +74,8 @@ export function apply(live: LiveHome, message: ServerMessage): void {
 		case 'rejected':
 			live.problem = `Commande refusée : ${message.reason}.`;
 			return;
+		case 'alive':
+			return;
 		case 'event':
 			applyEvent(live, message.event);
 	}

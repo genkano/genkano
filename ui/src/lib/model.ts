@@ -174,7 +174,9 @@ export type ServerMessage =
 	| { type: 'network'; network: Network }
 	| { type: 'online'; online: boolean }
 	| { type: 'event'; event: HomeEvent }
-	| { type: 'rejected'; reason: string };
+	| { type: 'rejected'; reason: string }
+	/** Envoyé toutes les dix secondes : son absence trahit une connexion coupée. */
+	| { type: 'alive' };
 
 /** Un administrateur dessine le plan et gère les comptes. Un membre pilote la maison. */
 export type Role = 'admin' | 'member';

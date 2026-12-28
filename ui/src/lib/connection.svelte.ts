@@ -5,6 +5,8 @@ import type { Command, Plan, ServerMessage, Session } from './model';
 
 const FIRST_RETRY = 500;
 const LONGEST_RETRY = 10_000;
+/** Le serveur parle au moins toutes les dix secondes. Au-delà, le réseau est coupé. */
+const SILENCE = 25_000;
 
 /** La connexion au serveur. Elle se rétablit seule tant que la page est ouverte. */
 export class Connection {
@@ -28,6 +30,7 @@ export class Connection {
 
 	#socket: WebSocket | undefined;
 	#timer: ReturnType<typeof setTimeout> | undefined;
+	#watchdog: ReturnType<typeof setTimeout> | undefined;
 	#retry = FIRST_RETRY;
 
 	/** Change à chaque ouverture ou fermeture : une réponse tardive est ignorée. */
@@ -63,7 +66,9 @@ export class Connection {
 		}
 		const socket = new WebSocket('/api/v1/live');
 		this.#socket = socket;
+		this.#listen();
 		socket.onmessage = ({ data }) => {
+			this.#listen();
 			apply(this.live, JSON.parse(data) as ServerMessage);
 			this.status = 'open';
 			this.#retry = FIRST_RETRY;
@@ -71,7 +76,25 @@ export class Connection {
 		socket.onclose = () => this.#lose();
 	}
 
+	/** Attend le prochain message. Un réseau coupé ne ferme pas la connexion de lui-même. */
+	#listen() {
+		clearTimeout(this.#watchdog);
+		this.#watchdog = setTimeout(() => {
+			this.#drop();
+			this.#lose();
+		}, SILENCE);
+	}
+
+	#drop() {
+		clearTimeout(this.#watchdog);
+		if (!this.#socket) return;
+		this.#socket.onmessage = null;
+		this.#socket.onclose = null;
+		this.#socket.close();
+	}
+
 	#lose() {
+		clearTimeout(this.#watchdog);
 		this.status = 'lost';
 		this.#timer = setTimeout(() => void this.#start(), this.#retry);
 		this.#retry = Math.min(this.#retry * 2, LONGEST_RETRY);
@@ -97,10 +120,7 @@ export class Connection {
 	#close() {
 		this.#attempt++;
 		clearTimeout(this.#timer);
-		if (this.#socket) {
-			this.#socket.onclose = null;
-			this.#socket.close();
-		}
+		this.#drop();
 	}
 }
 

@@ -47,6 +47,8 @@ enum Message<'a> {
     Rejected {
         reason: &'a str,
     },
+    /// Envoyé régulièrement : son absence trahit une connexion coupée.
+    Alive,
 }
 
 /// Le réseau Zigbee pour l'interface.
@@ -296,6 +298,10 @@ impl World {
         self.unavailable.retain(|id| self.home.device(id).is_some());
         self.actions.retain(|id, _| self.home.device(id).is_some());
     }
+}
+
+pub(crate) fn alive() -> Utf8Bytes {
+    encode(&Message::Alive)
 }
 
 pub(crate) fn rejected(reason: &str) -> Utf8Bytes {
