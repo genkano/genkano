@@ -77,6 +77,23 @@ La connexion est alors chiffrée avec un certificat créé une seule fois à cô
 
 La température, l'humidité et la consommation sont relevées toutes les 10 secondes et résumées toutes les 5 minutes : minimum, moyenne et maximum. Après 31 jours, une ligne par heure suffit, et tout s'efface après 2 ans. Une coupure perd 5 minutes de mesures au plus.
 
+Le serveur exécute des automatisations : un déclencheur (valeur, bouton, appareil muet), des conditions et des actions, avec délais et choix. Leur éditeur viendra plus tard ; un administrateur les gère pour l'instant par l'API, `GET` et `POST /api/v1/automations`, `PUT` et `DELETE /api/v1/automations/{numéro}`. Sur la maison simulée :
+
+```sh
+curl http://127.0.0.1:8420/api/v1/automations --data '{
+  "name": "Lumière du couloir",
+  "triggers": [{"on": "state", "device": "palier.presence", "test": {"comparison": "equal", "capability": "occupancy", "value": true}}],
+  "actions": [
+    {"do": "command", "device": "palier.plafonnier", "command": "set_power", "value": true},
+    {"do": "wait", "seconds": 120},
+    {"do": "command", "device": "palier.plafonnier", "command": "set_power", "value": false}
+  ],
+  "mode": {"type": "restart"}
+}'
+```
+
+Un redémarrage du serveur interrompt les automatisations en cours. `crates/automation/src/definition.rs` décrit tous les champs.
+
 Pour travailler sur l'interface, laisser le serveur ouvert et lancer `npm run dev` dans `ui`. Deux autres commandes aident à chercher un problème :
 
 ```sh
@@ -88,6 +105,7 @@ cargo run -p rusty-home-zigbee --example listen -- adresse-du-courtier
 
 | Dossier | Contenu |
 | --- | --- |
+| `crates/automation` | Moteur d'automatisations, sans horloge ni réseau : déclencheurs, conditions, actions, délais et modes |
 | `crates/link` | Ce que partagent Zigbee et Matter : changements, appareils physiques, santé et suivi des commandes |
 | `crates/matter` | Connexion à matterjs-server : appareils, ponts, valeurs, commandes, ajout et retrait, reconnexion |
 | `crates/model` | Plan, pièces, appareils, capacités, états, commandes et événements |

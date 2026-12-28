@@ -57,6 +57,9 @@ async fn accounts_protect_the_home() {
         ("POST", "matter", &json!({"code": "34970112332"})),
         ("PUT", "matter/1", &json!({"name": "a"})),
         ("DELETE", "matter/1", &bob),
+        ("POST", "automations", &bob),
+        ("PUT", "automations/1", &bob),
+        ("DELETE", "automations/1", &bob),
     ] {
         assert_eq!(http(&url, method, path, &member, body).await.0, 403, "{method} {path}");
     }
@@ -64,6 +67,8 @@ async fn accounts_protect_the_home() {
     assert_eq!(http(&url, "PUT", "network/0x1", &admin, &json!({"name": "a"})).await.0, 404);
     assert_eq!(http(&url, "POST", "matter", &admin, &json!({"code": "34970112332"})).await.0, 404);
     assert_eq!(http(&url, "POST", "matter", &admin, &json!({"code": "123"})).await.0, 422);
+    assert_eq!(http(&url, "GET", "automations", "", &json!(null)).await.0, 401);
+    assert_eq!(http(&url, "GET", "automations", &member, &json!(null)).await.0, 200);
     let history = "history?device=a&capability=temperature&period=day";
     assert_eq!(http(&url, "GET", history, "", &json!(null)).await.0, 401);
     assert_eq!(http(&url, "GET", history, &member, &json!(null)).await.0, 200);

@@ -13,6 +13,7 @@ use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, delete, get, post, put};
+use rusty_home_automation::{Automation, AutomationId};
 use rusty_home_link::RequestError;
 use rusty_home_matter::{Code, Request as MatterRequest};
 use rusty_home_model::{Capability, Command, DeviceId, Plan};
@@ -81,6 +82,8 @@ pub fn router(api: Api, interface: &Path) -> Router {
         .route("/network/{address}", put(rename_node).delete(remove_node))
         .route("/matter", post(add_matter))
         .route("/matter/{address}", put(rename_matter).delete(remove_matter))
+        .route("/automations", get(list_automations).post(add_automation))
+        .route("/automations/{id}", put(change_automation).delete(remove_automation))
         .route("/session", get(session).post(log_in).delete(log_out))
         .route("/setup", post(set_up))
         .route("/password", put(change_password))
@@ -345,6 +348,53 @@ async fn remove_matter(
     api.request_matter(&headers, MatterRequest::Remove { address }).await
 }
 
+/// Une automatisation et son numéro.
+#[derive(Serialize)]
+struct Numbered<'a> {
+    id: AutomationId,
+    #[serde(flatten)]
+    automation: &'a Automation,
+}
+
+async fn list_automations(State(api): State<Api>, headers: HeaderMap) -> Result<Response, Refused> {
+    api.visitor(&headers).await?;
+    let list = api.hub.automations(|id, automation| serde_json::to_value(Numbered { id, automation }));
+    Ok(json(&list.into_iter().collect::<Result<Vec<_>, _>>().map_err(StoreError::from)?))
+}
+
+async fn add_automation(State(api): State<Api>, headers: HeaderMap, body: Bytes) -> Result<Response, Refused> {
+    api.visitor(&headers).await?.admin()?;
+    let id = api.hub.add_automation(read(&body)?).await?;
+    Ok((StatusCode::CREATED, json(&serde_json::json!({"id": id}))).into_response())
+}
+
+async fn change_automation(
+    State(api): State<Api>,
+    UrlPath(id): UrlPath<AutomationId>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<StatusCode, Refused> {
+    api.visitor(&headers).await?.admin()?;
+    found(api.hub.change_automation(id, read(&body)?).await?)
+}
+
+async fn remove_automation(
+    State(api): State<Api>,
+    UrlPath(id): UrlPath<AutomationId>,
+    headers: HeaderMap,
+) -> Result<StatusCode, Refused> {
+    api.visitor(&headers).await?.admin()?;
+    found(api.hub.remove_automation(id).await?)
+}
+
+fn found(found: bool) -> Result<StatusCode, Refused> {
+    if found {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(Refused(StatusCode::NOT_FOUND, "Cette automatisation n'existe plus.".into()))
+    }
+}
+
 /// La courbe demandée.
 #[derive(Deserialize)]
 struct Wanted {
@@ -596,7 +646,7 @@ async fn send(socket: &mut WebSocket, message: Message) -> Result<(), ()> {
 async fn handle(hub: &Hub, text: &str) -> Result<(), Utf8Bytes> {
     let DeviceCommand { device, command } =
         serde_json::from_str(text).map_err(|error| rejected(&format!("commande illisible : {error}")))?;
-    hub.command(device, command).await
+    hub.command(device, command).await.map_err(|reason| rejected(&reason))
 }
 
 #[cfg(test)]
