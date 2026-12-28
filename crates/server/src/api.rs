@@ -8,12 +8,13 @@ use std::time::Duration;
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::ws::{Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
-use axum::extract::{ConnectInfo, Path as UrlPath, Query, Request, State};
+use axum::extract::{ConnectInfo, Path as UrlPath, Query, Request as HttpRequest, State};
 use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, delete, get, post, put};
 use rusty_home_model::{Capability, Command, DeviceId, Plan};
+use rusty_home_zigbee::{Request, RequestError};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast::error::RecvError;
@@ -74,6 +75,8 @@ pub fn router(api: Api, interface: &Path) -> Router {
         .route("/live", get(live))
         .route("/plan", put(save_plan))
         .route("/history", get(history))
+        .route("/network", put(open_network))
+        .route("/network/{address}", put(rename_node).delete(remove_node))
         .route("/session", get(session).post(log_in).delete(log_out))
         .route("/setup", post(set_up))
         .route("/password", put(change_password))
@@ -129,6 +132,23 @@ impl From<PlanRefused> for Refused {
             }
         };
         Self(status, error.to_string())
+    }
+}
+
+impl From<RequestError> for Refused {
+    fn from(error: RequestError) -> Self {
+        let (status, reason) = match error {
+            RequestError::Offline => (StatusCode::SERVICE_UNAVAILABLE, "Zigbee2MQTT ne répond pas."),
+            RequestError::UnknownNode => (StatusCode::NOT_FOUND, "Cet appareil n'est plus dans le réseau."),
+            RequestError::InvalidName => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "Choisis un nom de 1 à 100 caractères, sans + ni #, qui ne finit pas par une barre et un nombre.",
+            ),
+            RequestError::NameTaken => (StatusCode::CONFLICT, "Un autre appareil porte déjà ce nom."),
+            RequestError::Refused => (StatusCode::BAD_GATEWAY, "Zigbee2MQTT n'a pas pu le faire."),
+            RequestError::NoAnswer => (StatusCode::GATEWAY_TIMEOUT, "Aucune réponse n'est arrivée à temps."),
+        };
+        Self(status, reason.into())
     }
 }
 
@@ -198,6 +218,57 @@ async fn save_plan(State(api): State<Api>, headers: HeaderMap, body: Bytes) -> R
     let NewPlan { revision, plan } = read(&body)?;
     api.hub.set_plan(revision, plan).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+impl Api {
+    /// Change le réseau Zigbee au nom d'un administrateur.
+    async fn request(&self, headers: &HeaderMap, request: Request) -> Result<StatusCode, Refused> {
+        self.visitor(headers).await?.admin()?;
+        let answer = self.hub.request(request).await;
+        answer
+            .ok_or_else(|| Refused(StatusCode::NOT_FOUND, "La maison simulée n'a pas de réseau Zigbee.".into()))??;
+        Ok(StatusCode::NO_CONTENT)
+    }
+}
+
+#[derive(Deserialize)]
+struct Opening {
+    open: bool,
+}
+
+async fn open_network(State(api): State<Api>, headers: HeaderMap, body: Bytes) -> Result<StatusCode, Refused> {
+    let Opening { open } = read(&body)?;
+    api.request(&headers, Request::Open(open)).await
+}
+
+#[derive(Deserialize)]
+struct NewName {
+    name: String,
+}
+
+async fn rename_node(
+    State(api): State<Api>,
+    UrlPath(address): UrlPath<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<StatusCode, Refused> {
+    let NewName { name } = read(&body)?;
+    api.request(&headers, Request::Rename { address, name }).await
+}
+
+#[derive(Deserialize)]
+struct Removal {
+    #[serde(default)]
+    force: bool,
+}
+
+async fn remove_node(
+    State(api): State<Api>,
+    UrlPath(address): UrlPath<String>,
+    Query(Removal { force }): Query<Removal>,
+    headers: HeaderMap,
+) -> Result<StatusCode, Refused> {
+    api.request(&headers, Request::Remove { address, force }).await
 }
 
 /// La courbe demandée.
@@ -340,7 +411,7 @@ fn json(value: &impl Serialize) -> Response {
 
 /// Refuse les autres sites ouverts dans le même navigateur, qui peuvent joindre
 /// un serveur local. Seul un navigateur envoie son origine.
-async fn same_origin_only(request: Request, next: Next) -> Response {
+async fn same_origin_only(request: HttpRequest, next: Next) -> Response {
     if same_origin(request.uri(), request.headers()) {
         next.run(request).await
     } else {

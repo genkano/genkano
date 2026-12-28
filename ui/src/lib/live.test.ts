@@ -15,7 +15,8 @@ function lampHome(): LiveHome {
 			devices: [{ id: 'a', name: 'Lustre', placement: null, capabilities: ['power'] }]
 		},
 		states: { a: [{ capability: 'power', value: false }] },
-		unavailable: []
+		unavailable: [],
+		network: null
 	});
 	return live;
 }
@@ -49,6 +50,15 @@ describe('état en direct', () => {
 		expect(live.problem).toBeNull();
 	});
 
+	it('compte le temps d’ouverture du réseau avec l’horloge du navigateur', () => {
+		const live = lampHome();
+		expect(live.network).toBeNull();
+		apply(live, { type: 'network', network: { open_s: 200, nodes: [] } });
+		expect((live.network?.openUntil ?? 0) - Date.now()).toBeGreaterThan(199_000);
+		apply(live, { type: 'network', network: { open_s: null, nodes: [] } });
+		expect(live.network?.openUntil).toBeNull();
+	});
+
 	it('explique un échec, sauf pour une commande remplacée', () => {
 		const live = lampHome();
 		command(live, 1, { status: 'sent' });
@@ -72,7 +82,7 @@ describe('état en direct', () => {
 	it('oublie les commandes en attente après une reconnexion', () => {
 		const live = lampHome();
 		command(live, 1, { status: 'sent' });
-		apply(live, { type: 'snapshot', ...lampHome() });
+		apply(live, { type: 'snapshot', ...lampHome(), network: null });
 		expect(live.pending).toEqual({});
 	});
 

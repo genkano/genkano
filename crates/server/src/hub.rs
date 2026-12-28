@@ -5,11 +5,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use axum::extract::ws::Utf8Bytes;
 use rusty_home_model::{Command, Device, DeviceId, DeviceStates, Event, EventKind, Home, Plan, State};
-use rusty_home_zigbee::Update;
+use rusty_home_zigbee::{Network, Node, Request, RequestError, Update, Zigbee};
 use serde::Serialize;
 use tokio::sync::{broadcast, mpsc};
 
-use crate::history::{Measure, measured};
+use crate::history::{Measure, measured, now_s};
 use crate::store::{Store, StoreError};
 
 /// Messages gardés pour une interface lente. Au-delà, elle reçoit l'état complet.
@@ -30,6 +30,11 @@ enum Message<'a> {
         home: &'a Home,
         states: BTreeMap<&'a str, Vec<State>>,
         unavailable: &'a BTreeSet<DeviceId>,
+        /// Absent pour une maison simulée.
+        network: Option<NetworkView<'a>>,
+    },
+    Network {
+        network: NetworkView<'a>,
     },
     Online {
         online: bool,
@@ -42,6 +47,23 @@ enum Message<'a> {
     },
 }
 
+/// Le réseau Zigbee pour l'interface.
+#[derive(Serialize)]
+struct NetworkView<'a> {
+    /// Secondes avant la fermeture du réseau. Une durée ne dépend pas de
+    /// l'horloge du navigateur.
+    open_s: Option<u64>,
+    nodes: &'a [Node],
+}
+
+impl<'a> From<&'a Network> for NetworkView<'a> {
+    fn from(network: &'a Network) -> Self {
+        let now_ms = u64::try_from(now_s()).unwrap_or_default() * 1000;
+        let open_s = network.open_until_ms.map(|end| end.saturating_sub(now_ms) / 1000).filter(|&left| left > 0);
+        Self { open_s, nodes: &network.nodes }
+    }
+}
+
 struct World {
     simulated: bool,
     online: bool,
@@ -50,6 +72,7 @@ struct World {
     home: Home,
     states: BTreeMap<DeviceId, DeviceStates>,
     unavailable: BTreeSet<DeviceId>,
+    network: Option<Network>,
 }
 
 /// L'état de la maison et ses abonnés.
@@ -57,6 +80,8 @@ pub struct Hub {
     world: Mutex<World>,
     messages: broadcast::Sender<Utf8Bytes>,
     commands: mpsc::Sender<(DeviceId, Command)>,
+    /// Absent pour une maison simulée.
+    zigbee: Option<Zigbee>,
     /// En mémoire seulement pour une maison simulée.
     store: Arc<Store>,
     /// Un seul plan s'enregistre à la fois.
@@ -83,15 +108,17 @@ impl Hub {
     ) -> Self {
         let plan = Plan::from(&home);
         let unavailable = BTreeSet::new();
-        Self::new(
-            World { simulated: true, online: true, revision: 0, plan, home, states, unavailable },
-            commands,
-            store,
-        )
+        let world =
+            World { simulated: true, online: true, revision: 0, plan, home, states, unavailable, network: None };
+        Self::new(world, commands, None, store)
     }
 
     /// Une maison réelle, avec son plan enregistré. Les appareils arrivent ensuite.
-    pub(crate) fn real(store: Arc<Store>, commands: mpsc::Sender<(DeviceId, Command)>) -> Result<Self, StoreError> {
+    pub(crate) fn real(
+        store: Arc<Store>,
+        commands: mpsc::Sender<(DeviceId, Command)>,
+        zigbee: Option<Zigbee>,
+    ) -> Result<Self, StoreError> {
         let (revision, plan) = store.plan()?.unwrap_or_default();
         let mut world = World {
             simulated: false,
@@ -101,14 +128,20 @@ impl Hub {
             home: Home::default(),
             states: BTreeMap::new(),
             unavailable: BTreeSet::new(),
+            network: Some(Network::default()),
         };
         world.set_devices(Vec::new());
-        Ok(Self::new(world, commands, store))
+        Ok(Self::new(world, commands, zigbee, store))
     }
 
-    fn new(world: World, commands: mpsc::Sender<(DeviceId, Command)>, store: Arc<Store>) -> Self {
+    fn new(
+        world: World,
+        commands: mpsc::Sender<(DeviceId, Command)>,
+        zigbee: Option<Zigbee>,
+        store: Arc<Store>,
+    ) -> Self {
         let messages = broadcast::channel(BACKLOG).0;
-        Self { world: Mutex::new(world), messages, commands, store, saving: tokio::sync::Mutex::new(()) }
+        Self { world: Mutex::new(world), messages, commands, zigbee, store, saving: tokio::sync::Mutex::new(()) }
     }
 
     /// Remplace le plan, si `revision` est bien celle du plan actuel.
@@ -151,6 +184,11 @@ impl Hub {
                 world.set_devices(devices);
                 world.snapshot()
             }
+            Update::Network(network) => {
+                let message = encode(&Message::Network { network: NetworkView::from(&network) });
+                world.network = Some(network);
+                message
+            }
             Update::Event(event) => {
                 match &event.kind {
                     EventKind::StateChanged(state) => {
@@ -179,6 +217,11 @@ impl Hub {
         };
         checked.map_err(|reason| rejected(&reason))?;
         self.commands.send((device, command)).await.map_err(|_| rejected("le serveur s'arrête"))
+    }
+
+    /// Change le réseau Zigbee. Rend `None` pour une maison simulée, qui n'en a pas.
+    pub(crate) async fn request(&self, request: Request) -> Option<Result<(), RequestError>> {
+        Some(self.zigbee.as_ref()?.request(request).await)
     }
 
     /// Les mesures actuelles à garder dans l'historique. Une valeur qui n'est
@@ -213,6 +256,7 @@ impl World {
             home: &self.home,
             states: self.states.iter().map(|(id, states)| (id.as_str(), states.iter().collect())).collect(),
             unavailable: &self.unavailable,
+            network: self.network.as_ref().map(NetworkView::from),
         })
     }
 
@@ -302,6 +346,20 @@ mod tests {
     }
 
     #[test]
+    fn the_network_reaches_the_interfaces() {
+        let (hub, _commands) = hub();
+        assert_eq!(json(&hub.subscribe().0)["network"], Value::Null);
+        let (_, mut messages) = hub.subscribe();
+        let end = u64::try_from(now_s()).unwrap() * 1000 + 100_500;
+        hub.apply(Update::Network(Network { open_until_ms: Some(end), nodes: Vec::new() }));
+        let message = json(&messages.try_recv().unwrap());
+        assert_eq!(message["type"], "network");
+        assert!((98..=100).contains(&message["network"]["open_s"].as_u64().unwrap()));
+        hub.apply(Update::Network(Network { open_until_ms: Some(1), nodes: Vec::new() }));
+        assert_eq!(json(&hub.subscribe().0)["network"]["open_s"], Value::Null);
+    }
+
+    #[test]
     fn changes_reach_the_subscribers() {
         let (hub, _commands) = hub();
         let (_, mut messages) = hub.subscribe();
@@ -351,7 +409,7 @@ mod tests {
     #[tokio::test]
     async fn the_plan_survives_a_restart() {
         let path = std::env::temp_dir().join(format!("rusty-home-{}-plan.db", std::process::id()));
-        let open = || Hub::real(Arc::new(Store::open(&path).unwrap()), mpsc::channel(1).0).unwrap();
+        let open = || Hub::real(Arc::new(Store::open(&path).unwrap()), mpsc::channel(1).0, None).unwrap();
         let hub = open();
         hub.set_plan(0, plan("bureau", "a")).await.unwrap();
         drop(hub);

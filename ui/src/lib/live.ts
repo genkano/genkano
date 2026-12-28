@@ -1,4 +1,11 @@
-import type { NumberCapability, ServerMessage, Snapshot, SwitchCapability } from './model';
+import type {
+	Network,
+	Node,
+	NumberCapability,
+	ServerMessage,
+	Snapshot,
+	SwitchCapability
+} from './model';
 
 /** La maison telle que le serveur la décrit. */
 export interface LiveHome extends Snapshot {
@@ -10,8 +17,21 @@ export interface LiveHome extends Snapshot {
 	unavailable: string[];
 	/** Commandes en attente de confirmation : l'appareil, par numéro de commande. */
 	pending: Record<number, string>;
+	/** Le réseau Zigbee, absent pour une maison simulée. */
+	network: LiveNetwork | null;
 	/** Le dernier problème à montrer. */
 	problem: string | null;
+}
+
+export interface LiveNetwork {
+	/** Heure de fermeture du réseau selon ce navigateur, ou `null` s'il est fermé. */
+	openUntil: number | null;
+	nodes: Node[];
+}
+
+function received(network: Network): LiveNetwork {
+	const { open_s, nodes } = network;
+	return { openUntil: open_s === null ? null : Date.now() + open_s * 1000, nodes };
 }
 
 export function emptyHome(): LiveHome {
@@ -23,6 +43,7 @@ export function emptyHome(): LiveHome {
 		states: {},
 		unavailable: [],
 		pending: {},
+		network: null,
 		problem: null
 	};
 }
@@ -33,10 +54,14 @@ export function apply(live: LiveHome, message: ServerMessage): void {
 		case 'snapshot': {
 			const { simulated, online, revision, home, states, unavailable } = message;
 			Object.assign(live, { simulated, online, revision, home, states, unavailable, pending: {} });
+			live.network = message.network && received(message.network);
 			return;
 		}
 		case 'online':
 			live.online = message.online;
+			return;
+		case 'network':
+			live.network = received(message.network);
 			return;
 		case 'rejected':
 			live.problem = `Commande refusée : ${message.reason}.`;

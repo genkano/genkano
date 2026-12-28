@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use crate::exposes::{Announced, Unit};
+use crate::network::{Network, Request, RequestError, valid_name};
 
 /// Délai de confirmation habituel.
 const CONFIRM_MS: u64 = 10_000;
@@ -25,6 +26,8 @@ pub enum Update {
     Online(bool),
     /// La liste complète des appareils, à la connexion puis à chaque changement.
     Devices(Vec<Device>),
+    /// Le réseau Zigbee, à la connexion puis à chaque changement.
+    Network(Network),
     /// Un changement sur un appareil.
     Event(Event),
 }
@@ -33,12 +36,20 @@ pub enum Update {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Output {
     Update(Update),
-    Publish { topic: String, payload: String },
+    Publish {
+        topic: String,
+        payload: String,
+    },
     Subscribe(String),
+    /// La réponse à une demande faite avec [`Bridge::request`].
+    Answer {
+        request: u64,
+        result: Result<(), RequestError>,
+    },
 }
 
 /// Un appareil physique, avec un ou plusieurs appareils du modèle.
-struct Node {
+struct Linked {
     name: String,
     /// Ce que dit Zigbee2MQTT. Vrai tant qu'il ne suit pas la disponibilité.
     online: bool,
@@ -61,9 +72,26 @@ pub(crate) struct Bridge {
     subscribed: bool,
     devices: Vec<Device>,
     /// Par adresse IEEE, qui survit à un changement de nom.
-    nodes: BTreeMap<String, Node>,
+    nodes: BTreeMap<String, Linked>,
     states: BTreeMap<DeviceId, DeviceStates>,
     pending: BTreeMap<CommandId, Pending>,
+    network: Network,
+    /// Les demandes sans réponse et leur échéance.
+    requests: BTreeMap<u64, u64>,
+}
+
+/// Le début de `bridge/info`, qui contient aussi toute la configuration.
+#[derive(Deserialize)]
+struct Info {
+    permit_join: bool,
+    permit_join_end: Option<u64>,
+}
+
+#[derive(Deserialize)]
+struct Response {
+    status: String,
+    transaction: Option<Value>,
+    error: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -81,6 +109,8 @@ impl Bridge {
             nodes: BTreeMap::new(),
             states: BTreeMap::new(),
             pending: BTreeMap::new(),
+            network: Network::default(),
+            requests: BTreeMap::new(),
         }
     }
 
@@ -109,6 +139,8 @@ impl Bridge {
                 None => Vec::new(),
             },
             "bridge/devices" => self.set_devices(payload, now_ms),
+            "bridge/info" => self.set_info(payload, now_ms),
+            topic if topic.starts_with("bridge/response/") => self.answer(payload),
             _ => {
                 // Un nom peut contenir des barres : le nom complet passe d'abord.
                 if let Some(address) = self.address(topic) {
@@ -147,7 +179,71 @@ impl Bridge {
     /// Fait échouer les commandes restées sans confirmation.
     pub fn expire(&mut self, now_ms: u64) -> Vec<Output> {
         let late = self.pending.extract_if(.., |_, pending| pending.deadline_ms <= now_ms);
-        fail(late, "l'appareil n'a pas confirmé la commande", now_ms)
+        let mut out = fail(late, "l'appareil n'a pas confirmé la commande", now_ms);
+        let unanswered = self.requests.extract_if(.., |_, deadline_ms| *deadline_ms <= now_ms);
+        out.extend(unanswered.map(|(request, _)| Output::Answer { request, result: Err(RequestError::NoAnswer) }));
+        out
+    }
+
+    /// Envoie une demande sur le réseau. Une seule réponse portera `id`, qui ne
+    /// doit jamais resservir, même après un redémarrage.
+    pub fn request(&mut self, id: u64, request: &Request, now_ms: u64) -> Vec<Output> {
+        if let Err(error) = self.check(request) {
+            return vec![Output::Answer { request: id, result: Err(error) }];
+        }
+        self.requests.insert(id, now_ms.saturating_add(request.delay_ms()));
+        let (topic, payload) = request.message(&transaction(id));
+        vec![Output::Publish { topic: self.topic(&format!("bridge/request/{topic}")), payload: payload.to_string() }]
+    }
+
+    fn check(&self, request: &Request) -> Result<(), RequestError> {
+        if self.online != Some(true) {
+            return Err(RequestError::Offline);
+        }
+        let known = |address: &str| self.network.nodes.iter().any(|node| node.address == address);
+        match request {
+            Request::Open(_) => Ok(()),
+            Request::Rename { address, .. } | Request::Remove { address, .. } if !known(address) => {
+                Err(RequestError::UnknownNode)
+            }
+            Request::Remove { .. } => Ok(()),
+            Request::Rename { name, .. } if !valid_name(name) => Err(RequestError::InvalidName),
+            Request::Rename { address, name } => {
+                let taken = self.network.nodes.iter().any(|node| node.name == name.trim() && node.address != *address);
+                if taken { Err(RequestError::NameTaken) } else { Ok(()) }
+            }
+        }
+    }
+
+    /// Lit une réponse. Celles d'un autre programme n'ont pas notre numéro.
+    fn answer(&mut self, payload: &[u8]) -> Vec<Output> {
+        let Ok(response) = serde_json::from_slice::<Response>(payload) else { return Vec::new() };
+        let ours = self.requests.keys().copied().find(|&id| response.transaction == Some(transaction(id).into()));
+        let Some(request) = ours else { return Vec::new() };
+        self.requests.remove(&request);
+        let result = if response.status == "ok" {
+            Ok(())
+        } else {
+            tracing::warn!(error = response.error, "demande refusée par Zigbee2MQTT");
+            Err(RequestError::Refused)
+        };
+        vec![Output::Answer { request, result }]
+    }
+
+    fn set_info(&mut self, payload: &[u8], now_ms: u64) -> Vec<Output> {
+        let Ok(info) = serde_json::from_slice::<Info>(payload) else { return Vec::new() };
+        // Un message conservé par le courtier peut dater d'avant la fermeture.
+        let end = info.permit_join_end.filter(|&end| info.permit_join && end > now_ms);
+        let network = Network { open_until_ms: end, nodes: self.network.nodes.clone() };
+        self.set_network(network)
+    }
+
+    fn set_network(&mut self, network: Network) -> Vec<Output> {
+        if self.network == network {
+            return Vec::new();
+        }
+        self.network.clone_from(&network);
+        vec![Output::Update(Update::Network(network))]
     }
 
     fn topic(&self, name: &str) -> String {
@@ -168,6 +264,12 @@ impl Bridge {
             }
         }
         let mut out = vec![Output::Update(Update::Online(online))];
+        if !online {
+            // Zigbee2MQTT ferme le réseau en s'arrêtant et ne répondra plus.
+            out.extend(self.set_network(Network { open_until_ms: None, nodes: self.network.nodes.clone() }));
+            let lost = std::mem::take(&mut self.requests);
+            out.extend(lost.into_keys().map(|request| Output::Answer { request, result: Err(RequestError::Offline) }));
+        }
         out.extend(self.announce_availability(now_ms));
         out.extend(self.read_values());
         out
@@ -182,6 +284,7 @@ impl Bridge {
             }
         };
         let mut old = std::mem::take(&mut self.nodes);
+        let mut network = Network { nodes: Vec::new(), ..self.network };
         for value in list {
             let announced: Announced = match serde_json::from_value(value) {
                 Ok(announced) => announced,
@@ -191,6 +294,7 @@ impl Bridge {
                 }
             };
             let units = announced.units();
+            network.nodes.extend(announced.node(&units));
             if units.is_empty() {
                 continue;
             }
@@ -198,9 +302,9 @@ impl Bridge {
                 // Les valeurs de nouvelles capacités restent à demander.
                 Some(node) => {
                     let read = node.read && node.units == units;
-                    Node { name: announced.friendly_name, units, read, ..node }
+                    Linked { name: announced.friendly_name, units, read, ..node }
                 }
-                None => Node { name: announced.friendly_name, online: true, announced: None, read: false, units },
+                None => Linked { name: announced.friendly_name, online: true, announced: None, read: false, units },
             };
             self.nodes.insert(announced.ieee_address, node);
         }
@@ -216,6 +320,7 @@ impl Bridge {
         if !std::mem::replace(&mut self.subscribed, true) {
             out.push(Output::Subscribe(self.topic("#")));
         }
+        out.extend(self.set_network(network));
         out.extend(self.announce_availability(now_ms));
         out.extend(self.read_values());
         out
@@ -319,6 +424,10 @@ impl Bridge {
     }
 }
 
+fn transaction(id: u64) -> String {
+    format!("rusty-home-{id}")
+}
+
 fn fail(commands: impl Iterator<Item = (CommandId, Pending)>, reason: &str, now_ms: u64) -> Vec<Output> {
     let failed = CommandStatus::Failed { reason: reason.into() };
     commands.filter_map(|(_, mut pending)| advance(&mut pending.record, failed.clone(), now_ms)).collect()
@@ -359,6 +468,7 @@ fn online(payload: &[u8]) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::network::Progress;
 
     const DEVICES: &str = include_str!("../tests/devices.json");
     const LAMP: &str = "0x0000000000000001";
@@ -422,7 +532,8 @@ mod tests {
         let out = bridge.message("z/bridge/devices", DEVICES.as_bytes(), 0);
         assert!(matches!(&out[0], Output::Update(Update::Devices(devices)) if devices.len() == 10));
         assert_eq!(out[1], Output::Subscribe("z/#".into()));
-        assert_eq!(out.len(), 2);
+        assert!(matches!(&out[2], Output::Update(Update::Network(network)) if network.nodes.len() == 10));
+        assert_eq!(out.len(), 3);
 
         let out = bridge.message("z/bridge/state", br#"{"state":"online"}"#, 0);
         assert_eq!(availability(&out).len(), 10);
@@ -549,10 +660,101 @@ mod tests {
         assert!(bridge.message("z/salon/plafonnier", b"", 3).is_empty());
     }
 
+    fn network(out: &[Output]) -> Option<&Network> {
+        out.iter().find_map(|output| match output {
+            Output::Update(Update::Network(network)) => Some(network),
+            _ => None,
+        })
+    }
+
+    fn answers(out: &[Output]) -> Vec<(u64, Result<(), RequestError>)> {
+        out.iter()
+            .filter_map(|output| match output {
+                Output::Answer { request, result } => Some((*request, *result)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_network_opens_and_closes() {
+        let mut bridge = ready();
+        let out = bridge.request(7, &Request::Open(true), 0);
+        assert_eq!(published(&out), [("z/bridge/request/permit_join", r#"{"time":254,"transaction":"rusty-home-7"}"#)]);
+        let out = bridge.message("z/bridge/info", br#"{"permit_join":true,"permit_join_end":254000,"config":{}}"#, 5);
+        assert_eq!(network(&out).unwrap().open_until_ms, Some(254_000));
+        // Une autre interface a sa propre demande en cours.
+        assert!(bridge.message("z/bridge/response/permit_join", br#"{"status":"ok","transaction":"7"}"#, 6).is_empty());
+        let answer = br#"{"status":"ok","data":{"time":254},"transaction":"rusty-home-7"}"#;
+        assert_eq!(answers(&bridge.message("z/bridge/response/permit_join", answer, 6)), [(7, Ok(()))]);
+        assert!(bridge.message("z/bridge/response/permit_join", answer, 7).is_empty());
+        let out = bridge.message("z/bridge/info", br#"{"permit_join":false}"#, 8);
+        assert_eq!(network(&out).unwrap().open_until_ms, None);
+        // Un vieux message conservé n'ouvre rien.
+        let old = br#"{"permit_join":true,"permit_join_end":254000}"#;
+        assert!(bridge.message("z/bridge/info", old, 254_001).is_empty());
+    }
+
+    #[test]
+    fn a_new_device_is_followed_until_it_is_ready() {
+        let mut bridge = ready();
+        let progress = |out: &[Output]| {
+            network(out).unwrap().nodes.iter().find(|node| node.address == "0x00000000000000fe").unwrap().progress
+        };
+        let list = |state: &str| DEVICES.replace("IN_PROGRESS", state);
+        assert_eq!(bridge.network.nodes.last().unwrap().progress, Progress::Joining);
+        assert_eq!(progress(&bridge.message("z/bridge/devices", list("FAILED").as_bytes(), 1)), Progress::Failed);
+        let out = bridge.message("z/bridge/devices", list("SUCCESSFUL").as_bytes(), 2);
+        assert_eq!(progress(&out), Progress::Unsupported);
+        let gangs = bridge.network.nodes.iter().find(|node| node.name == "couloir").unwrap();
+        assert_eq!((gangs.product.as_deref(), gangs.devices.len()), (Some("Tuya TS0012"), 2));
+    }
+
+    #[test]
+    fn wrong_requests_never_leave() {
+        let mut bridge = ready();
+        let rename = |address: &str, name: &str| Request::Rename { address: address.into(), name: name.into() };
+        for (request, error) in [
+            (rename("0xabc", "a"), RequestError::UnknownNode),
+            (rename(LAMP, "a#"), RequestError::InvalidName),
+            (rename(LAMP, " porte "), RequestError::NameTaken),
+            (Request::Remove { address: "0xabc".into(), force: true }, RequestError::UnknownNode),
+        ] {
+            assert_eq!(bridge.request(1, &request, 0), [Output::Answer { request: 1, result: Err(error) }]);
+        }
+        let out = bridge.request(2, &rename(LAMP, " salon/lustre "), 0);
+        let payload = r#"{"from":"0x0000000000000001","to":"salon/lustre","transaction":"rusty-home-2"}"#;
+        assert_eq!(published(&out), [("z/bridge/request/device/rename", payload)]);
+        let refused = br#"{"status":"error","error":"no","data":{},"transaction":"rusty-home-2"}"#;
+        let out = bridge.message("z/bridge/response/device/rename", refused, 1);
+        assert_eq!(answers(&out), [(2, Err(RequestError::Refused))]);
+    }
+
+    #[test]
+    fn every_request_gets_an_answer() {
+        let mut bridge = ready();
+        let remove = Request::Remove { address: LAMP.into(), force: false };
+        bridge.request(1, &remove, 0);
+        assert!(bridge.expire(10_000).is_empty());
+        assert_eq!(answers(&bridge.expire(60_000)), [(1, Err(RequestError::NoAnswer))]);
+        bridge.request(2, &remove, 0);
+        assert_eq!(answers(&bridge.disconnected(1)), [(2, Err(RequestError::Offline))]);
+        assert_eq!(answers(&bridge.request(3, &remove, 2)), [(3, Err(RequestError::Offline))]);
+    }
+
     #[test]
     fn unreadable_messages_change_nothing() {
         let mut bridge = ready();
-        for topic in ["z/bridge/devices", "z/bridge/state", "z/salon/plafonnier", "z/x", "autre/x", "z"] {
+        for topic in [
+            "z/bridge/devices",
+            "z/bridge/state",
+            "z/bridge/info",
+            "z/bridge/response/x",
+            "z/salon/plafonnier",
+            "z/x",
+            "autre/x",
+            "z",
+        ] {
             assert!(bridge.message(topic, b"\xff{", 0).is_empty(), "{topic}");
         }
         assert_eq!(bridge.nodes.len(), 9);

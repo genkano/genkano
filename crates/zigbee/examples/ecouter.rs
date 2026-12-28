@@ -25,6 +25,7 @@ async fn main() {
                     println!("  {} ({}) : {:?}", device.name, device.id, device.capabilities);
                 }
             }
+            Update::Network(network) => println!("{} appareils dans le réseau", network.nodes.len()),
             Update::Event(event) => println!("{} : {:?}", event.device, event.kind),
         }
     }

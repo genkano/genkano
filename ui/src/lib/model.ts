@@ -90,6 +90,27 @@ export interface Plan {
 	placements: Record<string, Placement>;
 }
 
+/** L'avancement de la reconnaissance d'un appareil Zigbee. */
+export type Progress = 'joining' | 'ready' | 'failed' | 'unsupported';
+
+/** Un appareil physique du réseau Zigbee. */
+export interface Node {
+	address: string;
+	name: string;
+	/** La marque et le modèle, s'ils sont reconnus. */
+	product: string | null;
+	progress: Progress;
+	/** Ce que Rusty Home en tire : deux appareils pour un interrupteur à deux touches. */
+	devices: string[];
+}
+
+/** Le réseau Zigbee. */
+export interface Network {
+	/** Secondes avant la fermeture du réseau, ou `null` s'il est fermé. */
+	open_s: number | null;
+	nodes: Node[];
+}
+
 /** Messages de `/api/v1/live`, écrits par `crates/server`. */
 export type ServerMessage =
 	| ({
@@ -98,7 +119,10 @@ export type ServerMessage =
 			online: boolean;
 			revision: number;
 			unavailable: string[];
+			/** Absent pour une maison simulée. */
+			network: Network | null;
 	  } & Snapshot)
+	| { type: 'network'; network: Network }
 	| { type: 'online'; online: boolean }
 	| { type: 'event'; event: HomeEvent }
 	| { type: 'rejected'; reason: string };

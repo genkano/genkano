@@ -6,6 +6,8 @@ use rusty_home_model::{Capability, Celsius, Command, Device, DeviceId, Mired, Pe
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::network::{Node, Progress};
+
 /// Droits d'une propriété, en bits.
 const PUBLISHED: u8 = 0b001;
 const SETTABLE: u8 = 0b010;
@@ -20,11 +22,35 @@ pub(crate) struct Announced {
     kind: String,
     #[serde(default)]
     disabled: bool,
+    #[serde(default = "yes")]
+    supported: bool,
+    #[serde(default)]
+    interview_state: Interview,
     definition: Option<Definition>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// Absent des anciennes versions, qui ne listaient que les appareils reconnus.
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+enum Interview {
+    Pending,
+    InProgress,
+    Failed,
+    #[default]
+    #[serde(other)]
+    Successful,
 }
 
 #[derive(Deserialize)]
 struct Definition {
+    #[serde(default)]
+    vendor: String,
+    #[serde(default)]
+    model: String,
     exposes: Vec<Expose>,
 }
 
@@ -71,6 +97,26 @@ enum Format {
 }
 
 impl Announced {
+    /// L'appareil physique à montrer, sauf le coordinateur et un appareil désactivé.
+    pub fn node(&self, units: &[Unit]) -> Option<Node> {
+        if self.kind == "Coordinator" || self.disabled {
+            return None;
+        }
+        let product = self.definition.as_ref().map(|known| format!("{} {}", known.vendor, known.model));
+        Some(Node {
+            address: self.ieee_address.clone(),
+            name: self.friendly_name.clone(),
+            product: product.map(|product| product.trim().to_owned()).filter(|product| !product.is_empty()),
+            progress: match self.interview_state {
+                Interview::Pending | Interview::InProgress => Progress::Joining,
+                Interview::Failed => Progress::Failed,
+                Interview::Successful if self.supported => Progress::Ready,
+                Interview::Successful => Progress::Unsupported,
+            },
+            devices: units.iter().map(|unit| unit.device.id.clone()).collect(),
+        })
+    }
+
     /// Les appareils du modèle. Un interrupteur à deux touches en donne deux.
     ///
     /// La liste est vide pour le coordinateur, un appareil désactivé ou un

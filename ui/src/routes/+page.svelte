@@ -91,13 +91,17 @@
 			/>
 		</section>
 	{:else if status === 'open' && live.online && live.home.devices.length === 0}
-		<p>Aucun appareil trouvé. Ajoute-les d’abord dans Zigbee2MQTT.</p>
+		<p>
+			Aucun appareil trouvé.
+			{#if connection.admin}<a href="/appareils/">Ajouter un appareil</a>{/if}
+		</p>
 	{/if}
 </main>
 
 <footer>
 	{#if live.simulated}<span>Maison simulée, aucun appareil réel n’est relié.</span>{/if}
 	{#if connection.admin}<a href="/plan/">Dessiner le plan</a>{/if}
+	{#if connection.admin && live.network}<a href="/appareils/">Appareils</a>{/if}
 	{#if connection.account}<a href="/comptes/">Comptes</a>{/if}
 	<a href="/systeme/">Système visuel</a>
 </footer>

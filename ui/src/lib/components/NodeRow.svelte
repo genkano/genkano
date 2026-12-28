@@ -1,0 +1,160 @@
+<script lang="ts">
+	import { request } from '#lib/api.ts';
+	import type { Node } from '#lib/model.ts';
+	import Button from './Button.svelte';
+	import Field from './Field.svelte';
+	import Form from './Form.svelte';
+
+	interface Props {
+		node: Node;
+		/** L'appareil vient d'entrer dans le réseau. */
+		fresh?: boolean;
+		/** Aucun de ses appareils ne répond. */
+		silent?: boolean;
+		/** Il reste à le poser sur le plan. */
+		unplaced?: boolean;
+		disabled: boolean;
+	}
+
+	let { node, fresh = false, silent = false, unplaced = false, disabled }: Props = $props();
+
+	const PROGRESS = {
+		joining: 'Reconnaissance en cours, garde l’appareil éveillé',
+		ready: '',
+		failed: 'Reconnaissance échouée. Retire-le, puis recommence près du coordinateur.',
+		unsupported: 'Modèle inconnu de Zigbee2MQTT'
+	};
+
+	let mode = $state<'closed' | 'rename' | 'remove'>('closed');
+	let name = $state('');
+	let busy = $state(false);
+	let problem = $state<string | null>(null);
+	/** L'appareil n'a pas pu être retiré normalement. */
+	let stuck = $state(false);
+
+	const path = $derived(`network/${encodeURIComponent(node.address)}`);
+	const details = $derived(
+		[node.product, silent && node.progress === 'ready' ? 'Injoignable' : PROGRESS[node.progress]]
+			.filter(Boolean)
+			.join(', ')
+	);
+
+	function choose(next: typeof mode) {
+		mode = next;
+		// Un nouvel appareil porte son adresse comme nom : autant partir d'un champ vide.
+		name = node.name === node.address ? '' : node.name;
+		problem = null;
+		stuck = false;
+	}
+
+	async function rename() {
+		const refused = await request('PUT', path, { name });
+		if (!refused) mode = 'closed';
+		return refused;
+	}
+
+	async function remove() {
+		busy = true;
+		problem = await request('DELETE', stuck ? `${path}?force=true` : path);
+		busy = false;
+		if (problem) stuck = true;
+		else mode = 'closed';
+	}
+</script>
+
+<li class={{ fresh }}>
+	<div class="summary">
+		<div aria-live={fresh ? 'polite' : undefined}>
+			<strong>{node.name}</strong>
+			<p class={{ waiting: node.progress === 'joining' }}>{details}</p>
+			{#if unplaced && node.progress === 'ready'}<a href="/plan/">Placer sur le plan</a>{/if}
+		</div>
+		{#if mode === 'closed'}
+			<div class="actions">
+				<Button
+					variant="outlined"
+					{disabled}
+					aria-label="Renommer {node.name}"
+					onclick={() => choose('rename')}
+				>
+					Renommer
+				</Button>
+				<Button
+					variant="outlined"
+					{disabled}
+					aria-label="Retirer {node.name}"
+					onclick={() => choose('remove')}
+				>
+					Retirer
+				</Button>
+			</div>
+		{/if}
+	</div>
+
+	{#if mode === 'rename'}
+		<Form action="Enregistrer le nom" onsubmit={rename}>
+			<Field label="Nom" autocomplete="off" maxlength={100} bind:value={name} />
+		</Form>
+		<Button variant="outlined" onclick={() => choose('closed')}>Annuler</Button>
+	{:else if mode === 'remove'}
+		<p role="alert">
+			{#if stuck}
+				{problem} Tu peux l’oublier quand même. S’il fonctionne encore, réinitialise-le ensuite, car il
+				garde la clé du réseau.
+			{:else}
+				{node.name} quittera le réseau Zigbee. Pour le reprendre, il faudra l’ajouter de nouveau.
+			{/if}
+		</p>
+		<div class="actions">
+			<Button aria-busy={busy} disabled={disabled || busy} onclick={remove}>
+				{busy ? 'Retrait en cours' : stuck ? 'Oublier l’appareil' : 'Retirer l’appareil'}
+			</Button>
+			<Button variant="outlined" disabled={busy} onclick={() => choose('closed')}>Garder</Button>
+		</div>
+	{/if}
+</li>
+
+<style>
+	li {
+		display: grid;
+		gap: var(--space-3);
+		padding: var(--space-4);
+		border: var(--line) solid transparent;
+		border-radius: var(--radius);
+		background: var(--floor);
+		color: var(--on-floor);
+	}
+
+	.fresh {
+		background: var(--light);
+		color: var(--on-light);
+	}
+
+	.summary {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: space-between;
+		align-items: center;
+		gap: var(--space-3) var(--space-4);
+	}
+
+	.summary > div:first-child {
+		flex: 1 1 12rem;
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+
+	p {
+		font-size: var(--text-s);
+	}
+
+	.waiting {
+		animation: waiting var(--waiting) var(--ease) infinite alternate;
+	}
+
+	.actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-2);
+	}
+</style>

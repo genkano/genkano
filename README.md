@@ -2,7 +2,7 @@
 
 Domotique locale en Rust, pilotée depuis le plan de la maison.
 
-Le projet en est à la phase 1 : l'interface pilote une maison simulée ou les appareils d'un Zigbee2MQTT. Le plan se dessine dans l'interface et des comptes locaux protègent la maison.
+Le projet en est à la phase 2 : l'interface pilote une maison simulée ou les appareils d'un Zigbee2MQTT. Le plan se dessine dans l'interface, un administrateur y ajoute, renomme et retire les appareils Zigbee, et des comptes locaux protègent la maison.
 
 - [Plan du projet](https://claude.ai/artifact/HbXZ3NfP6H2QoCuydKLMow)
 - [Maquettes, direction Plan vivant](https://claude.ai/artifact/SA1jmuQwtnKMBAQBeTsMHF)
@@ -52,7 +52,7 @@ cargo run -p rusty-home-zigbee --example ecouter -- adresse-du-courtier
 | `crates/model` | Plan, pièces, appareils, capacités, états, commandes et événements |
 | `crates/server` | Programme `rusty-home` : état de la maison, comptes, sauvegarde SQLite, historique, connexion chiffrée, API `/api/v1` et interface |
 | `crates/sim` | Maison simulée de 20 pièces et 502 entités, toujours identique pour une même graine |
-| `crates/zigbee` | Connexion à Zigbee2MQTT par MQTT : appareils, valeurs, commandes et reconnexion |
+| `crates/zigbee` | Connexion à Zigbee2MQTT par MQTT : appareils, valeurs, commandes, ajout et retrait, reconnexion |
 | `ui` | Interface SvelteKit et système visuel Plan vivant |
 
 Les distances du plan sont en centimètres et les températures en dixièmes de degré.

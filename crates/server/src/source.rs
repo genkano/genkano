@@ -90,8 +90,8 @@ pub fn simulate() -> Result<Arc<Hub>, Box<dyn Error>> {
 /// Relie les appareils d'un Zigbee2MQTT et les pose sur le plan enregistré.
 pub fn zigbee(config: Config, store: Arc<Store>) -> Result<Arc<Hub>, StoreError> {
     let (commands, mut requested) = mpsc::channel(QUEUE);
-    let hub = Arc::new(Hub::real(store, commands)?);
     let (zigbee, mut updates) = connect(config);
+    let hub = Arc::new(Hub::real(store, commands, Some(zigbee.clone()))?);
     tokio::spawn(async move {
         let mut next = 1;
         while let Some((device, command)) = requested.recv().await {

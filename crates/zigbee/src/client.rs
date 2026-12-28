@@ -1,14 +1,16 @@
 //! Relie le pont au courtier MQTT.
 
+use std::collections::HashMap;
 use std::fmt;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rumqttc::{AsyncClient, ClientError, Event, EventLoop, MqttOptions, NetworkOptions, Packet, Publish, QoS};
 use rusty_home_model::{Command, CommandId, DeviceId};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tokio::time::{MissedTickBehavior, interval, sleep};
 
 use crate::bridge::{Bridge, Output, Update};
+use crate::network::{Request, RequestError};
 
 const FIRST_RETRY: Duration = Duration::from_secs(1);
 const LONGEST_RETRY: Duration = Duration::from_secs(30);
@@ -78,13 +80,24 @@ impl std::error::Error for Closed {}
 #[derive(Debug, Clone)]
 pub struct Zigbee {
     commands: mpsc::Sender<(CommandId, DeviceId, Command)>,
+    requests: mpsc::Sender<Asked>,
 }
+
+/// Une demande et qui attend sa réponse.
+type Asked = (Request, oneshot::Sender<Result<(), RequestError>>);
 
 impl Zigbee {
     /// Envoie une commande. Son avancement arrive avec les autres changements,
     /// même si elle échoue tout de suite.
     pub async fn send(&self, id: CommandId, device: DeviceId, command: Command) -> Result<(), Closed> {
         self.commands.send((id, device, command)).await.map_err(|_| Closed)
+    }
+
+    /// Change le réseau Zigbee et attend la réponse de Zigbee2MQTT.
+    pub async fn request(&self, request: Request) -> Result<(), RequestError> {
+        let (answer, answered) = oneshot::channel();
+        self.requests.send((request, answer)).await.map_err(|_| RequestError::Offline)?;
+        answered.await.unwrap_or(Err(RequestError::Offline))
     }
 }
 
@@ -104,9 +117,10 @@ pub fn connect(config: Config) -> (Zigbee, mpsc::Receiver<Update>) {
     network.set_tcp_nodelay(true);
     events.set_network_options(network);
     let (commands, command_rx) = mpsc::channel(QUEUE);
+    let (requests, request_rx) = mpsc::channel(QUEUE);
     let (updates, update_rx) = mpsc::channel(QUEUE);
-    tokio::spawn(run(Bridge::new(config.base_topic), client, events, command_rx, updates));
-    (Zigbee { commands }, update_rx)
+    tokio::spawn(run(Bridge::new(config.base_topic), client, events, command_rx, request_rx, updates));
+    (Zigbee { commands, requests }, update_rx)
 }
 
 enum Link {
@@ -120,11 +134,15 @@ async fn run(
     client: AsyncClient,
     events: EventLoop,
     mut commands: mpsc::Receiver<(CommandId, DeviceId, Command)>,
+    mut requests: mpsc::Receiver<Asked>,
     updates: mpsc::Sender<Update>,
 ) {
     let (link_tx, mut link) = mpsc::channel(QUEUE);
     // Le réseau a sa propre tâche : l'interrompre annulerait une connexion en cours.
     let network = tokio::spawn(listen(events, link_tx));
+    // Partir de l'heure évite de reprendre un numéro utilisé avant un redémarrage.
+    let mut next_request = now_ms();
+    let mut waiting = HashMap::new();
     let mut clock = interval(Duration::from_millis(500));
     clock.set_missed_tick_behavior(MissedTickBehavior::Delay);
     'run: loop {
@@ -139,6 +157,11 @@ async fn run(
                 Some((id, device, command)) => bridge.command(id, device, command, now_ms()),
                 None => break,
             },
+            Some((request, answer)) = requests.recv() => {
+                next_request += 1;
+                waiting.insert(next_request, answer);
+                bridge.request(next_request, &request, now_ms())
+            }
             _ = clock.tick() => bridge.expire(now_ms()),
             () = updates.closed() => break,
         };
@@ -147,6 +170,13 @@ async fn run(
                 Output::Update(update) => {
                     if updates.send(update).await.is_err() {
                         break 'run;
+                    }
+                    Ok(())
+                }
+                Output::Answer { request, result } => {
+                    if let Some(answer) = waiting.remove(&request) {
+                        // Une erreur veut dire que plus personne n'attend.
+                        let _ = answer.send(result);
                     }
                     Ok(())
                 }
