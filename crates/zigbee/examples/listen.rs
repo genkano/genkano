@@ -1,6 +1,6 @@
 //! Affiche les appareils d'un Zigbee2MQTT et leurs changements.
 //!
-//! `cargo run -p rusty-home-zigbee --example ecouter -- [courtier]`
+//! `cargo run -p rusty-home-zigbee --example listen -- [courtier]`
 //!
 //! Si le courtier demande un compte, le lire dans `MQTT_USERNAME` et `MQTT_PASSWORD`.
 
@@ -10,7 +10,7 @@ use rusty_home_zigbee::{Config, Credentials, Update, connect};
 async fn main() {
     tracing_subscriber::fmt().with_writer(std::io::stderr).init();
     let mut config = Config::new(std::env::args().nth(1).unwrap_or_else(|| "localhost".into()));
-    config.client_id = "rusty-home-ecouter".into();
+    config.client_id = "rusty-home-listen".into();
     if let (Ok(username), Ok(password)) = (std::env::var("MQTT_USERNAME"), std::env::var("MQTT_PASSWORD")) {
         config.credentials = Some(Credentials { username, password });
     }

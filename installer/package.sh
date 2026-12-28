@@ -4,10 +4,10 @@ set -eu
 
 usage="Usage : installer/package.sh [options]
 
-  --sortie DOSSIER     où écrire l'archive (target/paquet par défaut)
-  --cible TRIPLET      compile pour une autre machine, avec cargo-zigbuild
-  --publication        numérote la version sans l'identifiant du commit
-  --version-seulement  affiche la version sans compiler"
+  --output DOSSIER     où écrire l'archive (target/paquet par défaut)
+  --target TRIPLET     compile pour une autre machine, avec cargo-zigbuild
+  --release            numérote la version sans l'identifiant du commit
+  --version-only       affiche la version sans compiler"
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 out=$root/target/paquet
@@ -16,10 +16,10 @@ release=
 version_only=
 while [ $# -gt 0 ]; do
     case $1 in
-        --sortie) out=${2:?"$usage"}; shift ;;
-        --cible) target=${2:?"$usage"}; shift ;;
-        --publication) release=1 ;;
-        --version-seulement) version_only=1 ;;
+        --output) out=${2:?"$usage"}; shift ;;
+        --target) target=${2:?"$usage"}; shift ;;
+        --release) release=1 ;;
+        --version-only) version_only=1 ;;
         *) echo "$usage" >&2; exit 2 ;;
     esac
     shift

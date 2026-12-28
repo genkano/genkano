@@ -13,22 +13,22 @@ Sur Linux (x86-64 ou ARM64, Raspberry Pi 64 bits compris) avec systemd ou OpenRC
 
 ```sh
 git clone https://github.com/vtalbot/rusty-home.git && cd rusty-home
-sh installer/install.sh verifier   # montre ce qui manque, sans rien changer
-sh installer/install.sh installer
+sh installer/install.sh check     # montre ce qui manque, sans rien changer
+sh installer/install.sh install
 ```
 
 L'installateur ajoute les dépendances absentes, compile Rusty Home, trouve la clé Zigbee, règle Mosquitto et Zigbee2MQTT, puis lance trois services qui reviennent à chaque démarrage. Il affiche à la fin l'adresse et le code du premier compte. Ensuite :
 
 | Commande | Effet |
 | --- | --- |
-| `rusty-homectl mettre-a-jour` | Prend la dernière version. Si elle ne répond pas, remet la précédente avec ses données |
-| `rusty-homectl etat` | Version, services et adresse |
-| `rusty-homectl journal rusty-home-zigbee` | Derniers messages d'un service |
-| `rusty-homectl coordinateur` | Choisit la clé Zigbee branchée après l'installation |
-| `rusty-homectl installer --adresse 127.0.0.1:8420` | Change un réglage |
-| `rusty-homectl desinstaller` | Retire tout sauf les données, que `--purger` efface aussi |
+| `rusty-homectl update` | Prend la dernière version. Si elle ne répond pas, remet la précédente avec ses données |
+| `rusty-homectl status` | Version, services et adresse |
+| `rusty-homectl logs rusty-home-zigbee` | Derniers messages d'un service |
+| `rusty-homectl coordinator` | Choisit la clé Zigbee branchée après l'installation |
+| `rusty-homectl install --address 127.0.0.1:8420` | Change un réglage |
+| `rusty-homectl uninstall` | Retire tout sauf les données, que `--purge` efface aussi |
 
-`rusty-homectl aide` donne toutes les options : maison simulée, Zigbee2MQTT déjà en marche, clé Zigbee en réseau.
+`rusty-homectl help` donne toutes les options : maison simulée, Zigbee2MQTT déjà en marche, clé Zigbee en réseau.
 
 - Le programme est dans `/opt/rusty-home`, les réglages dans `/etc/rusty-home` et les données dans `/var/lib/rusty-home`. Sur macOS, les deux derniers sont sous `/usr/local`.
 - Le courtier de Rusty Home écoute sur le port 18830 de cette machine, avec un mot de passe. Un autre Mosquitto garde son port et ses réglages.
@@ -56,23 +56,23 @@ Si le courtier est Mosquitto, ajouter `set_tcp_nodelay true` à sa configuration
 
 Le programme affiche alors un code : l'interface le demande pour créer le premier compte, administrateur. Un administrateur dessine le plan et gère les comptes, un membre pilote la maison. La maison simulée n'a pas de compte.
 
-Le plan, les comptes et l'historique sont gardés dans `rusty-home.db`, dans le dossier courant ; `--donnees` choisit un autre fichier. Celui de la maison simulée est oublié à l'arrêt.
+Le plan, les comptes et l'historique sont gardés dans `rusty-home.db`, dans le dossier courant ; `--data` choisit un autre fichier. Celui de la maison simulée est oublié à l'arrêt.
 
 Le serveur n'écoute que sur cette machine. Pour l'ouvrir au réseau local :
 
 ```sh
-cargo run --release -p rusty-home-server -- --zigbee2mqtt adresse-du-courtier --adresse 0.0.0.0:8420
+cargo run --release -p rusty-home-server -- --zigbee2mqtt adresse-du-courtier --address 0.0.0.0:8420
 ```
 
-La connexion est alors chiffrée avec un certificat créé une seule fois à côté de la sauvegarde. Aucune autorité ne le connaît : chaque navigateur demande une confirmation, et l'empreinte affichée au démarrage permet de vérifier que c'est le bon. `--certificat` et `--cle` utilisent un autre certificat. `--sans-chiffrement` laisse passer les mots de passe en clair.
+La connexion est alors chiffrée avec un certificat créé une seule fois à côté de la sauvegarde. Aucune autorité ne le connaît : chaque navigateur demande une confirmation, et l'empreinte affichée au démarrage permet de vérifier que c'est le bon. `--certificate` et `--key` utilisent un autre certificat. `--no-encryption` laisse passer les mots de passe en clair.
 
 La température, l'humidité et la consommation sont relevées toutes les 10 secondes et résumées toutes les 5 minutes : minimum, moyenne et maximum. Après 31 jours, une ligne par heure suffit, et tout s'efface après 2 ans. Une coupure perd 5 minutes de mesures au plus.
 
 Pour travailler sur l'interface, laisser le serveur ouvert et lancer `npm run dev` dans `ui`. Deux autres commandes aident à chercher un problème :
 
 ```sh
-cargo run -p rusty-home-sim -- evenements 50
-cargo run -p rusty-home-zigbee --example ecouter -- adresse-du-courtier
+cargo run -p rusty-home-sim -- events 50
+cargo run -p rusty-home-zigbee --example listen -- adresse-du-courtier
 ```
 
 ## Organisation

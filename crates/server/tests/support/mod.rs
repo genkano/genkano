@@ -61,8 +61,8 @@ pub fn free_port() -> u16 {
 /// Lance le programme. Rend l'adresse en direct et le code du premier compte.
 pub fn start_server(broker: u16, folder: &Folder, first: bool) -> (Running, String, String) {
     let mut command = Command::new(env!("CARGO_BIN_EXE_rusty-home"));
-    command.args(["--adresse", "127.0.0.1:0", "--zigbee2mqtt", &format!("127.0.0.1:{broker}")]);
-    command.arg("--donnees").arg(folder.0.join("maison.db")).stdout(Stdio::piped()).stderr(Stdio::null());
+    command.args(["--address", "127.0.0.1:0", "--zigbee2mqtt", &format!("127.0.0.1:{broker}")]);
+    command.arg("--data").arg(folder.0.join("maison.db")).stdout(Stdio::piped()).stderr(Stdio::null());
     let mut child = command.spawn().unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines().map(Result::unwrap);
     let mut after = |text: &str| {

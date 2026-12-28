@@ -31,27 +31,27 @@ tar -xzf "$archive" -C "$work"
 install=$work/rusty-home/install.sh
 
 title "Vérification sans rien changer"
-sh "$install" verifier --archive "$archive"
-[ ! -e /opt/rusty-home ] || fail "« verifier » a changé la machine"
+sh "$install" check --archive "$archive"
+[ ! -e /opt/rusty-home ] || fail "« check » a changé la machine"
 
 title "Installation"
-sh "$install" installer --archive "$archive" --oui
+sh "$install" install --archive "$archive" --yes
 [ -x "$control" ] || fail "commande rusty-homectl absente"
-status=$("$control" etat)
+status=$("$control" status)
 expect "rusty-home en marche" "$status"
 expect "rusty-home-mqtt en marche" "$status"
 expect "rusty-home-zigbee arrêté" "$status"
 
 title "Courtier et premier compte"
 tries=0
-until "$control" journal | grep -q "connecté au courtier MQTT"; do
+until "$control" logs | grep -q "connecté au courtier MQTT"; do
     tries=$((tries + 1))
     [ "$tries" -lt 20 ] || fail "le serveur ne joint pas le courtier"
     sleep 1
 done
 code=$("$control" code)
 [ -n "$code" ] || fail "code absent"
-! "$control" journal | grep -q "$code" || fail "le code est dans le journal"
+! "$control" logs | grep -q "$code" || fail "le code est dans le journal"
 expect setup "$(api "$url/session")"
 answer=$(api -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
     -d "{\"code\":\"$code\",\"name\":\"Essai\",\"password\":\"mot de passe\"}" "$url/setup")
@@ -60,20 +60,20 @@ expect signed_out "$(api "$url/session")"
 
 title "Clé Zigbee"
 # Un port qui n'est pas une clé : Zigbee2MQTT doit démarrer et le dire.
-"$control" coordinateur /dev/null --adaptateur zstack
-! "$control" journal rusty-home-mqtt | grep -iE "warning|error" || fail "le courtier se plaint"
+"$control" coordinator /dev/null --adapter zstack
+! "$control" logs rusty-home-mqtt | grep -iE "warning|error" || fail "le courtier se plaint"
 tries=0
-until "$control" journal rusty-home-zigbee | grep -q "Starting Zigbee2MQTT" &&
+until "$control" logs rusty-home-zigbee | grep -q "Starting Zigbee2MQTT" &&
     ! grep -q "network_key: GENERATE" "$data/zigbee/configuration.yaml"; do
     tries=$((tries + 1))
-    [ "$tries" -lt 40 ] || { "$control" journal rusty-home-zigbee; fail "Zigbee2MQTT ne démarre pas"; }
+    [ "$tries" -lt 40 ] || { "$control" logs rusty-home-zigbee; fail "Zigbee2MQTT ne démarre pas"; }
     sleep 1
 done
 
 title "Mise à jour"
 repack 9.0.0
-"$control" mettre-a-jour --archive "$work/9.0.0.tar.gz"
-expect "Rusty Home 9.0.0" "$("$control" etat)"
+"$control" update --archive "$work/9.0.0.tar.gz"
+expect "Rusty Home 9.0.0" "$("$control" status)"
 expect signed_out "$(api "$url/session")"
 # Zigbee2MQTT n'est copié que s'il a fallu l'arrêter.
 for copy in "$data"/sauvegardes/*; do
@@ -89,22 +89,22 @@ echo abîmé >"$PWD/rusty-home.db"
 exit 1
 EOF
 repack 9.9.9
-! "$control" mettre-a-jour --archive "$work/9.9.9.tar.gz" || fail "la version abîmée est acceptée"
-expect "Rusty Home 9.0.0" "$("$control" etat)"
+! "$control" update --archive "$work/9.9.9.tar.gz" || fail "la version abîmée est acceptée"
+expect "Rusty Home 9.0.0" "$("$control" status)"
 expect signed_out "$(api "$url/session")"
 
 title "Nouveaux réglages"
-"$control" installer --adresse 127.0.0.1:8421
+"$control" install --address 127.0.0.1:8421
 expect signed_out "$(api http://127.0.0.1:8421/api/v1/session)"
-"$control" redemarrer
+"$control" restart
 
 title "Retrait, retour, puis effacement"
-"$control" desinstaller --oui
+"$control" uninstall --yes
 [ ! -e /opt/rusty-home ] && [ ! -e "$control" ] || fail "il reste des fichiers"
 [ -f "$data/serveur/rusty-home.db" ] || fail "les données ont disparu"
-sh "$install" installer --archive "$archive" --oui
+sh "$install" install --archive "$archive" --yes
 expect signed_out "$(api http://127.0.0.1:8421/api/v1/session)"
-"$control" desinstaller --purger --oui
+"$control" uninstall --purge --yes
 [ ! -e "$data" ] || fail "il reste des données"
 
 title "Tout fonctionne"
