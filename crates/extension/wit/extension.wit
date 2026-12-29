@@ -2,7 +2,7 @@
 ///
 /// Encore expérimental : cette interface peut changer tant que la version
 /// commence par 0. Une extension compilée pour une autre version est refusée.
-package rusty-home:extension@0.2.0;
+package rusty-home:extension@0.3.0;
 
 interface types {
     /// Ce qu'un appareil sait faire ou mesurer.
@@ -83,11 +83,17 @@ interface types {
         set-lock(bool),
     }
 
+    /// Deux pièces peuvent porter le même nom, à deux étages.
+    record room {
+        id: string,
+        name: string,
+    }
+
     record device {
         id: string,
         name: string,
-        /// Le nom de la pièce, si l'appareil est placé sur le plan.
-        room: option<string>,
+        /// Vide si l'appareil n'est pas placé sur le plan.
+        room: option<room>,
         /// Seulement celles que l'extension peut lire ou commander.
         capabilities: list<capability>,
     }
@@ -160,7 +166,15 @@ interface home {
         busy,
     }
 
+    /// L'endroit de la maison, à une dizaine de kilomètres près.
+    record coordinates {
+        latitude: f64,
+        longitude: f64,
+    }
+
     devices: func() -> list<device>;
+    /// Vide si l'endroit n'est pas réglé, ou si l'extension n'a pas le droit de le connaître.
+    place: func() -> option<coordinates>;
     /// Les dernières valeurs connues, vides pour un appareil que l'extension ne voit pas.
     states: func(device: string) -> list<state>;
     /// Demande une commande. Le changement d'état suit s'il a lieu.
@@ -213,6 +227,12 @@ interface host {
     log: func(level: level, message: string);
     /// Demande un évènement `timer` dans ce délai. Le dernier demandé remplace le précédent.
     wake-in: func(seconds: u32);
+    /// Ce que `save` a gardé, vide la première fois.
+    saved: func() -> list<u8>;
+    /// Remplace la mémoire de l'extension, qui survit à ses redémarrages et à
+    /// ses mises à jour. Rend faux au-delà de 64 Ko. Une coupure de courant
+    /// peut perdre les dernières secondes.
+    save: func(data: list<u8>) -> bool;
 }
 
 world extension {

@@ -6,6 +6,7 @@
   "permissions": {
     "read": ["temperature"],
     "control": ["power", "brightness", "lock"],
+    "place": true,
     "network": ["http://127.0.0.1:55555"]
   }
 }

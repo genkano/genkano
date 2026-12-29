@@ -1,5 +1,6 @@
 //! L'extension d'essai, aussi utilisée par les essais du serveur.
-#![allow(clippy::unwrap_used)]
+// Chaque essai n'utilise qu'une partie de ce fichier.
+#![allow(clippy::unwrap_used, dead_code)]
 
 use std::path::Path;
 use std::process::Command;
@@ -8,19 +9,21 @@ use std::sync::OnceLock;
 /// Compile l'extension d'essai une fois.
 pub fn guest() -> Vec<u8> {
     static BUILT: OnceLock<Vec<u8>> = OnceLock::new();
-    let build = || {
-        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../extension/tests/guest");
-        let target = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/guest");
-        let done = Command::new(env!("CARGO"))
-            .args(["build", "--release", "--locked", "--quiet", "--target", "wasm32-wasip2", "--target-dir"])
-            .arg(&target)
-            .current_dir(source)
-            .status()
-            .unwrap();
-        assert!(done.success(), "installe la cible : rustup target add wasm32-wasip2");
-        std::fs::read(target.join("wasm32-wasip2/release/guest.wasm")).unwrap()
-    };
-    BUILT.get_or_init(build).clone()
+    BUILT.get_or_init(|| built("crates/extension/tests/guest", "guest")).clone()
+}
+
+/// Compile une extension de ce dépôt.
+pub fn built(folder: &str, name: &str) -> Vec<u8> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let target = root.join("target/guest");
+    let done = Command::new(env!("CARGO"))
+        .args(["build", "--release", "--locked", "--quiet", "--target", "wasm32-wasip2", "--target-dir"])
+        .arg(&target)
+        .current_dir(root.join(folder))
+        .status()
+        .unwrap();
+    assert!(done.success(), "installe la cible : rustup target add wasm32-wasip2");
+    std::fs::read(target.join(format!("wasm32-wasip2/release/{name}.wasm"))).unwrap()
 }
 
 /// Le même programme, avec un autre texte de même longueur.

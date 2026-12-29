@@ -148,6 +148,13 @@ impl TryFrom<RawPlace> for Place {
     }
 }
 
+impl Place {
+    /// La latitude et la longitude, en degrés.
+    pub fn coordinates(&self) -> (f64, f64) {
+        (self.latitude, self.longitude)
+    }
+}
+
 /// L'heure locale et le soleil d'un endroit.
 #[derive(Debug, Clone)]
 pub struct Calendar {

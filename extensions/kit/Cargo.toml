@@ -1,0 +1,12 @@
+[package]
+name = "rusty-home-kit"
+description = "Écrire une extension de Rusty Home en Rust"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+wit-bindgen = "0.64"
+
+[lints]
+workspace = true

@@ -1,7 +1,7 @@
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
-use rusty_home_model::{Capability, Command, DeviceId, DeviceStates, Event, EventKind};
+use rusty_home_model::{Capability, Command, DeviceId, DeviceStates, Event, EventKind, RoomId};
 use thiserror::Error;
 use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep, timeout};
@@ -40,7 +40,17 @@ const MAX_COMMANDS: u32 = 60;
 /// Demandes au réseau permises en une minute, et à la fois.
 const MAX_REQUESTS: u32 = 60;
 const MAX_WAITING: usize = 4;
+const MAX_SAVED: usize = 64 * 1024;
 const MINUTE: Duration = Duration::from_secs(60);
+
+/// Une pièce telle que la maison la montre.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SeenRoom {
+    /// L'identifiant de la pièce.
+    pub id: RoomId,
+    /// Son nom, qu'une autre pièce peut aussi porter.
+    pub name: String,
+}
 
 /// Un appareil tel que la maison le montre.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,8 +59,8 @@ pub struct SeenDevice {
     pub id: DeviceId,
     /// Son nom.
     pub name: String,
-    /// Le nom de sa pièce, s'il est sur le plan.
-    pub room: Option<String>,
+    /// Sa pièce, s'il est sur le plan.
+    pub room: Option<SeenRoom>,
     /// Tout ce qu'il sait faire. L'extension n'en voit que la part permise.
     pub capabilities: Vec<Capability>,
 }
@@ -76,8 +86,14 @@ pub trait House: Send + Sync + 'static {
     fn devices(&self) -> Vec<SeenDevice>;
     /// Un appareil et ses dernières valeurs.
     fn device(&self, id: &DeviceId) -> Option<(SeenDevice, DeviceStates)>;
+    /// La latitude et la longitude de la maison, si elles sont réglées.
+    fn place(&self) -> Option<(f64, f64)>;
     /// Met une commande dans la file de la maison.
     fn send(&self, device: DeviceId, command: Command) -> Result<(), Refusal>;
+    /// La mémoire de l'extension.
+    fn saved(&self) -> Vec<u8>;
+    /// Remplace la mémoire de l'extension.
+    fn save(&self, data: Vec<u8>);
 }
 
 /// L'extension ne peut pas être chargée.
@@ -284,6 +300,7 @@ fn visible(grant: &Grant, house: &dyn House, Event { device, kind, .. }: Event) 
 fn shown(grant: &Grant, SeenDevice { id, name, room, capabilities }: SeenDevice) -> Option<types::Device> {
     let capabilities: Vec<_> =
         capabilities.into_iter().filter(|&one| grant.may_see(&id, one)).map(types::Capability::from).collect();
+    let room = room.map(|SeenRoom { id, name }| types::Room { id: id.into(), name });
     (!capabilities.is_empty()).then(|| types::Device { id: id.into(), name, room, capabilities })
 }
 
@@ -316,6 +333,12 @@ impl types::Host for Guest {}
 impl home::Host for Guest {
     fn devices(&mut self) -> Vec<types::Device> {
         self.house.devices().into_iter().filter_map(|device| shown(&self.grant, device)).collect()
+    }
+
+    fn place(&mut self) -> Option<home::Coordinates> {
+        let (latitude, longitude) = self.house.place().filter(|_| self.grant.permissions.place())?;
+        let near = |degrees: f64| (degrees * 10.0).round() / 10.0;
+        Some(home::Coordinates { latitude: near(latitude), longitude: near(longitude) })
     }
 
     fn states(&mut self, device: String) -> Vec<types::State> {
@@ -377,6 +400,18 @@ impl host::Host for Guest {
             host::Level::Warning => tracing::warn!(extension = %self.label, "{message}"),
             host::Level::Error => tracing::error!(extension = %self.label, "{message}"),
         }
+    }
+
+    fn saved(&mut self) -> Vec<u8> {
+        self.house.saved()
+    }
+
+    fn save(&mut self, data: Vec<u8>) -> bool {
+        let fits = data.len() <= MAX_SAVED;
+        if fits {
+            self.house.save(data);
+        }
+        fits
     }
 
     fn wake_in(&mut self, seconds: u32) {

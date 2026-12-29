@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/automation", "crates/extension", "crates/link", "crates/matter", "crates/model", "crates/server", "crates/sim", "crates/zigbee"]
-# Compilée en WebAssembly par les tests de `crates/extension`, avec ses propres outils.
-exclude = ["crates/extension/tests/guest"]
+# Compilées en WebAssembly, avec leurs propres outils.
+exclude = ["crates/extension/tests/guest", "extensions"]
 
 [workspace.package]
 version = "0.1.0"

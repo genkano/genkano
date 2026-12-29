@@ -131,6 +131,7 @@ cargo run -p rusty-home-zigbee --example listen -- adresse-du-courtier
 | `crates/server` | Programme `rusty-home` : état de la maison, comptes, sauvegarde SQLite, historique, connexion chiffrée, API `/api/v1` et interface |
 | `crates/sim` | Maison simulée de 20 pièces et 549 entités, toujours identique pour une même graine |
 | `crates/zigbee` | Connexion à Zigbee2MQTT par MQTT : appareils, valeurs, commandes, ajout et retrait, santé du réseau, reconnexion |
+| `extensions` | Kit Rust pour écrire une extension, et deux exemples : chauffage et fenêtres, volets et chaleur |
 | `installer` | Installateur, commande `rusty-homectl`, création des archives et version de Zigbee2MQTT |
 | `ui` | Interface SvelteKit, composants UI SDK et système visuel Plan vivant |
 
@@ -138,7 +139,7 @@ Les distances du plan sont en centimètres et les températures en dixièmes de 
 
 ## Extensions
 
-Une extension est un seul fichier WebAssembly, avec sa fiche en JSON dans la section `rusty-home:manifest`. L'exemple le plus court est l'extension d'essai, dans `crates/extension/tests/guest`. Un administrateur l'installe depuis l'écran `/extensions/`, lit ce qu'elle demande, puis choisit ses appareils. L'écran utilise cette API :
+Une extension est un seul fichier WebAssembly, avec sa fiche en JSON dans la section `rusty-home:manifest`. [Le guide](extensions/README.md) explique comment en écrire une en Rust, avec deux exemples complets. Un administrateur l'installe depuis l'écran `/extensions/`, lit ce qu'elle demande, puis choisit ses appareils. L'écran utilise cette API :
 
 | Demande | Effet |
 | --- | --- |

@@ -8,7 +8,7 @@ use rusqlite::{Connection, ErrorCode, OptionalExtension};
 use rusty_home_model::{Plan, Theme};
 use thiserror::Error;
 
-const VERSION: i64 = 9;
+const VERSION: i64 = 10;
 
 /// La sauvegarde ne peut pas être lue ou écrite.
 #[derive(Debug, Error)]
@@ -189,6 +189,14 @@ impl Store {
                     program BLOB NOT NULL
                 ) STRICT;
                 PRAGMA user_version = 9;",
+            )?;
+            change.commit()?;
+        }
+        if version < 10 {
+            let change = connection.transaction()?;
+            change.execute_batch(
+                "ALTER TABLE extension ADD COLUMN data BLOB NOT NULL DEFAULT x'';
+                PRAGMA user_version = 10;",
             )?;
             change.commit()?;
         }

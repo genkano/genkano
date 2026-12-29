@@ -7,9 +7,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rusty_home_extension::{
-    Devices, Extension, Failure, Grant, Health, House, LoadError, Refusal, Runtime, SeenDevice,
+    Devices, Extension, Failure, Grant, Health, House, LoadError, Refusal, Runtime, SeenDevice, SeenRoom,
 };
-use rusty_home_model::{Capability, Celsius, Command, DeviceId, DeviceStates, Event, EventKind, Percent, State};
+use rusty_home_model::{
+    Capability, Celsius, Command, DeviceId, DeviceStates, Event, EventKind, Percent, RoomId, State,
+};
 use support::{guest, replaced};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -24,6 +26,7 @@ fn id(text: &str) -> DeviceId {
 struct SmallHouse {
     sent: mpsc::UnboundedSender<(DeviceId, Command)>,
     refusing: bool,
+    memory: Mutex<Vec<u8>>,
 }
 
 impl House for SmallHouse {
@@ -32,7 +35,7 @@ impl House for SmallHouse {
         let device = |name: &str, capabilities: &[C]| SeenDevice {
             id: id(name),
             name: if self.refusing { "Refus".into() } else { name.into() },
-            room: Some("Salon".into()),
+            room: Some(SeenRoom { id: RoomId::new("salon").unwrap(), name: "Salon".into() }),
             capabilities: capabilities.to_vec(),
         };
         vec![
@@ -53,6 +56,18 @@ impl House for SmallHouse {
             states.set(State::Lock(true));
         }
         Some((device, states))
+    }
+
+    fn place(&self) -> Option<(f64, f64)> {
+        Some((48.8566, 2.3522))
+    }
+
+    fn saved(&self) -> Vec<u8> {
+        self.memory.lock().unwrap().clone()
+    }
+
+    fn save(&self, data: Vec<u8>) {
+        *self.memory.lock().unwrap() = data;
     }
 
     fn send(&self, device: DeviceId, command: Command) -> Result<(), Refusal> {
@@ -77,7 +92,7 @@ impl Trial {
         let devices = Devices::Only(["lamp", "sensor", "answer"].map(id).into());
         let grant = Grant { permissions: program.manifest().permissions().clone(), devices };
         let (sent, received) = mpsc::unbounded_channel();
-        let house = Arc::new(SmallHouse { sent, refusing });
+        let house = Arc::new(SmallHouse { sent, refusing, memory: Mutex::default() });
         let extension = Extension::spawn(runtime.clone(), program, grant, house).unwrap();
         Self { extension, received }
     }
@@ -141,6 +156,10 @@ async fn an_extension_sees_and_does_only_what_was_accepted() {
     assert_eq!(trial.answer("states").await, 1);
     assert_eq!(trial.answer("refusals").await, 5);
     assert_eq!(trial.answer("outside").await, 0);
+    // 48,8566° est arrondi à 48,9°.
+    assert_eq!(trial.answer("place").await, 89);
+    assert_eq!(trial.answer("remember").await, 0);
+    assert_eq!(trial.answer("remember").await, 1);
     trial.press("wake");
     assert_eq!(trial.received().await, ("answer".into(), Command::SetBrightness(Percent::new(42).unwrap())));
 }

@@ -5,7 +5,8 @@ import type { Capability, Device, Extension, Permissions } from './model';
 const permissions: Permissions = {
 	read: ['temperature', 'occupancy'],
 	control: ['lock'],
-	network: ['https://api.example.com', 'http://192.168.1.4']
+	network: ['https://api.example.com', 'http://192.168.1.4'],
+	place: false
 };
 
 function extension(part: object = {}): Extension {
@@ -39,9 +40,9 @@ describe('permissions d’une extension', () => {
 			'api.example.com',
 			'http://192.168.1.4'
 		]);
-		expect(rightsOf(extension({ permissions: { read: [], control: [], network: [] } }))).toEqual(
-			[]
-		);
+		expect(
+			rightsOf(extension({ permissions: { read: [], control: [], network: [], place: false } }))
+		).toEqual([]);
 	});
 
 	it('montrent ce qu’une mise à jour ajoute', () => {
@@ -52,6 +53,11 @@ describe('permissions d’une extension', () => {
 			[false],
 			[true, true]
 		]);
+		const placed = { ...permissions, place: true };
+		const earlier = { permissions, devices: 'all' };
+		expect(
+			rightsOf(extension({ permissions: placed, granted: earlier }))[0]?.rights[2]
+		).toMatchObject({ key: 'place', fresh: true, serious: true });
 		// Une première installation n'a rien de nouveau à signaler.
 		expect(
 			rightsOf(extension()).flatMap(({ rights }) => rights.map(({ fresh }) => fresh))
@@ -62,6 +68,7 @@ describe('permissions d’une extension', () => {
 		expect(leaks(permissions)).toBe(true);
 		expect(leaks({ ...permissions, network: [] })).toBe(false);
 		expect(leaks({ ...permissions, read: [] })).toBe(false);
+		expect(leaks({ ...permissions, read: [], place: true })).toBe(true);
 	});
 
 	it('ne concernent que certains appareils', () => {

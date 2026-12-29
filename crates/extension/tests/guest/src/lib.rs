@@ -2,8 +2,8 @@
 
 use std::cell::Cell;
 
-use rusty_home::extension::home::{devices, send, states};
-use rusty_home::extension::host::{Level, log, wake_in};
+use rusty_home::extension::home::{devices, place, send, states};
+use rusty_home::extension::host::{Level, log, save, saved, wake_in};
 use rusty_home::extension::network::{Method, Refusal, Request, fetch};
 use rusty_home::extension::types::{Command, Header, RequestFailure, State};
 
@@ -80,6 +80,15 @@ impl Guest for Trial {
                     answer(urls.iter().filter(|url| ask(url) == Err(Refusal::NotAllowed)).count());
                 }
                 "many" => answer((0..10).filter(|_| ask(&format!("{SERVER}/slow")).is_ok()).count()),
+                "place" => {
+                    let place = place().unwrap();
+                    answer((place.latitude * 10.0).round() as usize % 100);
+                }
+                "remember" => {
+                    let known = saved().len();
+                    assert!(save(&vec![7; known + 1]) && !save(&vec![7; 65 * 1024]));
+                    answer(known);
+                }
                 "wake" => wake_in(1),
                 "loop" => loop {
                     std::hint::black_box(0);

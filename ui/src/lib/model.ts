@@ -352,6 +352,8 @@ export interface Permissions {
 	control: Capability[];
 	/** Des serveurs, par exemple `https://api.example.com`. */
 	network: string[];
+	/** L’endroit approximatif de la maison. */
+	place: boolean;
 }
 
 /** Les appareils confiés à une extension : tous, ou seulement ceux-ci. */

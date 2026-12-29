@@ -51,7 +51,7 @@ export interface Rights {
 /** Les permissions demandées, en clair, sans les groupes vides. */
 export function rightsOf({ permissions, granted }: Extension): Rights[] {
 	const known = granted?.permissions;
-	const group = <K extends keyof Permissions>(
+	const group = <K extends 'read' | 'control' | 'network'>(
 		title: string,
 		kind: K,
 		text: (one: Permissions[K][number]) => string,
@@ -65,13 +65,22 @@ export function rightsOf({ permissions, granted }: Extension): Rights[] {
 			serious: serious(one)
 		}))
 	});
+	const seen = group(
+		'Voir',
+		'read',
+		(one) => SEEN[one],
+		(one) => one === 'occupancy' || one === 'lock'
+	);
+	if (permissions.place) {
+		seen.rights.push({
+			key: 'place',
+			text: 'l’endroit de la maison, à 10 km près',
+			fresh: known !== undefined && !known.place,
+			serious: true
+		});
+	}
 	return [
-		group(
-			'Voir',
-			'read',
-			(one) => SEEN[one],
-			(one) => one === 'occupancy' || one === 'lock'
-		),
+		seen,
 		group(
 			'Commander',
 			'control',
@@ -88,8 +97,8 @@ export function rightsOf({ permissions, granted }: Extension): Rights[] {
 }
 
 /** Ce qu'elle voit peut sortir de la maison. */
-export function leaks({ read, network }: Permissions): boolean {
-	return read.length > 0 && network.length > 0;
+export function leaks({ read, network, place }: Permissions): boolean {
+	return (read.length > 0 || place) && network.length > 0;
 }
 
 /** Les appareils que ces permissions concernent. */

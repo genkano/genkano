@@ -12,5 +12,5 @@ mod supervisor;
 
 pub use manifest::{Devices, ExtensionId, Grant, InvalidManifest, Manifest, Permissions};
 pub use network::{Address, InvalidAddress};
-pub use runtime::{Failure, House, LoadError, MAX_PROGRAM, Program, Refusal, Runtime, SeenDevice};
+pub use runtime::{Failure, House, LoadError, MAX_PROGRAM, Program, Refusal, Runtime, SeenDevice, SeenRoom};
 pub use supervisor::{Extension, Health};

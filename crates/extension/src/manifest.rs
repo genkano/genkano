@@ -74,6 +74,7 @@ pub struct Permissions {
     read: BTreeSet<Capability>,
     control: BTreeSet<Capability>,
     network: BTreeSet<Address>,
+    place: bool,
 }
 
 #[derive(Deserialize)]
@@ -85,18 +86,20 @@ struct RawPermissions {
     control: BTreeSet<Capability>,
     #[serde(default)]
     network: BTreeSet<Address>,
+    #[serde(default)]
+    place: bool,
 }
 
 impl TryFrom<RawPermissions> for Permissions {
     type Error = InvalidManifest;
 
-    fn try_from(RawPermissions { read, control, network }: RawPermissions) -> Result<Self, InvalidManifest> {
+    fn try_from(RawPermissions { read, control, network, place }: RawPermissions) -> Result<Self, InvalidManifest> {
         if network.len() > MAX_ADDRESSES {
             return Err(InvalidManifest::TooManyAddresses);
         }
         match control.iter().find(|capability| !controllable(**capability)) {
             Some(&capability) => Err(InvalidManifest::NotControllable(capability)),
-            None => Ok(Self { read, control, network }),
+            None => Ok(Self { read, control, network, place }),
         }
     }
 }
@@ -143,9 +146,15 @@ impl Permissions {
         &self.network
     }
 
+    /// L'endroit approximatif de la maison.
+    pub fn place(&self) -> bool {
+        self.place
+    }
+
     /// Tout ce qui est demandé ici est déjà permis par `other`.
     pub fn within(&self, other: &Self) -> bool {
-        self.read.is_subset(&other.read)
+        self.place <= other.place
+            && self.read.is_subset(&other.read)
             && self.control.is_subset(&other.control)
             && self.network.is_subset(&other.network)
     }

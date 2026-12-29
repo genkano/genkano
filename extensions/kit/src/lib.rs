@@ -1,0 +1,138 @@
+//! Écrire une extension de Rusty Home en Rust.
+//!
+//! Une extension est une valeur : [`Extension::start`] la crée, puis
+//! [`Extension::handle`] reçoit chaque évènement permis. La macro [`extension!`]
+//! la relie à la maison, avec sa fiche.
+//!
+//! ```
+//! use rusty_home_kit::{Event, Extension, State, home, log};
+//!
+//! struct Lamp;
+//!
+//! impl Extension for Lamp {
+//!     fn start() -> Result<Self, String> {
+//!         log::info(&format!("{} appareils", home::devices().len()));
+//!         Ok(Self)
+//!     }
+//!
+//!     fn handle(&mut self, event: Event) {
+//!         if let Event::StateChanged(change) = event
+//!             && let State::Occupancy(true) = change.state
+//!         {
+//!             log::info("Quelqu'un est là");
+//!         }
+//!     }
+//! }
+//! # fn main() {}
+//! ```
+
+// Les chemins générés nomment ce crate, y compris ici.
+extern crate self as rusty_home_kit;
+
+/// L'interface complète, générée depuis `crates/extension/wit/extension.wit`.
+#[allow(missing_docs, clippy::too_many_arguments)]
+pub mod bindings {
+    wit_bindgen::generate!({
+        path: "../../crates/extension/wit",
+        pub_export_macro: true,
+        export_macro_name: "connect",
+        default_bindings_module: "rusty_home_kit::bindings",
+        runtime_path: "::rusty_home_kit::wit_bindgen::rt",
+    });
+}
+
+#[doc(hidden)]
+pub use wit_bindgen;
+
+pub use bindings::rusty_home::extension::types::{
+    Answer, Capability, Command, Device, Event, Header, Heating, Press, RequestFailure, Response, Room, State,
+    StateChange,
+};
+
+/// La maison, limitée à ce qui a été accepté.
+pub mod home {
+    pub use crate::bindings::rusty_home::extension::home::{Coordinates, Refusal, devices, place, send, states};
+}
+
+/// Le réseau, limité aux adresses de la fiche. Les réponses arrivent dans
+/// [`Event::Answered`](crate::Event::Answered).
+pub mod network {
+    pub use crate::bindings::rusty_home::extension::network::{Method, Refusal, Request, fetch};
+
+    /// Demande une page et rend le numéro de la demande.
+    pub fn get(url: &str) -> Result<u32, Refusal> {
+        fetch(&Request { method: Method::Get, url: url.into(), headers: Vec::new(), body: Vec::new() })
+    }
+}
+
+/// Le journal de Rusty Home.
+pub mod log {
+    use crate::bindings::rusty_home::extension::host::{Level, log};
+
+    /// Écrit une information.
+    pub fn info(message: &str) {
+        log(Level::Info, message);
+    }
+
+    /// Écrit un avertissement.
+    pub fn warning(message: &str) {
+        log(Level::Warning, message);
+    }
+
+    /// Écrit une erreur.
+    pub fn error(message: &str) {
+        log(Level::Error, message);
+    }
+}
+
+pub use bindings::rusty_home::extension::host::{save, saved, wake_in};
+
+/// Une extension en marche.
+pub trait Extension: Sized {
+    /// Prépare l'extension. Une erreur est montrée à la personne, et l'essai
+    /// recommence plus tard.
+    fn start() -> Result<Self, String>;
+
+    /// Reçoit un évènement. Il faut répondre en moins de 2 secondes : pour
+    /// attendre, demander un réveil avec [`wake_in`].
+    fn handle(&mut self, event: Event);
+}
+
+/// Relie une extension à la maison. Le second argument est le chemin de sa
+/// fiche, à partir du dossier de `Cargo.toml`.
+#[macro_export]
+macro_rules! extension {
+    ($extension:ty, $manifest:literal) => {
+        const _: () = {
+            const WRITTEN: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/", $manifest));
+
+            #[cfg_attr(target_family = "wasm", unsafe(link_section = "rusty-home:manifest"))]
+            #[used]
+            static MANIFEST: [u8; WRITTEN.len()] = *include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/", $manifest));
+
+            thread_local! {
+                static RUNNING: ::std::cell::RefCell<Option<$extension>> = const { ::std::cell::RefCell::new(None) };
+            }
+
+            struct Connected;
+
+            impl $crate::bindings::Guest for Connected {
+                fn start() -> Result<(), String> {
+                    let started = <$extension as $crate::Extension>::start()?;
+                    RUNNING.set(Some(started));
+                    Ok(())
+                }
+
+                fn handle(event: $crate::Event) {
+                    RUNNING.with_borrow_mut(|running| {
+                        if let Some(running) = running {
+                            $crate::Extension::handle(running, event);
+                        }
+                    });
+                }
+            }
+
+    $crate::bindings::connect!(Connected with_types_in $crate::bindings);
+        };
+    };
+}
