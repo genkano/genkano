@@ -9,17 +9,25 @@
 
 	interface Props {
 		title: string;
-		/** `automations` ou `scenes`. */
+		/** `automations`, `scenes` ou `boards`. */
 		path: string;
 		/** Le numéro de l'élément enregistré, ou `null` pour un nouveau. */
 		id: number | null;
 		draft: { name: string };
+		/** La page qui mène ici, et son nom pour un lecteur d'écran. */
+		back?: { href: string; label: string };
 		children: Snippet;
 	}
 
-	let { title, path, id, draft = $bindable(), children }: Props = $props();
+	let {
+		title,
+		path,
+		id,
+		draft = $bindable(),
+		back = { href: '/automatisations/', label: 'Retour aux automatisations' },
+		children
+	}: Props = $props();
 
-	const BACK = '/automatisations/';
 	const written = () => JSON.stringify(draft);
 	const before = written();
 
@@ -34,7 +42,7 @@
 
 	async function leave() {
 		leaving = true;
-		await goto(BACK);
+		await goto(back.href);
 	}
 
 	async function save() {
@@ -53,7 +61,7 @@
 </script>
 
 <header>
-	<a href={BACK} aria-label="Retour aux automatisations"><Icon name="back" /></a>
+	<a href={back.href} aria-label={back.label}><Icon name="back" /></a>
 	<h1>{title}</h1>
 </header>
 

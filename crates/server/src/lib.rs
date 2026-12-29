@@ -3,6 +3,7 @@
 mod accounts;
 mod api;
 mod automations;
+mod boards;
 mod history;
 mod hub;
 mod source;

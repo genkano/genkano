@@ -11,7 +11,7 @@ use std::time::Duration;
 use futures_util::{SinkExt, StreamExt};
 use rusty_home_server::{Accounts, Api, Store, router, simulate};
 use serde_json::{Value, json};
-use support::{http, open, wait_for};
+use support::{http, open, read, wait_for};
 use tokio::net::TcpListener;
 use tokio::time::timeout;
 use tokio_tungstenite::connect_async;
@@ -98,6 +98,47 @@ async fn accounts_protect_the_home() {
     assert!(open(&url, &member).await.is_err());
     wait_for(&mut other, |message| message["type"] == "event").await;
     assert_eq!(http(&url, "PUT", "plan", &admin, &plan).await.0, 204);
+}
+
+#[tokio::test]
+async fn a_board_is_personal_until_an_admin_shares_it() {
+    let store = Arc::new(Store::open(":memory:".as_ref()).unwrap());
+    let accounts = Arc::new(Accounts::new(store).unwrap());
+    let code = accounts.setup_code().await.unwrap().unwrap().to_owned();
+    let url = start_with(Some(accounts)).await;
+    let setup = json!({"code": code, "name": "Alice", "password": "mot de passe"});
+    let (_, admin) = http(&url, "POST", "setup", "", &setup).await;
+    let bob = json!({"name": "Bob", "password": "autre secret", "role": "member"});
+    http(&url, "POST", "accounts", &admin, &bob).await;
+    let (_, member) = http(&url, "POST", "session", "", &bob).await;
+
+    let board = |shared| json!({"name": "Matin", "shared": shared, "cards": [{"card": "room", "room": "salon"}]});
+    for (method, path) in [("GET", "boards"), ("POST", "boards"), ("PUT", "boards/1"), ("DELETE", "boards/1")] {
+        assert_eq!(http(&url, method, path, "", &board(false)).await.0, 401, "{method} {path}");
+    }
+    assert_eq!(http(&url, "POST", "boards", &member, &json!({"name": "", "cards": []})).await.0, 422);
+    assert_eq!(http(&url, "POST", "boards", &member, &board(true)).await.0, 403);
+    assert_eq!(http(&url, "POST", "boards", &member, &board(false)).await.0, 201);
+    let mine = read(&url, "boards", &member).await;
+    assert_eq!(mine[0]["cards"], board(false)["cards"]);
+    let own = format!("boards/{}", mine[0]["id"]);
+
+    // Même un administrateur ne voit pas le tableau d'une autre personne.
+    assert_eq!(read(&url, "boards", &admin).await, json!([]));
+    assert_eq!(http(&url, "PUT", &own, &admin, &board(true)).await.0, 404);
+    assert_eq!(http(&url, "DELETE", &own, &admin, &json!(null)).await.0, 404);
+    assert_eq!(http(&url, "PUT", &own, &member, &board(true)).await.0, 403);
+
+    assert_eq!(http(&url, "POST", "boards", &admin, &board(true)).await.0, 201);
+    let seen = read(&url, "boards", &member).await;
+    assert_eq!((seen[0]["shared"].clone(), seen[1]["shared"].clone()), (json!(true), json!(false)));
+    let common = format!("boards/{}", seen[0]["id"]);
+    assert_eq!(http(&url, "PUT", &common, &member, &board(true)).await.0, 403);
+    assert_eq!(http(&url, "DELETE", &common, &member, &json!(null)).await.0, 403);
+    assert_eq!(http(&url, "PUT", &common, &admin, &board(false)).await.0, 204);
+    assert_eq!(read(&url, "boards", &member).await.as_array().unwrap().len(), 1);
+    assert_eq!(http(&url, "DELETE", &own, &member, &json!(null)).await.0, 204);
+    assert_eq!(read(&url, "boards", &member).await, json!([]));
 }
 
 #[tokio::test]

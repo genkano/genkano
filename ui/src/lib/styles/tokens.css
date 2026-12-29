@@ -92,6 +92,7 @@
 	--curve-line: 2px;
 	--hairline: 1px;
 	--chart: 15rem;
+	--tile: 8rem;
 
 	/* Mouvements : un geste répond vite, la lumière monte plus doucement */
 	--fast: 120ms;

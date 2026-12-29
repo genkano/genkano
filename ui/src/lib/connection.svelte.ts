@@ -1,7 +1,8 @@
 import { createContext } from 'svelte';
 import { read, request } from './api';
+import { lampsOf } from './lighting';
 import { apply, emptyHome, reachable } from './live';
-import type { Command, Plan, ServerMessage, Session, Theme } from './model';
+import type { Board, Command, Numbered, Plan, ServerMessage, Session, Theme } from './model';
 
 const FIRST_RETRY = 500;
 const LONGEST_RETRY = 10_000;
@@ -13,6 +14,8 @@ export class Connection {
 	live = $state(emptyHome());
 	/** Un thème à l'essai, montré sur cet écran seulement. */
 	draft = $state.raw<Theme | null>(null);
+	/** Les tableaux de bord de la personne et ceux de la maison. */
+	boards = $state.raw<Numbered<Board>[]>();
 	/** `connecting` avant la première réponse, `lost` après une coupure. */
 	status = $state<'connecting' | 'open' | 'lost'>('connecting');
 
@@ -63,6 +66,7 @@ export class Connection {
 		}
 		if (this.locked) {
 			this.live = emptyHome();
+			this.boards = undefined;
 			this.status = 'connecting';
 			return;
 		}
@@ -112,6 +116,22 @@ export class Connection {
 	/** Allume ou éteint un appareil. */
 	power(device: string, on: boolean) {
 		this.send(device, { command: 'set_power', value: on });
+	}
+
+	/** Allume ou éteint toutes les lampes d'une pièce. */
+	light(room: string, on: boolean) {
+		for (const lamp of lampsOf(this.live)) {
+			if (lamp.room === room && lamp.available && lamp.on !== on) this.power(lamp.id, on);
+		}
+	}
+
+	/** Relit les tableaux. Sans réponse, les derniers connus restent. */
+	async loadBoards() {
+		try {
+			this.boards = await read<Numbered<Board>[]>('boards');
+		} catch {
+			// La coupure est déjà annoncée, et la reconnexion les relira.
+		}
 	}
 
 	/** Enregistre un plan dessiné à partir de `revision`. Rend le problème à montrer, ou `null`. */

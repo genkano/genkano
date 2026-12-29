@@ -26,9 +26,10 @@ use tower_http::services::ServeDir;
 
 use crate::accounts::{Account, AccountError, Accounts, NewAccount, Role, Token};
 use crate::automations::ChangeRefused;
+use crate::boards::{Asker, BoardRefused};
 use crate::history::{Period, now_s, recorded};
 use crate::hub::{Hub, PlanRefused, alive, rejected};
-use crate::store::StoreError;
+use crate::store::{Store, StoreError};
 
 const COOKIE: &str = "rusty_home_session";
 /// La durée la plus longue que les navigateurs acceptent : 400 jours. Le serveur
@@ -89,6 +90,8 @@ pub fn router(api: Api, interface: &Path) -> Router {
         .route("/scenes", get(list_scenes).post(add_scene))
         .route("/scenes/{id}", put(change_scene).delete(remove_scene))
         .route("/scenes/{id}/run", post(run_scene))
+        .route("/boards", get(list_boards).post(add_board))
+        .route("/boards/{id}", put(change_board).delete(remove_board))
         .route("/place", get(get_place).put(set_place))
         .route("/theme", put(set_theme))
         .route("/presence", get(get_presence).put(set_presence))
@@ -165,6 +168,21 @@ impl From<ChangeRefused> for Refused {
     }
 }
 
+impl From<BoardRefused> for Refused {
+    fn from(error: BoardRefused) -> Self {
+        let status = match &error {
+            BoardRefused::Unknown => StatusCode::NOT_FOUND,
+            BoardRefused::Reserved => StatusCode::FORBIDDEN,
+            BoardRefused::TooMany => StatusCode::CONFLICT,
+            BoardRefused::Store(_) => {
+                tracing::error!(?error, "tableau non enregistré");
+                StatusCode::INTERNAL_SERVER_ERROR
+            }
+        };
+        Self(status, error.to_string())
+    }
+}
+
 /// Explique pourquoi une demande sur le réseau Zigbee n'a pas abouti.
 fn zigbee_refusal(error: RequestError) -> Refused {
     let (status, reason) = match error {
@@ -228,6 +246,13 @@ impl Visitor {
             visitor => Ok(visitor),
         }
     }
+
+    fn asker(&self) -> Asker {
+        match self {
+            Self::Anyone => Asker { account: None, admin: true },
+            Self::Known(.., account) => Asker { account: Some(account.id), admin: account.role == Role::Admin },
+        }
+    }
 }
 
 impl Api {
@@ -243,6 +268,11 @@ impl Api {
 
     fn accounts(&self) -> Result<&Arc<Accounts>, Refused> {
         self.accounts.as_ref().ok_or_else(no_accounts)
+    }
+
+    /// La sauvegarde des tableaux : celle des comptes, qui en sont propriétaires.
+    fn boards(&self) -> &Arc<Store> {
+        self.accounts.as_ref().map_or_else(|| self.hub.store(), |accounts| accounts.store())
     }
 
     /// Le cookie de session, invisible pour les scripts et les autres sites.
@@ -480,6 +510,38 @@ async fn run_scene(
         0 => Ok(StatusCode::NO_CONTENT),
         refused => Err(Refused(StatusCode::CONFLICT, format!("Réglages impossibles dans cette scène : {refused}."))),
     }
+}
+
+async fn list_boards(State(api): State<Api>, headers: HeaderMap) -> Result<Response, Refused> {
+    let asker = api.visitor(&headers).await?.asker();
+    let boards = api.boards().boards(asker).await?;
+    Ok(json(&boards.into_iter().map(|(id, item)| Numbered { id, item }).collect::<Vec<_>>()))
+}
+
+async fn add_board(State(api): State<Api>, headers: HeaderMap, body: Bytes) -> Result<Response, Refused> {
+    let asker = api.visitor(&headers).await?.asker();
+    Ok(created(api.boards().add_board(asker, read(&body)?).await?))
+}
+
+async fn change_board(
+    State(api): State<Api>,
+    UrlPath(id): UrlPath<i64>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<StatusCode, Refused> {
+    let asker = api.visitor(&headers).await?.asker();
+    api.boards().change_board(asker, id, read(&body)?).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn remove_board(
+    State(api): State<Api>,
+    UrlPath(id): UrlPath<i64>,
+    headers: HeaderMap,
+) -> Result<StatusCode, Refused> {
+    let asker = api.visitor(&headers).await?.asker();
+    api.boards().remove_board(asker, id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn get_place(State(api): State<Api>, headers: HeaderMap) -> Result<Response, Refused> {

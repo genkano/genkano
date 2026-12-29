@@ -1,0 +1,134 @@
+<script lang="ts">
+	import { request } from '#lib/api.ts';
+	import { cardName, type Known } from '#lib/board.ts';
+	import { getConnection } from '#lib/connection.svelte.ts';
+	import { lampsOf, lightShare, roomLight } from '#lib/lighting.ts';
+	import { isOn, numberOf } from '#lib/live.ts';
+	import type { Card } from '#lib/model.ts';
+	import { bound, climateOf, controlIcon, isActive, valuesOf } from '#lib/room.ts';
+	import CurveCard from './CurveCard.svelte';
+	import DevicePanel from './DevicePanel.svelte';
+	import FloorPlan from './FloorPlan.svelte';
+	import Tile from './Tile.svelte';
+
+	let { card, known }: { card: Card; known: Known } = $props();
+
+	const connection = getConnection();
+	const { live, ready } = $derived(connection);
+	const name = $derived(cardName(card, known));
+	const device = $derived(
+		'device' in card ? live.home.devices.find(({ id }) => id === card.device) : undefined
+	);
+	const floor = $derived(
+		card.card === 'floor' ? live.home.floors.find(({ id }) => id === card.floor) : undefined
+	);
+
+	const busy = (id: string) => Object.values(live.pending).includes(id);
+
+	/** L'interrupteur d'une petite carte. Une serrure demande la grande, qui confirme. */
+	const action = $derived.by(() => {
+		if (!device) return undefined;
+		const { id, name, capabilities } = device;
+		const icon = controlIcon(device);
+		if (!icon) return undefined;
+		if (capabilities.includes('power')) {
+			const on = isOn(live, id);
+			return {
+				label: `Allumer, ${name}`,
+				icon,
+				pressed: on,
+				run: () => connection.power(id, !on)
+			};
+		}
+		if (capabilities.includes('cover_position')) {
+			const open = (numberOf(live, id, 'cover_position') ?? 0) > 0;
+			return {
+				label: `${open ? 'Fermer' : 'Ouvrir'}, ${name}`,
+				icon,
+				run: () => connection.send(id, { command: 'set_cover_position', value: open ? 0 : 100 })
+			};
+		}
+		return undefined;
+	});
+
+	const lamps = $derived(lampsOf(live));
+	const room = $derived.by(() => {
+		if (card.card !== 'room') return undefined;
+		const id = card.room;
+		const own = lamps.filter((lamp) => lamp.room === id);
+		const light = roomLight(own);
+		const climate = climateOf(
+			live,
+			live.home.devices.filter(({ placement }) => placement?.room === id)
+		);
+		return {
+			id,
+			light,
+			text: bound(
+				[...(own.length > 0 ? [light > 0 ? `Lumière ${light} %` : 'Éteint'] : []), ...climate].join(
+					', '
+				)
+			),
+			hasLamps: own.length > 0,
+			available: own.some((lamp) => lamp.available),
+			busy: own.some((lamp) => lamp.busy)
+		};
+	});
+
+	let applying = $state(false);
+	async function apply(scene: number) {
+		if (applying) return;
+		applying = true;
+		live.problem = await request('POST', `scenes/${scene}/run`);
+		applying = false;
+	}
+</script>
+
+{#if name === undefined}
+	<Tile title="Introuvable" text="Ce que montrait cette carte n’existe plus." />
+{:else if card.card === 'device' && device}
+	{#if card.full}
+		<DevicePanel {device} {connection} />
+	{:else}
+		<Tile
+			title={name}
+			text={valuesOf(live, device)}
+			href={device.placement
+				? `/piece/?id=${encodeURIComponent(device.placement.room)}`
+				: undefined}
+			share={isActive(live, device) ? 100 : 0}
+			{action}
+			busy={busy(device.id)}
+			disabled={!ready || live.unavailable.includes(device.id)}
+		/>
+	{/if}
+{:else if card.card === 'room' && room}
+	<Tile
+		title={name}
+		text={room.text}
+		href="/piece/?id={encodeURIComponent(room.id)}"
+		share={lightShare(room.light)}
+		action={room.hasLamps
+			? {
+					label: `Lumière, ${name}`,
+					icon: 'lamp',
+					pressed: room.light > 0,
+					run: () => connection.light(room.id, room.light === 0)
+				}
+			: undefined}
+		busy={room.busy}
+		disabled={!ready || !room.available}
+	/>
+{:else if card.card === 'scene'}
+	<Tile
+		title={name}
+		text="Scène"
+		action={{ label: `Appliquer ${name}`, icon: 'scene', run: () => apply(card.scene) }}
+		busy={applying}
+		disabled={!ready}
+	/>
+{:else if card.card === 'curve'}
+	<CurveCard {card} label={name} />
+{:else if floor}
+	<FloorPlan {floor} {lamps} {ready} ontoggle={(room, on) => connection.light(room.id, on)} />
+{/if}

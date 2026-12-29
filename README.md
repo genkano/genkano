@@ -79,6 +79,8 @@ La température, l'humidité et la consommation sont relevées toutes les 10 sec
 
 L'écran « Apparence » change le thème de toute la maison : la teinte des fonds, son intensité, la couleur des pièces allumées et la forme des coins. Un administrateur essaie sur son écran, puis enregistre pour tous. Les textes restent lisibles dans chaque thème, un test le vérifie. Le choix du jour ou de la nuit appartient à chaque écran.
 
+Chaque personne compose ses tableaux de bord avec des cartes : appareil, pièce, scène, courbe ou étage. Un tableau reste privé, même pour un administrateur, sauf si un administrateur le montre à toute la maison. L'API est `/api/v1/boards`.
+
 Le serveur exécute des automatisations : un déclencheur (valeur, bouton, appareil muet, heure, soleil, présence), des conditions et des actions, avec délais, choix et scènes. L'écran « Automatisations » les montre comme des phrases : un administrateur en touche les mots pour les changer, et peut copier l'état d'une pièce pour en faire une scène. L'API fait de même. Sur la maison simulée :
 
 ```sh

@@ -8,7 +8,7 @@ use rusqlite::{Connection, ErrorCode, OptionalExtension};
 use rusty_home_model::{Plan, Theme};
 use thiserror::Error;
 
-const VERSION: i64 = 7;
+const VERSION: i64 = 8;
 
 /// La sauvegarde ne peut pas être lue ou écrite.
 #[derive(Debug, Error)]
@@ -162,6 +162,19 @@ impl Store {
                     data TEXT NOT NULL
                 ) STRICT;
                 PRAGMA user_version = 7;",
+            )?;
+            change.commit()?;
+        }
+        if version < 8 {
+            let change = connection.transaction()?;
+            // Sans propriétaire, un tableau est celui de toute la maison.
+            change.execute_batch(
+                "CREATE TABLE board (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    owner INTEGER REFERENCES account (id) ON DELETE CASCADE,
+                    definition TEXT NOT NULL
+                ) STRICT;
+                PRAGMA user_version = 8;",
             )?;
             change.commit()?;
         }

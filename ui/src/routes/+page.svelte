@@ -1,4 +1,5 @@
 <script lang="ts">
+	import BoardTabs from '#lib/components/BoardTabs.svelte';
 	import Button from '#lib/components/Button.svelte';
 	import DeviceList from '#lib/components/DeviceList.svelte';
 	import FloorPlan from '#lib/components/FloorPlan.svelte';
@@ -7,7 +8,6 @@
 	import { concerns } from '#lib/health.ts';
 	import { lampsOf, roomLight, summary } from '#lib/lighting.ts';
 	import { membersOf } from '#lib/live.ts';
-	import type { Room } from '#lib/model.ts';
 
 	const connection = getConnection();
 
@@ -26,12 +26,6 @@
 			.flatMap((floor) => floor.rooms)
 			.filter((room) => roomLight(lamps.filter((lamp) => lamp.room === room.id)) > 0).length
 	);
-
-	function toggle(room: Room, on: boolean) {
-		for (const lamp of lamps) {
-			if (lamp.room === room.id && lamp.available && lamp.on !== on) connection.power(lamp.id, on);
-		}
-	}
 
 	function turnOff() {
 		for (const lamp of lamps) if (lamp.available && lamp.on) connection.power(lamp.id, false);
@@ -55,6 +49,7 @@
 </header>
 
 <div class="notices"><Notices /></div>
+<BoardTabs />
 
 {#if floors.length > 1}
 	<fieldset>
@@ -79,7 +74,12 @@
 			{#each floors as floor (floor.id)}
 				<div class={['floor', { hidden: floor.id !== shown }]}>
 					<p class="name">{floor.name}</p>
-					<FloorPlan {floor} {lamps} {ready} ontoggle={toggle} />
+					<FloorPlan
+						{floor}
+						{lamps}
+						{ready}
+						ontoggle={(room, on) => connection.light(room.id, on)}
+					/>
 				</div>
 			{/each}
 		</div>
@@ -110,6 +110,7 @@
 			Appareils{troubled > 0 ? `, ${troubled} à surveiller` : ''}
 		</a>{/if}
 	{#if connection.account}<a href="/comptes/">Comptes</a>{/if}
+	<a href="/tableau/modifier/">Nouveau tableau</a>
 	<a href="/apparence/">Apparence</a>
 </footer>
 

@@ -52,8 +52,12 @@ export function valuesOf(live: LiveHome, device: Device): string {
 	const press = live.actions[device.id];
 	const values = (live.states[device.id] ?? []).filter((state) => !isQuiet(state)).map(describe);
 	const text = [...(press ? [lastPress(press)] : []), ...values].join(', ');
-	// Une unité ne quitte pas son nombre en fin de ligne.
-	return text.replace(/(?<=\d) (?=[°%WK]|lux)/g, '\u00a0') || 'Aucune valeur reçue';
+	return bound(text) || 'Aucune valeur reçue';
+}
+
+/** Une unité ne quitte pas son nombre en fin de ligne. */
+export function bound(text: string): string {
+	return text.replace(/(?<=\d) (?=[°%WK]|lux)/g, '\u00a0');
 }
 
 /** La température et l'humidité d'une pièce, d'abord selon un capteur de climat. */

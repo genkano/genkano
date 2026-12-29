@@ -1,8 +1,8 @@
 <script lang="ts">
-	import { read } from '#lib/api.ts';
+	import { CurveReader } from '#lib/curve.svelte.ts';
 	import type { Measure } from '#lib/history.ts';
-	import type { Curve, Period } from '#lib/model.ts';
-	import Chart from './Chart.svelte';
+	import type { Period } from '#lib/model.ts';
+	import CurveView from './CurveView.svelte';
 
 	let { measures }: { measures: Measure[] } = $props();
 
@@ -11,41 +11,10 @@
 		['week', 'Semaine'],
 		['month', 'Mois']
 	];
-	/** Le serveur écrit une mesure toutes les cinq minutes. */
-	const REFRESH = 5 * 60 * 1000;
-
 	let period = $state<Period>('day');
 	let chosen = $state<string>();
 	const measure = $derived(measures.find(({ key }) => key === chosen) ?? measures[0]);
-	/** Change seulement avec la courbe demandée, pas à chaque valeur reçue. */
-	const address = $derived(
-		`history?${new URLSearchParams({ device: measure.device, capability: measure.capability, period })}`
-	);
-
-	/** La dernière courbe reçue reste affichée pendant le chargement de la suivante. */
-	let loaded = $state.raw<{ address: string; measure: Measure; period: Period; curve: Curve }>();
-	let failed = $state(false);
-
-	$effect(() => {
-		const wanted = address;
-		let current = true;
-		const load = async () => {
-			try {
-				const curve = await read<Curve>(wanted);
-				if (!current) return;
-				loaded = { address: wanted, measure, period, curve };
-				failed = false;
-			} catch {
-				if (current) failed = true;
-			}
-		};
-		void load();
-		const timer = setInterval(load, REFRESH);
-		return () => {
-			current = false;
-			clearInterval(timer);
-		};
-	});
+	const reader = new CurveReader(() => ({ measure, period }));
 </script>
 
 <section aria-labelledby="history">
@@ -65,25 +34,7 @@
 			{#each measures as { key, label } (key)}<option value={key}>{label}</option>{/each}
 		</select>
 	</div>
-	{#if failed}<p role="status">
-			L’historique n’a pas pu être lu. Nouvel essai dans cinq minutes.
-		</p>{/if}
-	{#if loaded}
-		<div class={['content', { old: loaded.address !== address }]}>
-			{#if loaded.curve.points.length > 0}
-				{#key loaded.address}
-					<Chart
-						label={loaded.measure.label}
-						curve={loaded.curve}
-						capability={loaded.measure.capability}
-						period={loaded.period}
-					/>
-				{/key}
-			{:else}
-				<p>Aucune mesure pour l’instant. La première arrive cinq minutes après le démarrage.</p>
-			{/if}
-		</div>
-	{/if}
+	<CurveView {reader} />
 </section>
 
 <style>
@@ -159,13 +110,5 @@
 
 	select:disabled {
 		opacity: 1;
-	}
-
-	.content {
-		transition: opacity var(--fast) var(--ease);
-	}
-
-	.old {
-		opacity: 0.5;
 	}
 </style>

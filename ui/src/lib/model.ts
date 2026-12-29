@@ -290,6 +290,22 @@ export interface Scene {
 /** Un élément enregistré, avec son numéro. */
 export type Numbered<T> = { id: number } & T;
 
+/** Une carte d'un tableau de bord. Ce qu'elle montre peut avoir disparu depuis. */
+export type Card =
+	/** `full` montre tous les réglages, sinon seulement l'état et l'interrupteur. */
+	| { card: 'device'; device: string; full: boolean }
+	| { card: 'room'; room: string }
+	| { card: 'scene'; scene: number }
+	| { card: 'curve'; device: string; capability: MeasureCapability; period: Period }
+	| { card: 'floor'; floor: string };
+
+export interface Board {
+	name: string;
+	/** Toute la maison le voit, et un administrateur le modifie. */
+	shared: boolean;
+	cards: Card[];
+}
+
 /** L'endroit de la maison. */
 export interface Place {
 	latitude: number;

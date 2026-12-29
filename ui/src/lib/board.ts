@@ -1,0 +1,102 @@
+import { measuresOf } from './history';
+import type { Board, Card, Numbered, Period, Scene, Snapshot } from './model';
+import { controlIcon } from './room';
+
+/** Ce que les cartes d'un tableau peuvent montrer. */
+export interface Known {
+	home: Snapshot['home'];
+	scenes: Numbered<Scene>[];
+}
+
+export const PERIODS: { value: Period; name: string }[] = [
+	{ value: 'day', name: 'Jour' },
+	{ value: 'week', name: 'Semaine' },
+	{ value: 'month', name: 'Mois' }
+];
+
+/** Le nom de ce qu'une carte montre, ou `undefined` si cela n'existe plus. */
+export function cardName(card: Card, { home, scenes }: Known): string | undefined {
+	const device = 'device' in card ? home.devices.find(({ id }) => id === card.device) : undefined;
+	switch (card.card) {
+		case 'device':
+			return device?.name;
+		case 'curve':
+			return (
+				device &&
+				measuresOf([device]).find(({ capability }) => capability === card.capability)?.label
+			);
+		case 'room':
+			return home.floors.flatMap(({ rooms }) => rooms).find(({ id }) => id === card.room)?.name;
+		case 'scene':
+			return scenes.find(({ id }) => id === card.scene)?.name;
+		case 'floor':
+			return home.floors.find(({ id }) => id === card.floor)?.name;
+	}
+}
+
+/** Une carte large montre un réglage complet, une courbe ou un étage. */
+export function isWide(card: Card): boolean {
+	return card.card === 'curve' || card.card === 'floor' || (card.card === 'device' && card.full);
+}
+
+/** La carte peut montrer tous les réglages de son appareil. */
+export function canGrow(card: Card, { home }: Known): boolean {
+	if (card.card !== 'device') return false;
+	const device = home.devices.find(({ id }) => id === card.device);
+	return !!device && !!controlIcon(device);
+}
+
+export interface Choices {
+	label: string;
+	choices: { name: string; card: Card }[];
+}
+
+/** Tout ce qui peut s'ajouter à un tableau, par sorte de carte. */
+export function choicesOf({ home, scenes }: Known): Choices[] {
+	const rooms = home.floors.flatMap((floor) => floor.rooms);
+	const place = (id: string) => {
+		const room = home.devices.find((device) => device.id === id)?.placement?.room;
+		const name = rooms.find((known) => known.id === room)?.name;
+		return name ? `, ${name}` : '';
+	};
+	const all: Choices[] = [
+		{
+			label: 'Appareil',
+			choices: home.devices.map(({ id, name }) => ({
+				name: name + place(id),
+				card: { card: 'device', device: id, full: false }
+			}))
+		},
+		{
+			label: 'Pièce',
+			choices: rooms.map(({ id, name }) => ({ name, card: { card: 'room', room: id } }))
+		},
+		{
+			label: 'Scène',
+			choices: scenes.map(({ id, name }) => ({ name, card: { card: 'scene', scene: id } }))
+		},
+		{
+			label: 'Courbe',
+			choices: measuresOf(home.devices).map(({ device, capability, label }) => ({
+				name: label + place(device),
+				card: { card: 'curve', device, capability, period: 'day' }
+			}))
+		},
+		{
+			label: 'Étage',
+			choices: home.floors.map(({ id, name }) => ({ name, card: { card: 'floor', floor: id } }))
+		}
+	];
+	return all.filter(({ choices }) => choices.length > 0);
+}
+
+/** Déplace un élément, sans sortir de la liste. */
+export function move<T>(items: T[], from: number, to: number): void {
+	if (to < 0 || to >= items.length || from === to) return;
+	items.splice(to, 0, ...items.splice(from, 1));
+}
+
+/** Un membre ne change que ses propres tableaux. */
+export function canChange(board: Board, admin: boolean): boolean {
+	return admin || !board.shared;
+}

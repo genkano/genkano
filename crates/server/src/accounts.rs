@@ -285,7 +285,10 @@ impl Accounts {
         Ok(())
     }
 
-    /// Change le mot de passe et ferme les autres sessions du compte.
+    pub(crate) fn store(&self) -> &Arc<Store> {
+        &self.store
+    }
+
     /// Cette personne se dit à la maison.
     pub(crate) async fn is_home(&self, id: i64) -> Result<bool, StoreError> {
         let query = "SELECT home FROM account WHERE id = ?1";
@@ -304,6 +307,7 @@ impl Accounts {
         self.store.occupied()
     }
 
+    /// Change le mot de passe et ferme les autres sessions du compte.
     pub(crate) async fn change_password(
         &self,
         address: IpAddr,
