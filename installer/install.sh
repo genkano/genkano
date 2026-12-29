@@ -232,7 +232,7 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectHome=yes
 ProtectSystem=strict
-ReadWritePaths=$4
+ReadWritePaths=$4${6:+ $6}
 
 [Install]
 WantedBy=multi-user.target
@@ -859,9 +859,9 @@ private() {
 group_of() { id -gn "$1"; }
 
 write_configuration() {
-    mkdir -p "$VAR/serveur" "$VAR/journaux" "$BACKUPS"
-    chown "$SERVER_USER" "$VAR/serveur" "$VAR/journaux"
-    chmod 700 "$VAR/serveur" "$BACKUPS"
+    mkdir -p "$VAR/serveur" "$VAR/copies" "$VAR/journaux" "$BACKUPS"
+    chown "$SERVER_USER" "$VAR/serveur" "$VAR/copies" "$VAR/journaux"
+    chmod 700 "$VAR/serveur" "$VAR/copies" "$BACKUPS"
     if [ "$MODE" = zigbee ]; then
         mkdir -p "$VAR/zigbee"
         chown "$ZIGBEE_USER" "$VAR/zigbee"
@@ -875,7 +875,7 @@ write_configuration() {
         rc-service syslog start
     fi
     write_server_script
-    write_service rusty-home "Rusty Home" "$SERVER_USER" "$VAR/serveur" "${ZIGBEE_AFTER:-}"
+    write_service rusty-home "Rusty Home" "$SERVER_USER" "$VAR/serveur" "${ZIGBEE_AFTER:-}" "$VAR/copies"
     if [ "$MODE" = zigbee ]; then
         write_mqtt
         write_zigbee
@@ -899,7 +899,7 @@ write_server_script() {
             ;;
     esac
     [ "$MODE" = simulation ] ||
-        set -- "$@" --data "$VAR/serveur/rusty-home.db" --code-file "$VAR/serveur/code"
+        set -- "$@" --data "$VAR/serveur/rusty-home.db" --backups "$VAR/copies" --code-file "$VAR/serveur/code"
     file=$ETC/rusty-home.sh
     (
         umask 077

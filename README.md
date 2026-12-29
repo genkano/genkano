@@ -67,6 +67,8 @@ Avec de vrais appareils, le programme affiche un code : l'interface le demande p
 
 Le plan, les comptes et l'historique sont gardés dans `rusty-home.db`, dans le dossier courant ; `--data` choisit un autre fichier. Celui de la maison simulée est oublié à l'arrêt.
 
+Chaque nuit à partir de 3 h, une copie de ce fichier va dans `rusty-home.backups`, à côté ; `--backups` choisit un autre dossier. Elle est relue en entier avant d'être gardée : les sept dernières nuits, puis la première copie de chaque semaine pendant cinq semaines. L'écran Sauvegardes en fait une à la demande, en télécharge, en ajoute et en restaure. Restaurer copie d'abord l'état actuel, puis redémarre le programme. Les sessions ouvertes, le certificat et les réseaux Zigbee et Matter ne sont pas dans ces copies.
+
 Le serveur n'écoute que sur cette machine. Pour l'ouvrir au réseau local :
 
 ```sh

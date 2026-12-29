@@ -54,6 +54,8 @@
 			admin && { href: '/plan/', name: 'Dessiner le plan', short: 'Dessiner', icon: 'draw' },
 			admin && { href: '/extensions/', name: 'Extensions', icon: 'extension' },
 			connection.account !== null && { href: '/comptes/', name: 'Comptes', icon: 'people' },
+			connection.account !== null &&
+				admin && { href: '/sauvegardes/', name: 'Sauvegardes', icon: 'backup' },
 			{ href: '/apparence/', name: 'Apparence', icon: 'look', inside: ['/systeme/'] }
 		];
 		return all.filter((place): place is Place => place !== false);

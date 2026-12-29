@@ -8,7 +8,7 @@ use rusqlite::{Connection, ErrorCode, OptionalExtension};
 use rusty_home_model::{Plan, Theme};
 use thiserror::Error;
 
-const VERSION: i64 = 11;
+pub(crate) const VERSION: i64 = 11;
 
 /// La sauvegarde ne peut pas être lue ou écrite.
 #[derive(Debug, Error)]
@@ -31,6 +31,9 @@ pub enum StoreError {
     /// Le fichier ne peut pas être créé.
     #[error("fichier de sauvegarde : {0}")]
     File(#[from] std::io::Error),
+    /// Le contenu n'est pas celui d'une maison.
+    #[error("contenu inattendu : {0}")]
+    Unexpected(&'static str),
     /// Le serveur s'arrête pendant l'opération.
     #[error("sauvegarde interrompue")]
     Interrupted,
@@ -222,6 +225,27 @@ impl Store {
         Ok(Self(Mutex::new(connection)))
     }
 
+    /// Relit tout le fichier : ses pages, ses liens, ses tables et son plan.
+    pub(crate) fn check(&self) -> Result<(), StoreError> {
+        {
+            let connection = self.connection();
+            let state: String = connection.query_row("PRAGMA integrity_check(1)", [], |row| row.get(0))?;
+            if state != "ok" {
+                return Err(StoreError::Unexpected("pages abîmées"));
+            }
+            if connection.prepare("PRAGMA foreign_key_check")?.exists([])? {
+                return Err(StoreError::Unexpected("liens rompus"));
+            }
+            // Ni table absente, ni déclencheur ajouté par quelqu'un d'autre.
+            let model = Self::prepare(Path::new(":memory:"))?;
+            if shape(&connection)? != shape(&model.connection())? {
+                return Err(StoreError::Unexpected("tables différentes"));
+            }
+        }
+        self.plan()?;
+        Ok(())
+    }
+
     /// Le plan enregistré et son numéro de version.
     pub(crate) fn plan(&self) -> Result<Option<(u32, Plan)>, StoreError> {
         let row: Option<(u32, String)> = self
@@ -275,6 +299,16 @@ impl Store {
     pub(crate) fn connection(&self) -> std::sync::MutexGuard<'_, Connection> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+/// Tout ce que contient un fichier : tables et colonnes, index, déclencheurs, vues.
+fn shape(connection: &Connection) -> Result<Vec<(String, String, Option<String>)>, StoreError> {
+    let mut query = connection.prepare(
+        "SELECT item.type, item.name, part.name FROM sqlite_schema AS item
+         LEFT JOIN pragma_table_info(item.name) AS part ORDER BY 1, 2, part.cid",
+    )?;
+    let rows = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// Ouvre un fichier que seul son propriétaire peut lire, en le créant au besoin.

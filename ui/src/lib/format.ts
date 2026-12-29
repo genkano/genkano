@@ -124,3 +124,22 @@ export function lastPress({ at_ms, action }: LastAction, now = new Date()): stri
 	const at = moment(at_ms, now);
 	return `${gesture(action)}, ${at.startsWith('le') ? at : `à ${at}`}`;
 }
+
+const dated = new Intl.DateTimeFormat('fr', {
+	weekday: 'long',
+	day: 'numeric',
+	month: 'long',
+	year: 'numeric'
+});
+
+/** Une date complète, par exemple « mardi 29 décembre 2026 à 03:00 ». */
+export function longMoment(at_ms: number): string {
+	return `${dated.format(at_ms)} à ${time.format(at_ms)}`;
+}
+
+/** La taille d'un fichier, par exemple « 12,4 Mo ». */
+export function fileSize(bytes: number): string {
+	const kilo = bytes / 1000;
+	if (kilo < 999.5) return `${Math.max(1, Math.round(kilo))}\u00a0ko`;
+	return `${decimal.format(kilo / 1000)}\u00a0Mo`;
+}

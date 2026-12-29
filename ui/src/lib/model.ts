@@ -243,6 +243,22 @@ export interface Used {
 	joules: number[];
 }
 
+/** Une copie de la maison. */
+export interface Backup {
+	id: string;
+	kind: 'nightly' | 'manual' | 'before' | 'imported';
+	at_ms: number;
+	/** En octets. */
+	size: number;
+}
+
+/** Réponse de `/api/v1/backups`, de la plus récente à la plus ancienne. */
+export interface Backups {
+	backups: Backup[];
+	/** Pourquoi la dernière copie de la nuit a échoué. */
+	problem: string | null;
+}
+
 /** Compare une valeur à une autre, de la même capacité. */
 export type Test = { comparison: 'equal' | 'above' | 'below' } & State;
 

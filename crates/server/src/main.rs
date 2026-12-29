@@ -10,7 +10,10 @@ use std::sync::Arc;
 use axum::serve::ListenerExt;
 use axum_server::accept::NoDelayAcceptor;
 use axum_server::tls_rustls::{RustlsAcceptor, RustlsConfig};
-use rusty_home_server::{Accounts, Api, Certificate, Store, own_certificate, private_file, real, router, simulate};
+use rusty_home_server::{
+    Accounts, Api, Backups, Certificate, Store, back_up_nightly, finish_restore, own_certificate, private_file, real,
+    router, simulate,
+};
 use rusty_home_zigbee::Credentials;
 use tokio::net::{TcpListener, TcpStream};
 
@@ -21,6 +24,7 @@ const USAGE: &str = "Usage : rusty-home [options]
                            (sans ces deux options, la maison est simulée)
   --address IP:PORT        adresse d'écoute (127.0.0.1:8420 par défaut)
   --data FICHIER           sauvegarde du plan et des comptes (rusty-home.db par défaut, inutilisée si la maison est simulée)
+  --backups DOSSIER        copies de cette sauvegarde, une par nuit (rusty-home.backups à côté d'elle par défaut)
   --certificate FICHIER    certificat PEM pour chiffrer la connexion, avec --key
   --key FICHIER            clé PEM de ce certificat
   --no-encryption          n'en crée pas un quand le serveur est ouvert au réseau
@@ -37,6 +41,7 @@ struct Options {
     matter: Option<(String, u16)>,
     address: SocketAddr,
     data: PathBuf,
+    backups: Option<PathBuf>,
     certificate: Option<PathBuf>,
     key: Option<PathBuf>,
     plain: bool,
@@ -64,7 +69,8 @@ async fn main() -> ExitCode {
         }
     };
     match run(options).await {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(End::Stopped) => ExitCode::SUCCESS,
+        Ok(End::Restored) => restart(),
         Err(error) => {
             eprintln!("Erreur : {error}");
             ExitCode::FAILURE
@@ -78,6 +84,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
         matter: None,
         address: SocketAddr::from(([127, 0, 0, 1], 8420)),
         data: "rusty-home.db".into(),
+        backups: None,
         certificate: None,
         key: None,
         plain: false,
@@ -95,6 +102,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
                 options.address = text.parse().map_err(|_| format!("adresse invalide : {text}"))?;
             }
             "--data" => options.data = value()?.into(),
+            "--backups" => options.backups = Some(value()?.into()),
             "--certificate" => options.certificate = Some(value()?.into()),
             "--key" => options.key = Some(value()?.into()),
             "--no-encryption" => options.plain = true,
@@ -118,7 +126,30 @@ fn host(text: &str, usual: u16) -> Result<(String, u16), String> {
     if host.is_empty() { Err("le nom de l'hôte est vide".into()) } else { Ok((host.into(), port)) }
 }
 
-async fn run(options: Options) -> Result<(), Box<dyn Error>> {
+/// Pourquoi le serveur s'arrête.
+enum End {
+    Stopped,
+    /// Une copie de la maison attend d'être mise en place.
+    Restored,
+}
+
+/// Remplace ce programme par lui-même. Rien de l'ancienne maison ne reste en
+/// mémoire, et un service ne voit pas d'arrêt.
+fn restart() -> ExitCode {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt as _;
+        let error = match std::env::current_exe() {
+            Ok(program) => std::process::Command::new(program).args(std::env::args_os().skip(1)).exec(),
+            Err(error) => error,
+        };
+        eprintln!("Erreur : redémarrage impossible ({error})");
+    }
+    eprintln!("Relancer Rusty Home pour finir la restauration.");
+    ExitCode::FAILURE
+}
+
+async fn run(options: Options) -> Result<End, Box<dyn Error>> {
     let index = options.interface.join("index.html");
     if !index.is_file() {
         tracing::warn!("interface absente de {}, la compiler avec « npm run build »", options.interface.display());
@@ -133,11 +164,17 @@ async fn run(options: Options) -> Result<(), Box<dyn Error>> {
         rusty_home_zigbee::Config { port, credentials, ..rusty_home_zigbee::Config::new(host) }
     });
     let matter = options.matter.clone().map(|(host, port)| rusty_home_matter::Config { host, port });
-    let (hub, accounts) = if zigbee.is_none() && matter.is_none() {
-        (simulate()?, None)
+    let (hub, accounts, backups) = if zigbee.is_none() && matter.is_none() {
+        (simulate()?, None, None)
     } else {
+        if finish_restore(&options.data)? {
+            println!("La copie choisie est en place.");
+        }
         let store = Arc::new(Store::open(&options.data)?);
-        (real(zigbee, matter, Arc::clone(&store))?, Some(Arc::new(Accounts::new(store)?)))
+        let folder = options.backups.clone().unwrap_or_else(|| options.data.with_extension("backups"));
+        let backups = Arc::new(Backups::new(options.data.clone(), folder));
+        tokio::spawn(back_up_nightly(Arc::downgrade(&backups)));
+        (real(zigbee, matter, Arc::clone(&store))?, Some(Arc::new(Accounts::new(store)?)), Some(backups))
     };
     let certificate = certificate(&options, accounts.is_some())?;
 
@@ -146,7 +183,7 @@ async fn run(options: Options) -> Result<(), Box<dyn Error>> {
     if let Some(accounts) = &accounts {
         announce_code(accounts.setup_code().await?, options.code_file.as_deref())?;
     }
-    let api = Api { hub, accounts, encrypted: certificate.is_some() };
+    let api = Api { hub, accounts, backups: backups.clone(), encrypted: certificate.is_some() };
     let service = router(api, &options.interface).into_make_service_with_connect_info::<SocketAddr>();
     let serve = async {
         match certificate {
@@ -158,9 +195,16 @@ async fn run(options: Options) -> Result<(), Box<dyn Error>> {
             }
         }
     };
+    let restored = async {
+        match &backups {
+            Some(backups) => backups.restored().await,
+            None => std::future::pending().await,
+        }
+    };
     tokio::select! {
-        result = serve => Ok(result?),
-        result = stopped() => Ok(result?),
+        result = serve => Ok(result.map(|()| End::Stopped)?),
+        result = stopped() => Ok(result.map(|()| End::Stopped)?),
+        () = restored => Ok(End::Restored),
     }
 }
 

@@ -28,7 +28,7 @@ rusty-home-matter = { path = "crates/matter" }
 rusty-home-model = { path = "crates/model" }
 rusty-home-sim = { path = "crates/sim" }
 rusty-home-zigbee = { path = "crates/zigbee" }
-rusqlite = { version = "0.44", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["backup", "bundled"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rumqttc = { version = "0.25", default-features = false }

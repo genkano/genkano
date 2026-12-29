@@ -25,7 +25,7 @@ async fn start() -> String {
 async fn start_with(accounts: Option<Arc<Accounts>>) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("ws://{}/api/v1/live", listener.local_addr().unwrap());
-    let api = Api { hub: simulate().unwrap(), accounts, encrypted: false };
+    let api = Api { hub: simulate().unwrap(), accounts, backups: None, encrypted: false };
     let app = router(api, Path::new("absent")).into_make_service_with_connect_info::<SocketAddr>();
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     url
@@ -69,6 +69,12 @@ async fn accounts_protect_the_home() {
         ("POST", "extensions", &bob),
         ("PUT", "extensions/essai", &bob),
         ("DELETE", "extensions/essai", &bob),
+        ("GET", "backups", &bob),
+        ("POST", "backups", &bob),
+        ("POST", "backups/import", &bob),
+        ("GET", "backups/20261230-030000-manual", &bob),
+        ("DELETE", "backups/20261230-030000-manual", &bob),
+        ("POST", "backups/20261230-030000-manual/restore", &bob),
     ] {
         assert_eq!(http(&url, method, path, &member, body).await.0, 403, "{method} {path}");
     }
@@ -79,6 +85,10 @@ async fn accounts_protect_the_home() {
     assert_eq!(http(&url, "POST", "extensions", "", &bob).await.0, 401);
     assert_eq!(http(&url, "POST", "extensions", &admin, &json!("pas une extension")).await.0, 422);
     assert_eq!(http(&url, "DELETE", "extensions/essai", &admin, &json!(null)).await.0, 404);
+    for path in ["backups", "backups/20261230-030000-manual"] {
+        assert_eq!(http(&url, "GET", path, "", &json!(null)).await.0, 401);
+        assert_eq!(http(&url, "GET", path, &admin, &json!(null)).await.0, 404);
+    }
     // Un bouton s'ouvre aux membres, mais seulement s'il est encore montré.
     assert_eq!(http(&url, "POST", "extensions/essai/cards/a/ok", "", &bob).await.0, 401);
     assert_eq!(http(&url, "POST", "extensions/essai/cards/a/ok", &member, &json!(null)).await.0, 404);

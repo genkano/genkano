@@ -23,10 +23,11 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::watch;
 use tokio::time::{Instant, interval, timeout};
-use tower_http::services::ServeDir;
+use tower_http::services::{ServeDir, ServeFile};
 
 use crate::accounts::{Account, AccountError, Accounts, NewAccount, Role, Token};
 use crate::automations::ChangeRefused;
+use crate::backups::{BackupError, BackupId, Backups, Kind};
 use crate::boards::{Asker, BoardRefused};
 use crate::energy::Edges;
 use crate::extensions::ExtensionRefused;
@@ -69,6 +70,8 @@ pub struct Api {
     pub hub: Arc<Hub>,
     /// Les comptes. Une maison simulée n'en a pas : elle est ouverte à tous.
     pub accounts: Option<Arc<Accounts>>,
+    /// Les copies de la maison. Une maison simulée n'en a pas.
+    pub backups: Option<Arc<Backups>>,
     /// La connexion est chiffrée.
     pub encrypted: bool,
 }
@@ -99,6 +102,10 @@ pub fn router(api: Api, interface: &Path) -> Router {
         .route("/extensions", get(list_extensions).post(install_extension))
         .route("/extensions/{id}", put(choose_extension).delete(remove_extension))
         .route("/extensions/{id}/cards/{card}/{button}", post(tap_card))
+        .route("/backups", get(list_backups).post(create_backup))
+        .route("/backups/import", post(import_backup))
+        .route("/backups/{id}", get(download_backup).delete(remove_backup))
+        .route("/backups/{id}/restore", post(restore_backup))
         .route("/place", get(get_place).put(set_place))
         .route("/theme", put(set_theme))
         .route("/presence", get(get_presence).put(set_presence))
@@ -208,6 +215,22 @@ impl From<ExtensionRefused> for Refused {
     }
 }
 
+impl From<BackupError> for Refused {
+    fn from(error: BackupError) -> Self {
+        let status = match &error {
+            BackupError::Unknown => StatusCode::NOT_FOUND,
+            BackupError::Invalid | BackupError::Newer => StatusCode::UNPROCESSABLE_ENTITY,
+            BackupError::TooBig => StatusCode::PAYLOAD_TOO_LARGE,
+            BackupError::Incomplete => StatusCode::BAD_REQUEST,
+            BackupError::File(_) | BackupError::Store(_) | BackupError::Interrupted => {
+                tracing::error!(?error, "copie impossible");
+                StatusCode::INTERNAL_SERVER_ERROR
+            }
+        };
+        Self(status, error.to_string())
+    }
+}
+
 /// Explique pourquoi une demande sur le réseau Zigbee n'a pas abouti.
 fn zigbee_refusal(error: RequestError) -> Refused {
     let (status, reason) = match error {
@@ -293,6 +316,13 @@ impl Api {
 
     fn accounts(&self) -> Result<&Arc<Accounts>, Refused> {
         self.accounts.as_ref().ok_or_else(no_accounts)
+    }
+
+    /// Les copies, pour un administrateur seulement : elles contiennent les comptes.
+    async fn backups(&self, headers: &HeaderMap) -> Result<&Arc<Backups>, Refused> {
+        self.visitor(headers).await?.admin()?;
+        let simulated = || Refused(StatusCode::NOT_FOUND, "La maison simulée n'a pas de sauvegarde.".into());
+        self.backups.as_ref().ok_or_else(simulated)
     }
 
     /// La sauvegarde des tableaux : celle des comptes, qui en sont propriétaires.
@@ -689,6 +719,61 @@ async fn history(
     let measure = recorded(capability)
         .ok_or_else(|| Refused(StatusCode::UNPROCESSABLE_ENTITY, "Cette valeur n'a pas d'historique.".into()))?;
     Ok(json(&api.hub.store().curve(device, measure, period, now_s()).await?))
+}
+
+async fn list_backups(State(api): State<Api>, headers: HeaderMap) -> Result<Response, Refused> {
+    Ok(json(&api.backups(&headers).await?.list().await?))
+}
+
+async fn create_backup(State(api): State<Api>, headers: HeaderMap) -> Result<StatusCode, Refused> {
+    api.backups(&headers).await?.create(Kind::Manual).await?;
+    Ok(StatusCode::CREATED)
+}
+
+async fn import_backup(State(api): State<Api>, headers: HeaderMap, body: Body) -> Result<StatusCode, Refused> {
+    api.backups(&headers).await?.import(body).await?;
+    Ok(StatusCode::CREATED)
+}
+
+fn backup(id: &str) -> Result<BackupId, Refused> {
+    BackupId::read(id).ok_or_else(|| BackupError::Unknown.into())
+}
+
+async fn download_backup(
+    State(api): State<Api>,
+    UrlPath(id): UrlPath<String>,
+    request: HttpRequest,
+) -> Result<Response, Refused> {
+    let id = backup(&id);
+    let path = api.backups(request.headers()).await?.file(id?)?;
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let headers = [
+        (header::CONTENT_DISPOSITION, format!("attachment; filename=\"rusty-home-{name}\"")),
+        (header::CACHE_CONTROL, "no-store".into()),
+    ];
+    let file = ServeFile::new(&path).try_call(request).await.map_err(BackupError::from)?;
+    Ok((headers, file.map(Body::new)).into_response())
+}
+
+async fn remove_backup(
+    State(api): State<Api>,
+    UrlPath(id): UrlPath<String>,
+    headers: HeaderMap,
+) -> Result<StatusCode, Refused> {
+    let backups = api.backups(&headers).await?;
+    backups.delete(backup(&id)?).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Le serveur redémarre juste après sa réponse.
+async fn restore_backup(
+    State(api): State<Api>,
+    UrlPath(id): UrlPath<String>,
+    headers: HeaderMap,
+) -> Result<StatusCode, Refused> {
+    let backups = api.backups(&headers).await?;
+    backups.restore(backup(&id)?).await?;
+    Ok(StatusCode::ACCEPTED)
 }
 
 /// Les durées dont on veut l'énergie.

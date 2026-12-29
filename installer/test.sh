@@ -59,6 +59,23 @@ answer=$(api -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' 
 expect 20 "$answer"
 expect signed_out "$(api "$url/session")"
 
+title "Copie et restauration"
+api -o /dev/null -c "$work/cookies" -H 'Content-Type: application/json' \
+    -d '{"name":"Essai","password":"mot de passe"}' "$url/session"
+expect 201 "$(api -o /dev/null -w '%{http_code}' -b "$work/cookies" -X POST "$url/backups")"
+id=$(api -b "$work/cookies" "$url/backups" | sed 's/.*"id":"\([^"]*\)".*/\1/')
+[ -f "$data/copies/$id.db" ] || fail "copie absente"
+expect 202 "$(api -o /dev/null -w '%{http_code}' -b "$work/cookies" -X POST "$url/backups/$id/restore")"
+tries=0
+# Les sessions sont fermées quand la copie est en place.
+until api -b "$work/cookies" "$url/session" | grep -q signed_out; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 20 ] || fail "le serveur ne revient pas après une restauration"
+    sleep 1
+done
+expect "rusty-home en marche" "$("$control" status)"
+for copy in "$data"/copies/*-before.db; do [ -f "$copy" ] || fail "l'état d'avant n'est pas gardé"; done
+
 title "Clé Zigbee"
 if [ "$(uname -s)" = Linux ]; then
     # /dev/null passe pour une copie de la ZBDongle-E : même puce USB, sans le nom.
@@ -110,6 +127,7 @@ repack 9.9.9
 ! "$control" update --archive "$work/9.9.9.tar.gz" || fail "la version abîmée est acceptée"
 expect "Rusty Home 9.0.0" "$("$control" status)"
 expect signed_out "$(api "$url/session")"
+[ -f "$data/copies/$id.db" ] || fail "les copies ont disparu"
 
 title "Nouveaux réglages"
 "$control" install --address 127.0.0.1:8421
