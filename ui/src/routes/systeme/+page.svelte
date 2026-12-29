@@ -4,6 +4,7 @@
 
 	const colors = [
 		{ name: 'ground', text: 'ink', use: 'Fond de l’écran' },
+		{ name: 'paper', text: 'ink', use: 'Carte et champ' },
 		{ name: 'floor', text: 'on-floor', use: 'Pièce éteinte' },
 		{ name: 'light', text: 'on-light', use: 'Pièce allumée' },
 		{ name: 'glow', text: 'on-light', use: 'Halo d’une lampe' },
@@ -11,11 +12,13 @@
 		{ name: 'action', text: 'on-action', use: 'Bouton principal' }
 	];
 	const texts = [
-		{ size: 'display', weight: 'bold', sample: '80 %' },
-		{ size: 'xl', weight: 'bold', sample: 'Maison' },
+		{ size: 'display', weight: 'strong', sample: '80 %' },
+		{ size: 'xl', weight: 'strong', sample: 'Maison' },
+		{ size: 'heading', weight: 'strong', sample: 'Seulement si' },
 		{ size: 'l', weight: 'strong', sample: 'Lampadaire' },
 		{ size: 'm', weight: 'regular', sample: '3 pièces allumées' },
-		{ size: 's', weight: 'regular', sample: 'Éteint' }
+		{ size: 's', weight: 'regular', sample: 'Éteint' },
+		{ size: 'xs', weight: 'regular', sample: 'Apparence' }
 	];
 	const spaces = [1, 2, 3, 4, 5, 6];
 
@@ -117,7 +120,9 @@
 	.colors {
 		display: grid;
 		grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
-		border: var(--line) solid var(--wall);
+		overflow: hidden;
+		border-radius: var(--radius-large);
+		box-shadow: var(--raised);
 	}
 
 	.colors li {
@@ -144,7 +149,7 @@
 
 	.panel {
 		padding: var(--space-5);
-		border-radius: var(--radius);
+		border-radius: var(--radius-large);
 		background: var(--panel);
 		color: var(--on-panel);
 	}

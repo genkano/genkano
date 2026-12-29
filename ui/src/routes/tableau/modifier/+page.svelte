@@ -4,6 +4,7 @@
 	import { read } from '#lib/api.ts';
 	import { canGrow, cardName, choicesOf, move, PERIODS } from '#lib/board.ts';
 	import BoardGrid from '#lib/components/BoardGrid.svelte';
+	import Button from '#lib/components/Button.svelte';
 	import Choice from '#lib/components/Choice.svelte';
 	import Switch from '#lib/components/Switch.svelte';
 	import { getConnection } from '#lib/connection.svelte.ts';
@@ -122,20 +123,22 @@
 						/>
 					{/if}
 					<div class="actions">
-						<button type="button" disabled={selected === 0} onclick={() => shift(-1)}>Avant</button>
-						<button
-							type="button"
+						<Button variant="outlined" disabled={selected === 0} onclick={() => shift(-1)}>
+							Avant
+						</Button>
+						<Button
+							variant="outlined"
 							disabled={selected === draft.cards.length - 1}
 							onclick={() => shift(1)}
 						>
 							Après
-						</button>
+						</Button>
 						{#if card.card === 'device' && canGrow(card, known)}
-							<button type="button" onclick={() => (card.full = !card.full)}>
+							<Button variant="outlined" onclick={() => (card.full = !card.full)}>
 								{card.full ? 'Réduire' : 'Agrandir'}
-							</button>
+							</Button>
 						{/if}
-						<button type="button" onclick={remove}>Retirer</button>
+						<Button variant="outlined" onclick={remove}>Retirer</Button>
 					</div>
 				</div>
 			{/if}
@@ -178,38 +181,26 @@
 	.settings {
 		z-index: 3;
 		position: sticky;
-		bottom: var(--space-3);
+		bottom: calc(var(--bar) + var(--space-3));
 		display: grid;
 		gap: var(--space-3);
 		padding: var(--space-4);
-		/* Se détache des cartes sombres qui défilent dessous. */
-		border: var(--line) solid var(--light);
 		border-radius: var(--radius);
 		background: var(--panel);
 		color: var(--on-panel);
+		box-shadow: var(--floating);
 	}
 
 	.actions {
 		display: grid;
-		grid-auto-columns: auto;
-		grid-auto-flow: column;
+		grid-template-columns: repeat(auto-fit, minmax(6rem, 1fr));
 		gap: var(--space-2);
 	}
 
-	button {
-		min-height: var(--touch);
-		padding: 0;
-		border: var(--line) solid var(--on-panel-quiet);
-		border-radius: var(--radius);
-		background: transparent;
-		color: inherit;
-		font-size: var(--text-s);
-		font-weight: var(--strong);
-	}
-
-	button:disabled {
-		opacity: 0.55;
-		cursor: default;
+	@media (min-width: 64rem) {
+		.settings {
+			bottom: var(--space-3);
+		}
 	}
 
 	.settings :global(:focus-visible) {

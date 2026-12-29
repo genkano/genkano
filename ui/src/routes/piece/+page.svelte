@@ -1,9 +1,11 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { browser } from '$app/env';
+	import Button from '#lib/components/Button.svelte';
 	import DevicePanel from '#lib/components/DevicePanel.svelte';
 	import History from '#lib/components/History.svelte';
 	import Icon from '#lib/components/Icon.svelte';
+	import PageHeader from '#lib/components/PageHeader.svelte';
 	import Notices from '#lib/components/Notices.svelte';
 	import RoomPlan from '#lib/components/RoomPlan.svelte';
 	import { getConnection } from '#lib/connection.svelte.ts';
@@ -42,17 +44,13 @@
 
 <svelte:head><title>{room?.name ?? 'Pièce'} · Rusty Home</title></svelte:head>
 
-<header>
-	<a href="/" aria-label="Retour à la maison"><Icon name="back" /></a>
-	<h1>
-		{room?.name ?? (status === 'connecting' ? 'Connexion à la maison' : 'Pièce introuvable')}
-	</h1>
-	<p>
-		{#each climate as line, index (index)}<span>{line}</span>{/each}
-	</p>
-</header>
-
 <main>
+	<PageHeader
+		title={room?.name ?? (status === 'connecting' ? 'Connexion à la maison' : 'Pièce introuvable')}
+		back={{ href: '/', label: 'Retour à la maison' }}
+	>
+		{#each climate as line, index (index)}<span class="climate">{line}</span>{/each}
+	</PageHeader>
 	<Notices />
 	{#if room && devices.length === 0}
 		<p>Aucun appareil dans cette pièce. <a href="/plan/">Placer un appareil</a></p>
@@ -73,23 +71,30 @@
 				{/if}
 				<ul>
 					{#each [...controls, ...sensors] as device (device.id)}
+						{const icon = $derived(controlIcon(device))}
 						{#snippet row()}
-							<strong>{device.name}</strong>
-							{#key live.actions[device.id]?.at_ms}
-								<span class={{ pressed: justPressed(device.id) }}>{valuesOf(live, device)}</span>
-							{/key}
+							{#if icon}<Icon name={icon} />{/if}
+							<span>
+								<strong>{device.name}</strong>
+								{#key live.actions[device.id]?.at_ms}
+									<small class={{ pressed: justPressed(device.id) }}>
+										{valuesOf(live, device)}
+									</small>
+								{/key}
+							</span>
 						{/snippet}
 						<li>
-							{#if controlIcon(device)}
-								<button
-									type="button"
+							{#if icon}
+								<Button
+									class="row"
+									aria-label="Choisir, {device.name}"
 									aria-pressed={device.id === selected?.id}
 									onclick={() => (chosen = device.id)}
 								>
 									{@render row()}
-								</button>
+								</Button>
 							{:else}
-								<div>{@render row()}</div>
+								<div class="row">{@render row()}</div>
 							{/if}
 						</li>
 					{/each}
@@ -105,88 +110,93 @@
 </main>
 
 <style>
-	header,
 	main {
-		max-width: 72rem;
+		display: grid;
+		gap: var(--space-4);
+		max-width: var(--page);
 		margin-inline: auto;
-		padding-inline: var(--space-5);
+		padding: var(--space-5);
 	}
 
-	header {
-		display: flex;
-		align-items: center;
-		gap: var(--space-2);
-		padding-block: var(--space-4);
-	}
-
-	header a {
-		display: grid;
-		flex: none;
-		width: var(--touch);
-		height: var(--touch);
-		margin-left: calc(var(--space-3) * -1);
-		place-items: center;
-	}
-
-	header p {
-		display: grid;
-		flex: none;
-		margin-left: auto;
-		line-height: 1.3;
-		text-align: right;
-	}
-
-	header span:first-child {
-		font-weight: var(--strong);
-	}
-
-	main {
-		padding-bottom: var(--space-5);
+	.climate {
+		padding: var(--space-1) var(--space-3);
+		border-radius: var(--radius);
+		background: var(--floor);
+		color: var(--on-floor);
+		font-size: var(--text-s);
+		font-variant-numeric: tabular-nums;
 	}
 
 	.columns {
 		display: grid;
-		gap: var(--space-6) var(--space-6);
+		gap: var(--space-5);
 	}
 
 	.side {
 		display: grid;
 		gap: var(--space-4);
 		align-content: start;
+		min-width: 0;
 	}
 
 	.history {
 		min-width: 0;
+		padding: var(--space-5);
+		border-radius: var(--radius-large);
+		background: var(--paper);
+		box-shadow: var(--raised);
 	}
 
 	ul {
 		display: grid;
-		gap: var(--space-2);
+		gap: var(--space-1);
 		margin: 0;
-		padding: 0;
+		padding: var(--space-2);
+		border-radius: var(--radius-large);
+		background: var(--paper);
+		box-shadow: var(--raised);
 		list-style: none;
 	}
 
-	li > * {
-		display: grid;
+	ul :global(.row) {
+		display: flex;
+		align-items: center;
+		gap: var(--space-3);
 		width: 100%;
 		min-height: var(--touch);
-		padding: var(--space-2) var(--space-4);
-		border: var(--line) solid transparent;
+		padding: var(--space-2) var(--space-3);
+		border: 0;
 		border-radius: var(--radius);
-		color: var(--on-floor);
+		background: transparent;
+		color: inherit;
 		text-align: start;
 	}
 
-	li button {
+	ul :global(.row svg) {
+		flex: none;
+	}
+
+	ul :global(button.row:hover) {
+		background: color-mix(in srgb, var(--floor) 45%, transparent);
+	}
+
+	ul :global(.row[aria-pressed='true']) {
 		background: var(--floor);
+		color: var(--on-floor);
 	}
 
-	li button[aria-pressed='true'] {
-		border-color: var(--ink);
+	strong,
+	small {
+		display: block;
+		line-height: 1.35;
 	}
 
-	li span {
+	strong {
+		font-weight: var(--strong);
+	}
+
+	small {
+		border-radius: var(--space-1);
 		font-size: var(--text-s);
 	}
 
@@ -204,7 +214,7 @@
 	@media (min-width: 48rem) {
 		.columns {
 			grid-template-rows: auto 1fr;
-			grid-template-columns: minmax(0, 1fr) 24rem;
+			grid-template-columns: minmax(0, 1fr) 22rem;
 			align-items: start;
 		}
 

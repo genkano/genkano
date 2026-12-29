@@ -1,63 +1,75 @@
 <script lang="ts">
+	import { Switch, SwitchThumb } from '@ui-sdk/svelte/switch';
+
 	interface Props {
 		label: string;
 		checked: boolean;
 		disabled?: boolean;
+		/** Ce que fait l'interrupteur, si un agent IA doit d'abord demander l'accord de la personne. */
+		confirm?: string;
+		/** L'état montré ne change qu'avec `checked`, donc avec la réponse du serveur. */
 		onchange: (checked: boolean) => void;
 	}
 
-	let { label, checked, disabled = false, onchange }: Props = $props();
+	let { label, checked, disabled = false, confirm, onchange }: Props = $props();
 </script>
 
-<input
-	type="checkbox"
-	role="switch"
+<Switch
+	class="switch"
 	aria-label={label}
+	data-agent-confirm={confirm}
 	{checked}
 	{disabled}
-	onchange={(event) => {
-		onchange(event.currentTarget.checked);
-		// Seule la réponse du serveur change l'état montré.
-		event.currentTarget.checked = checked;
-	}}
-/>
+	onCheckedChange={(next) => onchange(next)}
+>
+	<SwitchThumb class="knob" />
+</Switch>
 
 <style>
-	input {
-		--knob: 1.25rem;
+	:global(.switch) {
+		--knob: 1.375rem;
+		position: relative;
+		display: inline-flex;
 		flex: none;
+		align-items: center;
 		width: 3.25rem;
-		height: 2rem;
-		margin: 0;
-		border: var(--line) solid var(--ink);
+		height: 1.875rem;
+		padding: 0.25rem;
+		border: 0;
 		border-radius: 1rem;
-		appearance: none;
-		background: transparent;
+		background: var(--lamp-off);
 		cursor: pointer;
+		transition: background var(--fast) var(--ease);
 	}
 
-	input::before {
-		display: block;
-		width: var(--knob);
-		height: var(--knob);
-		margin: 0.1875rem;
-		border-radius: var(--round);
-		background: var(--ink);
+	/* La zone à toucher dépasse le dessin. */
+	:global(.switch::before) {
+		position: absolute;
+		inset: calc((var(--touch) - 1.875rem) / -2) 0;
 		content: '';
-		transition: translate var(--fast) var(--ease);
 	}
 
-	input:checked {
+	:global(.switch[data-checked]) {
 		background: var(--light);
 	}
 
-	input:checked::before {
+	:global(.knob) {
+		display: block;
+		width: var(--knob);
+		height: var(--knob);
+		border-radius: var(--round);
+		background: var(--lamp-on);
+		box-shadow: 0 1px 3px color-mix(in srgb, var(--on-light) 40%, transparent);
+		transition: translate var(--fast) var(--ease);
+	}
+
+	:global(.knob[data-checked]) {
 		background: var(--on-light);
 		translate: var(--knob);
 	}
 
-	input:disabled {
-		opacity: 0.55;
+	:global(.switch[data-disabled]) {
+		opacity: 0.5;
 		cursor: default;
 	}
 </style>

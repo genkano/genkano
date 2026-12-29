@@ -4,6 +4,8 @@
 	import { heatingModeOf, isOn, numberOf, switchOf } from '#lib/live.ts';
 	import type { Capability, Device } from '#lib/model.ts';
 	import { Setting } from '#lib/setting.svelte.ts';
+	import Button from './Button.svelte';
+	import Choice from './Choice.svelte';
 	import Slider from './Slider.svelte';
 	import Stepper from './Stepper.svelte';
 
@@ -33,13 +35,18 @@
 		send: (value) => connection.send(device.id, { command: 'set_brightness', value }),
 		mode: 'live'
 	});
-	/** Du plus chaud au plus froid que le modèle accepte, en mireds. */
-	const WARM = 500;
-	const COOL = 153;
+	/** Les appareils comptent en mireds, l'écran en kelvins. */
+	const kelvins = (mireds: number) => Math.min(Math.round(10_000 / mireds) * 100, COOL);
+	const WARM = 2000;
+	const COOL = 6500;
 	const white = new Setting({
-		reported: () => numberOf(live, device.id, 'color_temperature') ?? WARM,
+		reported: () => kelvins(numberOf(live, device.id, 'color_temperature') ?? 500),
 		busy,
-		send: (value) => connection.send(device.id, { command: 'set_color_temperature', value }),
+		send: (value) =>
+			connection.send(device.id, {
+				command: 'set_color_temperature',
+				value: Math.round(1_000_000 / value)
+			}),
 		mode: 'live'
 	});
 	const cover = new Setting({
@@ -97,45 +104,41 @@
 	{/if}
 
 	{#if has('color_temperature')}
-		<!-- Le curseur va du blanc chaud au blanc froid, à l'inverse des mireds. -->
 		<Slider
 			label="Blanc"
-			value={WARM + COOL - white.value}
-			min={COOL}
-			max={WARM}
-			text="{Math.round(10_000 / white.value) * 100} K"
+			value={white.value}
+			min={WARM}
+			max={COOL}
+			step={100}
+			text="{white.value} K"
 			tint="white"
 			{disabled}
-			onchange={(value) => white.set(WARM + COOL - value)}
+			onchange={(value) => white.set(value)}
 		/>
 	{/if}
 
 	{#if has('target_temperature')}
 		<Stepper
 			label="Température voulue"
-			value={describe({ capability: 'temperature', value: heating.value })}
+			value={heating.value / 10}
+			min={thermostat.min / 10}
+			max={thermostat.max / 10}
+			step={thermostat.step / 10}
+			unit="celsius"
 			disabled={disabled || mode === 'off'}
-			onchange={(direction) => {
-				const { min, max, step } = thermostat;
-				heating.set(Math.min(Math.max(heating.value + direction * step, min), max));
-			}}
+			onchange={(value) => heating.set(Math.round(value * 10))}
 		/>
 	{/if}
 
 	{#if has('heating_mode')}
-		<div class="actions" role="group" aria-label="Mode de chauffage">
-			{#each thermostat.modes as choice (choice)}
-				<button
-					type="button"
-					class={{ main: mode === choice }}
-					aria-pressed={mode === choice}
-					{disabled}
-					onclick={() => connection.send(device.id, { command: 'set_heating_mode', value: choice })}
-				>
-					{MODES[choice]}
-				</button>
-			{/each}
-		</div>
+		<Choice
+			label="Mode de chauffage"
+			quiet
+			options={thermostat.modes.map((value) => ({ value, name: MODES[value] }))}
+			value={mode}
+			{disabled}
+			onchange={(value) => connection.send(device.id, { command: 'set_heating_mode', value })}
+		/>
 	{/if}
 
 	{#if has('lock')}
@@ -152,47 +155,54 @@
 
 	<div class="actions">
 		{#if has('power')}
-			<button type="button" {disabled} onclick={() => connection.power(device.id, !on)}>
+			<Button variant="outlined" {disabled} onclick={() => connection.power(device.id, !on)}>
 				{on ? 'Éteindre' : 'Allumer'}
-			</button>
+			</Button>
 		{/if}
 		{#if has('brightness')}
-			<button
-				type="button"
-				class="main"
+			<Button
+				variant="light"
 				disabled={disabled || brightness.value === 100}
 				onclick={() => brightness.set(100)}
 			>
 				Plein feu
-			</button>
+			</Button>
 		{/if}
 		{#if has('cover_position')}
-			<button type="button" disabled={disabled || cover.value === 0} onclick={() => cover.set(0)}>
+			<Button
+				variant="outlined"
+				disabled={disabled || cover.value === 0}
+				onclick={() => cover.set(0)}
+			>
 				Fermer
-			</button>
-			<button
-				type="button"
-				class="main"
+			</Button>
+			<Button
+				variant="light"
 				disabled={disabled || cover.value === 100}
 				onclick={() => cover.set(100)}
 			>
 				Ouvrir
-			</button>
+			</Button>
 		{/if}
 		{#if has('lock')}
 			{#if locked !== false && unlocking}
-				<button type="button" onclick={() => (unlocking = false)}>Annuler</button>
-				<button type="button" class="main" {disabled} onclick={() => setLock(false)}>
+				<Button variant="outlined" onclick={() => (unlocking = false)}>Annuler</Button>
+				<Button
+					variant="light"
+					confirm="Déverrouiller {device.name}. La porte pourra être ouverte de l’extérieur."
+					{disabled}
+					onclick={() => setLock(false)}
+				>
 					Confirmer
-				</button>
+				</Button>
 			{:else}
 				{#if locked !== false}
-					<button type="button" {disabled} onclick={() => (unlocking = true)}>Déverrouiller</button>
+					<Button variant="outlined" {disabled} onclick={() => (unlocking = true)}>
+						Déverrouiller
+					</Button>
 				{/if}
 				{#if locked !== true || jammed}
-					<button type="button" class="main" {disabled} onclick={() => setLock(true)}>
-						Verrouiller
-					</button>
+					<Button variant="light" {disabled} onclick={() => setLock(true)}>Verrouiller</Button>
 				{/if}
 			{/if}
 		{/if}
@@ -202,14 +212,15 @@
 <style>
 	section {
 		display: grid;
-		gap: var(--space-4);
+		gap: var(--space-5);
 		padding: var(--space-5);
-		border-radius: var(--radius);
+		border-radius: var(--radius-large);
 		background: var(--panel);
 		color: var(--on-panel);
+		box-shadow: var(--raised);
 	}
 
-	section :focus-visible {
+	section :global(:focus-visible) {
 		outline-color: var(--on-panel);
 	}
 
@@ -231,25 +242,5 @@
 
 	.actions:empty {
 		display: none;
-	}
-
-	button {
-		min-height: calc(var(--touch) + var(--space-1));
-		border: var(--line) solid var(--on-panel-quiet);
-		border-radius: var(--radius);
-		background: transparent;
-		color: inherit;
-		font-weight: var(--strong);
-	}
-
-	.main {
-		border-color: var(--light);
-		background: var(--light);
-		color: var(--on-light);
-	}
-
-	button:disabled {
-		opacity: 0.55;
-		cursor: default;
 	}
 </style>

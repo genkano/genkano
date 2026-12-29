@@ -20,13 +20,14 @@
 	section {
 		height: 100%;
 		padding: var(--space-4);
-		border-radius: var(--radius);
+		border-radius: var(--radius-large);
 		background: var(--paper);
+		box-shadow: var(--raised);
 	}
 
 	h2 {
 		margin-bottom: var(--space-2);
 		font-size: var(--text-m);
-		font-weight: var(--bold);
+		font-weight: var(--strong);
 	}
 </style>

@@ -1,5 +1,6 @@
 <script lang="ts" generics="Part">
 	import type { Snippet } from 'svelte';
+	import Button from '#lib/components/Button.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 
 	interface Props {
@@ -32,18 +33,18 @@
 			</div>
 			<div class="tools">
 				{#if raisable}
-					<button type="button" aria-label="Avancer cette ligne" onclick={() => raise(index)}>
+					<Button class="tool" aria-label="Avancer cette ligne" onclick={() => raise(index)}>
 						<Icon name="up" />
-					</button>
+					</Button>
 				{/if}
 				{#if removable}
-					<button
-						type="button"
+					<Button
+						class="tool"
 						aria-label="Retirer cette ligne"
 						onclick={() => parts.splice(index, 1)}
 					>
 						<Icon name="close" />
-					</button>
+					</Button>
 				{/if}
 			</div>
 		</li>
@@ -84,7 +85,7 @@
 		display: flex;
 	}
 
-	button {
+	.tools :global(.tool) {
 		display: grid;
 		width: var(--touch);
 		height: var(--touch);

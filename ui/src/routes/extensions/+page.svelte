@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { read, upload } from '#lib/api.ts';
 	import ExtensionCard from '#lib/components/ExtensionCard.svelte';
-	import Icon from '#lib/components/Icon.svelte';
+	import PageHeader from '#lib/components/PageHeader.svelte';
 	import Notices from '#lib/components/Notices.svelte';
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import type { Extension } from '#lib/model.ts';
@@ -64,10 +64,7 @@
 
 <main>
 	<div>
-		<header>
-			<a href="/" aria-label="Retour à la maison"><Icon name="back" /></a>
-			<h1>Extensions</h1>
-		</header>
+		<PageHeader title="Extensions" />
 		<Notices />
 	</div>
 
@@ -113,21 +110,6 @@
 		max-width: 48rem;
 		margin-inline: auto;
 		padding: var(--space-5);
-	}
-
-	header {
-		display: flex;
-		align-items: center;
-		gap: var(--space-3);
-		margin-bottom: var(--space-4);
-	}
-
-	header a {
-		display: grid;
-		width: var(--touch);
-		height: var(--touch);
-		margin-left: calc(-1 * var(--space-3));
-		place-items: center;
 	}
 
 	.install {

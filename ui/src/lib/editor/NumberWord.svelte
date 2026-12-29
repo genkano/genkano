@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { NumberInput, NumberInputControl } from '@ui-sdk/svelte/number-input';
+
 	interface Props {
 		label: string;
 		value: number;
@@ -11,27 +13,32 @@
 
 	let { label, value, min, max, step = 1, unit, onchange }: Props = $props();
 
-	/** Une saisie vide ou hors limites revient à une valeur possible. */
-	function change(input: HTMLInputElement) {
-		const typed = input.valueAsNumber;
-		const next = Number.isNaN(typed) ? value : Math.min(max, Math.max(min, typed));
-		onchange(next);
-		input.value = String(next);
-	}
+	/** Une saisie en cours. Elle ne compte qu'une fois finie : « 1 » n'est pas encore « 120 ». */
+	let typed = $state<number>();
+	const shown = $derived(typed ?? value);
+	const digits = $derived(shown.toLocaleString('fr').length);
 </script>
 
-<label>
-	<input
-		type="number"
-		inputmode={step < 1 || min < 0 ? 'text' : 'numeric'}
-		aria-label={label}
-		{value}
+<label class="number-word">
+	<!-- Une saisie vide ou hors limites revient à une valeur possible. -->
+	<NumberInput
+		value={shown}
 		{min}
 		{max}
-		step="any"
-		style:--digits={String(value).length}
-		onchange={(event) => change(event.currentTarget)}
-	/>{#if unit}<span>{unit}</span>{/if}
+		{step}
+		format={{ maximumFractionDigits: 2 }}
+		onValueChange={(next, details) => {
+			if (next === null) details.cancel();
+			else typed = next;
+		}}
+		onValueCommit={(next) => {
+			typed = undefined;
+			if (next !== null) onchange(next);
+		}}
+	>
+		<NumberInputControl class="digits" aria-label={label} style="--digits: {digits}" />
+	</NumberInput>
+	{#if unit}<span>{unit}</span>{/if}
 </label>
 
 <style>
@@ -41,8 +48,8 @@
 		gap: var(--space-1);
 		min-height: var(--touch);
 		padding: 0 var(--space-3);
-		border-bottom: var(--line) solid var(--ink);
-		border-radius: var(--radius) var(--radius) 0 0;
+		border: var(--hairline) solid var(--edge);
+		border-radius: var(--radius);
 		background: var(--paper);
 		font-weight: var(--strong);
 		cursor: text;
@@ -53,24 +60,19 @@
 		outline-offset: 2px;
 	}
 
-	input {
+	.number-word :global(.digits) {
 		width: calc(var(--digits) * 1ch);
 		min-width: 1.5ch;
 		padding: 0;
 		border: 0;
 		outline: 0;
-		appearance: textfield;
 		background: transparent;
 		color: inherit;
 		font: inherit;
 		font-variant-numeric: tabular-nums;
 	}
 
-	input:focus {
+	.number-word :global(.digits:focus) {
 		min-width: 5ch;
-	}
-
-	input::-webkit-inner-spin-button {
-		appearance: none;
 	}
 </style>

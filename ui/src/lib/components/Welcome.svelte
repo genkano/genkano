@@ -22,7 +22,8 @@
 
 <svelte:head><title>{setup ? 'Premier compte' : 'Connexion'} · Rusty Home</title></svelte:head>
 
-<main>
+<!-- Un agent IA ne se connecte pas à la place de la personne. -->
+<main data-agent-hidden>
 	<header>
 		<h1>{setup ? 'Bienvenue chez toi' : 'Maison'}</h1>
 		<p>

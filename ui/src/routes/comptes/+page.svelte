@@ -3,7 +3,7 @@
 	import Button from '#lib/components/Button.svelte';
 	import Field from '#lib/components/Field.svelte';
 	import Form from '#lib/components/Form.svelte';
-	import Icon from '#lib/components/Icon.svelte';
+	import PageHeader from '#lib/components/PageHeader.svelte';
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import type { Account, Role } from '#lib/model.ts';
 
@@ -74,11 +74,9 @@
 
 <svelte:head><title>Comptes · Rusty Home</title></svelte:head>
 
-<main>
-	<header>
-		<a href="/" aria-label="Retour à la maison"><Icon name="back" /></a>
-		<h1>Comptes</h1>
-	</header>
+<!-- Les comptes et les mots de passe restent hors de vue d'un agent IA. -->
+<main data-agent-hidden>
+	<PageHeader title="Comptes" />
 
 	{#if problem}<p role="alert">{problem}</p>{/if}
 
@@ -178,20 +176,6 @@
 		padding: var(--space-5);
 	}
 
-	header {
-		display: flex;
-		align-items: center;
-		gap: var(--space-3);
-	}
-
-	header a {
-		display: grid;
-		width: var(--touch);
-		height: var(--touch);
-		margin-left: calc(-1 * var(--space-3));
-		place-items: center;
-	}
-
 	h2 {
 		margin-bottom: var(--space-3);
 		font-size: var(--text-l);
@@ -201,7 +185,7 @@
 	ul {
 		margin: 0;
 		padding: 0;
-		border-top: var(--line) solid var(--wall);
+		border-top: var(--hairline) solid var(--edge);
 		list-style: none;
 	}
 
@@ -211,7 +195,7 @@
 		align-items: center;
 		gap: var(--space-2);
 		padding-block: var(--space-3);
-		border-bottom: var(--line) solid var(--wall);
+		border-bottom: var(--hairline) solid var(--edge);
 	}
 
 	li div {

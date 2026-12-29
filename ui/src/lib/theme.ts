@@ -37,8 +37,8 @@ export function linearRgb(lightness: number, chroma: number, hue: number): Rgb {
 
 /** La lumière de tokens.css, de jour puis de nuit : clarté, intensité et teinte. */
 export const LIGHTS = [
-	[0.879, 0.162, 90.9],
-	[0.843, 0.158, 89]
+	[0.894, 0.134, 89.8],
+	[0.856, 0.136, 86.2]
 ];
 
 /**

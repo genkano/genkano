@@ -88,6 +88,7 @@
 		{#if !waiting && given}
 			<Switch
 				label="Activer {extension.name}"
+				confirm="Changer l’état de l’extension {extension.name}."
 				checked={extension.enabled}
 				disabled={busy}
 				onchange={(enabled) => choose(given, enabled)}
@@ -174,13 +175,16 @@
 		{#if removing}
 			<p>Retirer {extension.name} ? Son accord sera oublié.</p>
 			<div class="buttons">
-				<Button aria-busy={busy} onclick={remove}>Retirer</Button>
+				<Button confirm="Retirer l’extension {extension.name}." aria-busy={busy} onclick={remove}>
+					Retirer
+				</Button>
 				<Button variant="outlined" onclick={() => (removing = false)}>Garder</Button>
 			</div>
 		{:else}
 			<div class="buttons">
 				{#if waiting}
 					<Button
+						confirm="Donner à l’extension {extension.name} les permissions et les appareils choisis."
 						disabled={incomplete}
 						aria-busy={busy}
 						onclick={() => entrusted && choose(entrusted, true)}
@@ -189,6 +193,7 @@
 					</Button>
 				{:else if which || picked}
 					<Button
+						confirm="Donner à l’extension {extension.name} les permissions et les appareils choisis."
 						disabled={incomplete}
 						aria-busy={busy}
 						onclick={() => entrusted && choose(entrusted, extension.enabled)}
@@ -229,9 +234,9 @@
 		display: grid;
 		gap: var(--space-4);
 		padding: var(--space-5);
-		border-radius: var(--radius);
-		background: var(--floor);
-		color: var(--on-floor);
+		border-radius: var(--radius-large);
+		background: var(--paper);
+		box-shadow: var(--raised);
 		overflow-wrap: anywhere;
 	}
 
@@ -257,7 +262,7 @@
 
 	h2 {
 		font-size: var(--text-l);
-		font-weight: var(--bold);
+		font-weight: var(--strong);
 	}
 
 	.fallen,

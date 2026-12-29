@@ -2,7 +2,7 @@
 	import { browser } from '$app/env';
 	import { page } from '$app/state';
 	import { read } from '#lib/api.ts';
-	import { newOrder, ordersOf } from '#lib/automation.ts';
+	import { newOrder, ordersOf, unlocking } from '#lib/automation.ts';
 	import Button from '#lib/components/Button.svelte';
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import AddPart from '#lib/editor/AddPart.svelte';
@@ -59,7 +59,13 @@
 
 <main>
 	{#if draft}
-		<EditorPage title={id ? 'Modifier la scène' : 'Nouvelle scène'} path="scenes" {id} bind:draft>
+		<EditorPage
+			title={id ? 'Modifier la scène' : 'Nouvelle scène'}
+			path="scenes"
+			{id}
+			consent={unlocking(draft)?.replace('Appliquer', 'Enregistrer')}
+			bind:draft
+		>
 			<section>
 				<h2>Réglages</h2>
 				{#if draft.commands.length > 0}
@@ -109,13 +115,13 @@
 		gap: var(--space-3);
 		min-width: 0;
 		padding-top: var(--space-4);
-		border-top: var(--line) solid var(--wall);
+		border-top: var(--hairline) solid var(--edge);
 		font-size: var(--text-l);
 	}
 
 	h2 {
-		font-size: var(--text-xl);
-		font-weight: var(--bold);
+		font-size: var(--text-heading);
+		font-weight: var(--strong);
 		line-height: 1.1;
 	}
 

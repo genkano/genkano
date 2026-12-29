@@ -1,3 +1,5 @@
+@import '@ui-sdk/core/layer.css';
+
 *,
 *::before,
 *::after {
@@ -9,6 +11,7 @@ body {
 	background: var(--ground);
 	color: var(--ink);
 	font: var(--regular) var(--text-m) / 1.5 var(--font);
+	-webkit-tap-highlight-color: transparent;
 }
 
 h1,
@@ -19,8 +22,10 @@ p {
 
 h1 {
 	font-size: var(--text-xl);
-	font-weight: var(--bold);
+	font-weight: var(--strong);
+	letter-spacing: -0.02em;
 	line-height: 1.1;
+	text-wrap: balance;
 }
 
 button {
@@ -30,6 +35,12 @@ button {
 
 a {
 	color: inherit;
+	text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+	text-underline-offset: 0.25em;
+}
+
+a:hover {
+	text-decoration-color: currentColor;
 }
 
 :focus-visible {
@@ -42,4 +53,74 @@ a {
 	to {
 		opacity: 0.5;
 	}
+}
+
+/* Les listes ouvertes par un mot, un choix ou un menu. Elles sortent de leur composant. */
+.popup {
+	display: grid;
+	align-content: start;
+	min-width: max(12rem, var(--anchor-width, 0px));
+	max-width: min(24rem, 100vw - var(--space-5));
+	max-height: min(24rem, var(--available-height, 24rem));
+	padding: var(--space-2);
+	border: var(--hairline) solid var(--edge);
+	border-radius: var(--radius);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	background: var(--paper);
+	color: var(--ink);
+	box-shadow: var(--floating);
+	font-size: var(--text-m);
+	font-weight: var(--regular);
+	transform-origin: var(--transform-origin);
+	transition:
+		opacity var(--fast) var(--ease),
+		scale var(--fast) var(--ease);
+}
+
+.popup:focus-visible {
+	outline: none;
+}
+
+/* Sur un petit écran tactile, la liste monte du bas et prend toute la largeur. */
+.popup[data-presentation='sheet'] {
+	width: 100%;
+	max-width: none;
+	padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom));
+	border-width: var(--hairline) 0 0;
+	border-radius: var(--radius-large) var(--radius-large) 0 0;
+}
+
+.popup:not([data-presentation='sheet']):is([data-starting-style], [data-ending-style]) {
+	opacity: 0;
+	scale: 0.97;
+}
+
+.popup-item {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-3);
+	min-height: var(--touch);
+	padding: var(--space-1) var(--space-3);
+	border-radius: calc(var(--radius) / 1.6);
+	outline: none;
+	cursor: pointer;
+	overflow-wrap: anywhere;
+}
+
+.popup-item[data-highlighted] {
+	background: var(--floor);
+	color: var(--on-floor);
+}
+
+.popup-item[data-selected],
+.popup-item[data-checked] {
+	font-weight: var(--strong);
+}
+
+.popup-label {
+	padding: var(--space-3) var(--space-3) var(--space-1);
+	font-size: var(--text-s);
+	font-weight: var(--strong);
 }

@@ -3,6 +3,7 @@
 	import { cardName, type Known } from '#lib/board.ts';
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import { lampsOf, lightShare, roomLight } from '#lib/lighting.ts';
+	import { unlocking } from '#lib/automation.ts';
 	import { isOn, numberOf } from '#lib/live.ts';
 	import type { Card } from '#lib/model.ts';
 	import { bound, climateOf, controlIcon, isActive, valuesOf } from '#lib/room.ts';
@@ -75,6 +76,9 @@
 		};
 	});
 
+	const scene = $derived(
+		card.card === 'scene' ? known.scenes.find(({ id }) => id === card.scene) : undefined
+	);
 	let applying = $state(false);
 	async function apply(scene: number) {
 		if (applying) return;
@@ -123,7 +127,12 @@
 	<Tile
 		title={name}
 		text="Scène"
-		action={{ label: `Appliquer ${name}`, icon: 'scene', run: () => apply(card.scene) }}
+		action={{
+			label: `Appliquer ${name}`,
+			icon: 'scene',
+			confirm: scene && unlocking(scene),
+			run: () => apply(card.scene)
+		}}
 		busy={applying}
 		disabled={!ready}
 	/>

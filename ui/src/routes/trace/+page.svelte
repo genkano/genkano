@@ -2,7 +2,7 @@
 	import { browser } from '$app/env';
 	import { page } from '$app/state';
 	import { read } from '#lib/api.ts';
-	import Icon from '#lib/components/Icon.svelte';
+	import PageHeader from '#lib/components/PageHeader.svelte';
 	import TraceStory from '#lib/components/TraceStory.svelte';
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import { moment } from '#lib/format.ts';
@@ -52,10 +52,10 @@
 <svelte:head><title>{automation?.name ?? 'Histoire'} · Rusty Home</title></svelte:head>
 
 <main>
-	<header>
-		<a href="/automatisations/" aria-label="Retour aux automatisations"><Icon name="back" /></a>
-		<h1>{automation?.name ?? 'Automatisation'}</h1>
-	</header>
+	<PageHeader
+		title={automation?.name ?? 'Automatisation'}
+		back={{ href: '/automatisations/', label: 'Retour aux automatisations' }}
+	/>
 
 	{#if problem}<p role="alert">{problem}</p>{/if}
 
@@ -94,25 +94,6 @@
 		padding: var(--space-5);
 	}
 
-	header {
-		display: flex;
-		align-items: center;
-		gap: var(--space-3);
-	}
-
-	header a {
-		display: grid;
-		width: var(--touch);
-		height: var(--touch);
-		margin-left: calc(-1 * var(--space-3));
-		place-items: center;
-	}
-
-	h1 {
-		min-width: 0;
-		overflow-wrap: anywhere;
-	}
-
 	ol {
 		margin: 0;
 		padding: 0;
@@ -120,11 +101,11 @@
 	}
 
 	main > ol:not(:empty) {
-		border-top: var(--line) solid var(--wall);
+		border-top: var(--hairline) solid var(--edge);
 	}
 
 	main > ol > li {
-		border-bottom: var(--line) solid var(--wall);
+		border-bottom: var(--hairline) solid var(--edge);
 	}
 
 	summary {

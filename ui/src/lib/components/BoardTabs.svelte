@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { getConnection } from '#lib/connection.svelte.ts';
+	import Icon from './Icon.svelte';
+	import Link from './Link.svelte';
 
 	/** Le tableau montré, ou rien pour la maison. */
 	let { current }: { current?: number } = $props();
@@ -13,45 +15,58 @@
 	});
 </script>
 
-{#if boards.length > 0}
-	<nav aria-label="Tableaux">
-		<a href="/" aria-current={current === undefined ? 'page' : undefined}>Maison</a>
+<nav aria-label="Tableaux">
+	{#if boards.length > 0}
+		<Link href="/" aria-current={current === undefined ? 'page' : undefined}>Plan</Link>
 		{#each boards as { id, name } (id)}
-			<a href="/tableau/?id={id}" aria-current={id === current ? 'page' : undefined}>{name}</a>
+			<Link href="/tableau/?id={id}" aria-current={id === current ? 'page' : undefined}>
+				{name}
+			</Link>
 		{/each}
-	</nav>
-{/if}
+	{/if}
+	<Link class="new" href="/tableau/modifier/"><Icon name="plus" />Nouveau tableau</Link>
+</nav>
 
 <style>
 	nav {
 		display: flex;
-		gap: var(--space-2);
-		max-width: 64rem;
-		margin-inline: auto;
-		padding: var(--space-1) var(--space-5) var(--space-4);
+		gap: var(--space-1);
+		margin-inline: calc(-1 * var(--space-5));
+		padding: 0 var(--space-5) var(--space-1);
 		overflow-x: auto;
 		scrollbar-width: none;
 	}
 
-	a {
-		display: grid;
+	nav :global(a) {
+		display: flex;
 		flex: none;
+		align-items: center;
+		gap: var(--space-1);
 		min-height: var(--touch);
 		max-width: 16rem;
 		padding-inline: var(--space-4);
 		overflow: hidden;
 		border-radius: var(--radius);
-		align-items: center;
-		background: var(--floor);
-		color: var(--on-floor);
-		font-weight: var(--strong);
 		text-decoration: none;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
 
-	[aria-current] {
-		background: var(--action);
-		color: var(--on-action);
+	nav :global(a:hover) {
+		background: var(--floor);
+	}
+
+	nav :global(a:focus-visible) {
+		outline-offset: calc(var(--line) * -1);
+	}
+
+	nav :global(a[aria-current]) {
+		background: var(--floor);
+		color: var(--on-floor);
+		font-weight: var(--strong);
+	}
+
+	nav :global(.new) {
+		padding-left: var(--space-3);
 	}
 </style>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Button from './Button.svelte';
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import { dangersOf } from '#lib/room.ts';
 
@@ -24,23 +25,30 @@
 	const dangers = $derived(dangersOf(live));
 </script>
 
-<div role="alert">
-	{#each dangers as danger (danger)}<p class="danger">{danger}</p>{/each}
-</div>
+<div class="notices">
+	<div role="alert">
+		{#each dangers as danger (danger)}<p class="danger">{danger}</p>{/each}
+	</div>
 
-<div role="status">
-	{#if notice}
-		<p>{notice}</p>
-	{/if}
-	{#if live.problem}
-		<p>
-			{live.problem}
-			<button type="button" onclick={() => (live.problem = null)}>Fermer</button>
-		</p>
-	{/if}
+	<div role="status">
+		{#if notice}
+			<p>{notice}</p>
+		{/if}
+		{#if live.problem}
+			<p>
+				{live.problem}
+				<Button variant="plain" onclick={() => (live.problem = null)}>Fermer</Button>
+			</p>
+		{/if}
+	</div>
 </div>
 
 <style>
+	/* Sans message, rien ne décale la page. */
+	:global(main) > .notices {
+		margin-bottom: calc(-1 * var(--space-4));
+	}
+
 	p {
 		display: flex;
 		justify-content: space-between;
@@ -60,16 +68,7 @@
 		font-weight: var(--strong);
 	}
 
-	button {
-		min-height: var(--touch);
-		border: 0;
-		background: transparent;
-		color: inherit;
-		font-weight: var(--strong);
-		text-decoration: underline;
-	}
-
-	button:focus-visible {
+	p :global(:focus-visible) {
 		outline-color: var(--on-panel);
 	}
 </style>

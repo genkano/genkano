@@ -110,6 +110,8 @@ Sans endroit, les horaires suivent l'heure de la machine et ceux du soleil ne se
 
 Une attente survit à un redémarrage du serveur ou à une coupure de courant. Elle continue une fois les appareils revenus, après dix secondes pour recevoir leurs valeurs, ou au bout de cinq minutes s'il en manque. Une attente finie depuis plus de 24 heures est abandonnée, et une automatisation modifiée repart de zéro. Une attente commencée moins d'une seconde avant la coupure peut être perdue. `crates/automation/src/definition.rs` décrit tous les champs.
 
+Un assistant IA peut lire et piloter l'interface ouverte dans un navigateur, avec les droits de la personne connectée. L'agent d'un navigateur compatible trouve seul les outils de la page (WebMCP) ; un agent qui exécute du code dans la page appelle `await agent.snapshot()`, puis `agent.act(…)`. Déverrouiller, effacer, enregistrer une automatisation ou toucher au réseau et aux extensions demande l'accord d'une personne à l'écran, et les comptes lui sont cachés. C'est une protection contre les gestes involontaires, pas contre un programme hostile déjà présent dans le navigateur.
+
 Pour travailler sur l'interface, laisser le serveur ouvert et lancer `npm run dev` dans `ui`. Deux autres commandes aident à chercher un problème :
 
 ```sh
@@ -130,7 +132,7 @@ cargo run -p rusty-home-zigbee --example listen -- adresse-du-courtier
 | `crates/sim` | Maison simulée de 20 pièces et 549 entités, toujours identique pour une même graine |
 | `crates/zigbee` | Connexion à Zigbee2MQTT par MQTT : appareils, valeurs, commandes, ajout et retrait, santé du réseau, reconnexion |
 | `installer` | Installateur, commande `rusty-homectl`, création des archives et version de Zigbee2MQTT |
-| `ui` | Interface SvelteKit et système visuel Plan vivant |
+| `ui` | Interface SvelteKit, composants UI SDK et système visuel Plan vivant |
 
 Les distances du plan sont en centimètres et les températures en dixièmes de degré.
 

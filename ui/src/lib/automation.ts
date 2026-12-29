@@ -22,6 +22,13 @@ import { QUANTITIES, written } from './quantity';
 
 type Home = Snapshot['home'];
 
+/** Ce que dit un agent IA avant d'appliquer une scène qui ouvre une serrure. */
+export function unlocking({ name, commands }: Scene): string | undefined {
+	return commands.some((order) => order.command === 'set_lock' && !order.value)
+		? `Appliquer « ${name} », qui déverrouille une porte.`
+		: undefined;
+}
+
 /** De quoi nommer ce qu'une phrase cite. */
 export interface Names {
 	home: Home;

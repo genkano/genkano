@@ -4,6 +4,9 @@
 	import '#lib/styles/tokens.css';
 	import '#lib/styles/base.css';
 	import favicon from '#lib/assets/favicon.svg';
+	import { Assistant } from '#lib/agent.svelte.ts';
+	import AgentRequest from '#lib/components/AgentRequest.svelte';
+	import Shell from '#lib/components/Shell.svelte';
 	import Welcome from '#lib/components/Welcome.svelte';
 	import { Connection, setConnection } from '#lib/connection.svelte.ts';
 	import { paint } from '#lib/theme.ts';
@@ -14,6 +17,9 @@
 	const connection = new Connection();
 	setConnection(connection);
 	onMount(() => connection.open());
+
+	const assistant = new Assistant();
+	onMount(() => assistant.open());
 
 	const theme = $derived(connection.draft ?? connection.live.theme);
 	$effect(() => {
@@ -28,5 +34,6 @@
 {#if connection.locked}
 	<Welcome />
 {:else}
-	{@render children()}
+	<Shell>{@render children()}</Shell>
 {/if}
+<AgentRequest {assistant} />

@@ -1,4 +1,12 @@
 <script lang="ts">
+	import {
+		Slider,
+		SliderControl,
+		SliderIndicator,
+		SliderThumb,
+		SliderTrack
+	} from '@ui-sdk/svelte/slider';
+
 	interface Props {
 		label: string;
 		value: number;
@@ -6,6 +14,7 @@
 		text: string;
 		min?: number;
 		max?: number;
+		step?: number;
 		disabled?: boolean;
 		/** `level` remplit la barre. Les autres montrent les couleurs à choisir. */
 		tint?: 'level' | 'white' | 'hue' | 'light' | 'strength';
@@ -18,110 +27,131 @@
 		text,
 		min = 0,
 		max = 100,
+		step = 1,
 		disabled = false,
 		tint = 'level',
 		onchange
 	}: Props = $props();
-
-	const id = $props.id();
 </script>
 
-<div class={tint}>
-	<label for={id}>{label}</label>
-	<output for={id}>{text}</output>
-	<input
-		{id}
-		type="range"
+<div class={['setting', tint]}>
+	<span class="label" aria-hidden="true">{label}</span>
+	<output aria-hidden="true">{text}</output>
+	<Slider
+		class="slider"
+		{value}
 		{min}
 		{max}
-		{value}
+		{step}
 		{disabled}
-		aria-valuetext={text}
-		oninput={(event) => onchange(event.currentTarget.valueAsNumber)}
-		style:--level={(value - min) / (max - min)}
-	/>
+		format={() => text}
+		thumbAlignment="edge"
+		onValueChange={(next) => onchange(Number(next))}
+	>
+		<SliderControl class="control">
+			<SliderTrack class="track">
+				{#if tint === 'level'}<SliderIndicator class="level" />{/if}
+				<SliderThumb class="thumb" aria-label={label} />
+			</SliderTrack>
+		</SliderControl>
+	</Slider>
 </div>
 
 <style>
-	div {
+	.setting {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) auto;
 		align-items: end;
+		gap: var(--space-2) var(--space-3);
 	}
 
-	label {
+	.label {
 		font-size: var(--text-l);
 		font-weight: var(--strong);
 	}
 
 	output {
-		font-size: var(--text-display);
-		font-weight: var(--bold);
+		font-size: var(--text-l);
 		font-variant-numeric: tabular-nums;
+	}
+
+	.level output {
+		font-size: var(--text-display);
+		font-weight: var(--strong);
+		letter-spacing: -0.03em;
 		line-height: 1;
 	}
 
-	div:not(.level) output {
-		font-size: var(--text-l);
-		line-height: inherit;
+	.setting :global(.slider) {
+		grid-column: 1 / -1;
 	}
 
-	input {
-		--thumb: 1.875rem;
-		/* Le remplissage suit le centre du curseur, qui ne va pas jusqu'aux bords. */
-		--fill: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--level));
-		--bar: linear-gradient(to right, var(--light) var(--fill), var(--track) 0);
-		grid-column: 1 / -1;
-		width: 100%;
-		height: var(--touch);
-		margin: var(--space-2) 0 0;
-		appearance: none;
-		background: var(--bar) center / 100% 1.125rem no-repeat;
+	.setting :global(.slider[data-disabled]) {
+		opacity: 0.5;
+	}
+
+	.setting :global(.control) {
 		cursor: pointer;
 		/* Le doigt règle la valeur sans faire défiler la page de côté. */
 		touch-action: pan-y;
 	}
 
-	.white input {
-		--bar: linear-gradient(to right, var(--white-warm), var(--white-cool));
+	.setting :global(.track) {
+		--thumb: 1.75rem;
+		position: relative;
+		height: var(--touch);
+		border-radius: var(--radius);
+		background: var(--track);
 	}
 
-	.hue input {
-		--bar: var(--hues);
+	.setting :global(.level) {
+		height: 100%;
+		border-radius: var(--radius);
+		background: linear-gradient(to right, var(--light), var(--glow));
 	}
 
-	.light input {
-		--bar: var(--lights);
+	.white :global(.track) {
+		background: linear-gradient(to right, var(--white-warm), var(--white-cool));
 	}
 
-	.strength input {
-		--bar: var(--strengths);
+	.hue :global(.track) {
+		background: var(--hues);
 	}
 
-	input:disabled {
-		opacity: 0.55;
-		cursor: default;
+	.light :global(.track) {
+		background: var(--lights);
 	}
 
-	input:focus-visible {
-		outline-color: var(--on-panel);
+	.strength :global(.track) {
+		background: var(--strengths);
 	}
 
-	input::-webkit-slider-thumb {
+	.setting :global(.thumb) {
+		top: 50%;
 		width: var(--thumb);
-		height: var(--thumb);
-		border: var(--line) solid var(--panel);
-		border-radius: var(--round);
-		appearance: none;
-		background: var(--on-panel);
+		height: calc(var(--touch) - var(--space-2));
+		border: var(--space-1) solid transparent;
+		border-radius: var(--radius);
+		background: var(--lamp-on) content-box;
+		translate: 0 -50%;
+		transition: scale var(--fast) var(--ease);
 	}
 
-	input::-moz-range-thumb {
-		width: var(--thumb);
-		height: var(--thumb);
-		box-sizing: border-box;
-		border: var(--line) solid var(--panel);
-		border-radius: var(--round);
-		background: var(--on-panel);
+	.setting :global(.thumb::after) {
+		position: absolute;
+		inset: 0;
+		border-radius: inherit;
+		background: var(--lamp-on);
+		box-shadow: 0 1px 4px color-mix(in srgb, var(--on-light) 45%, transparent);
+		content: '';
+	}
+
+	.setting :global(.thumb[data-dragging]) {
+		scale: 1.06;
+	}
+
+	.setting :global(.thumb:has(:focus-visible)) {
+		outline: var(--line) solid currentColor;
+		outline-offset: 2px;
 	}
 </style>
