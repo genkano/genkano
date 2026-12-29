@@ -74,6 +74,27 @@ bounded!(
     Lux(u32),
     0..=200000
 );
+bounded!(
+    /// Une teinte sur le cercle des couleurs, en degrés.
+    Hue(u16),
+    0..=359
+);
+bounded!(
+    /// La teinte de la lumière, en degrés : 40 est ambrée, 90 dorée, 140 tilleul.
+    /// Hors de ces bornes, une pièce allumée se confondrait avec une pièce éteinte.
+    LightHue(u16),
+    40..=140
+);
+
+impl Hue {
+    /// La teinte du thème d'origine.
+    pub const LILAC: Self = Self(285);
+}
+
+impl LightHue {
+    /// La lumière du thème d'origine.
+    pub const GOLD: Self = Self(90);
+}
 
 #[cfg(test)]
 mod tests {

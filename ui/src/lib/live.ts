@@ -8,7 +8,8 @@ import type {
 	ServerMessage,
 	Snapshot,
 	Source,
-	SwitchCapability
+	SwitchCapability,
+	Theme
 } from './model';
 
 /** La maison telle que le serveur la décrit. */
@@ -27,6 +28,8 @@ export interface LiveHome extends Snapshot {
 	network: LiveNetwork | null;
 	/** Le réseau Matter, si la maison en a un. */
 	matter: MatterNetwork | null;
+	/** L'apparence de la maison, inconnue avant la première réponse. */
+	theme: Theme | null;
 	/** Le dernier problème à montrer. */
 	problem: string | null;
 }
@@ -56,6 +59,7 @@ export function emptyHome(): LiveHome {
 		pending: {},
 		network: null,
 		matter: null,
+		theme: null,
 		problem: null
 	};
 }
@@ -67,6 +71,7 @@ export function apply(live: LiveHome, message: ServerMessage): void {
 			const { simulated, offline, revision, home, states, unavailable, actions, matter } = message;
 			Object.assign(live, { simulated, offline, revision, home, states, unavailable, actions });
 			live.matter = matter;
+			live.theme = message.theme;
 			live.pending = {};
 			live.network = message.network && received(message.network);
 			return;
@@ -79,6 +84,9 @@ export function apply(live: LiveHome, message: ServerMessage): void {
 			return;
 		case 'matter':
 			live.matter = message.matter;
+			return;
+		case 'theme':
+			live.theme = message.theme;
 			return;
 		case 'rejected':
 			live.problem = `Commande refusée : ${message.reason}.`;

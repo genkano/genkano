@@ -10,6 +10,7 @@ use rusty_home_link::{Node, Update};
 use rusty_home_matter::Matter;
 use rusty_home_model::{
     Capability, Command, CommandId, CommandStatus, Device, DeviceId, DeviceStates, Event, EventKind, Home, Plan, State,
+    Theme,
 };
 use rusty_home_zigbee::Zigbee;
 use serde::Serialize;
@@ -51,6 +52,10 @@ enum Message<'a> {
         network: Option<NetworkView<'a>>,
         /// Absent si la maison n'utilise pas Matter.
         matter: Option<MatterView<'a>>,
+        theme: Theme,
+    },
+    Theme {
+        theme: Theme,
     },
     Network {
         network: Option<NetworkView<'a>>,
@@ -124,6 +129,7 @@ pub(crate) struct World {
     matter: Option<rusty_home_matter::Network>,
     pub(crate) scenes: BTreeMap<SceneId, Scene>,
     pub(crate) place: Option<Place>,
+    theme: Theme,
     /// Quelqu'un est à la maison, ou `None` sans aucun compte.
     pub(crate) occupied: Option<bool>,
     pub(crate) engine: Engine,
@@ -225,6 +231,7 @@ impl Hub {
             matter: None,
             scenes: BTreeMap::new(),
             place: None,
+            theme: Theme::default(),
             occupied: Some(true),
             engine: Engine::default(),
             asked: BTreeMap::new(),
@@ -254,6 +261,7 @@ impl Hub {
             matter: matter.is_some().then(Default::default),
             scenes: BTreeMap::new(),
             place: None,
+            theme: Theme::default(),
             occupied: store.occupied()?,
             engine: Engine::default(),
             asked: BTreeMap::new(),
@@ -267,6 +275,7 @@ impl Hub {
         let now = automations.now();
         world.scenes = store.shelf(Shelf::Scenes)?.into_iter().map(|(id, scene)| (SceneId(id), scene)).collect();
         world.place = store.place()?;
+        world.theme = store.theme()?;
         world.engine.set_calendar(world.place.as_ref().map_or_else(Calendar::system, Calendar::from), now);
         for (id, automation) in store.shelf(Shelf::Automations)? {
             world.with_engine(|engine, world| engine.set(AutomationId(id), automation, now, world));
@@ -301,6 +310,16 @@ impl Hub {
         let devices = world.home.devices().cloned().collect();
         world.furnish(devices);
         let _ = self.messages.send(world.snapshot());
+        Ok(())
+    }
+
+    /// Change l'apparence de tous les écrans.
+    pub(crate) async fn set_theme(&self, theme: Theme) -> Result<(), StoreError> {
+        let _saving = self.saving.lock().await;
+        self.store.save_theme(theme).await?;
+        let mut world = self.world();
+        world.theme = theme;
+        let _ = self.messages.send(encode(&Message::Theme { theme }));
         Ok(())
     }
 
@@ -465,6 +484,7 @@ impl World {
             actions: &self.actions,
             network: self.network.as_ref().map(NetworkView::from),
             matter: self.matter.as_ref().map(MatterView::from),
+            theme: self.theme,
         })
     }
 

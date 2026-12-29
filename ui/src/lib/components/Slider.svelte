@@ -7,8 +7,8 @@
 		min?: number;
 		max?: number;
 		disabled?: boolean;
-		/** `level` remplit la barre, `white` montre du blanc chaud au blanc froid. */
-		tint?: 'level' | 'white';
+		/** `level` remplit la barre. Les autres montrent les couleurs à choisir. */
+		tint?: 'level' | 'white' | 'hue' | 'light' | 'strength';
 		onchange: (value: number) => void;
 	}
 
@@ -61,7 +61,7 @@
 		line-height: 1;
 	}
 
-	.white output {
+	div:not(.level) output {
 		font-size: var(--text-l);
 		line-height: inherit;
 	}
@@ -84,6 +84,18 @@
 
 	.white input {
 		--bar: linear-gradient(to right, var(--white-warm), var(--white-cool));
+	}
+
+	.hue input {
+		--bar: var(--hues);
+	}
+
+	.light input {
+		--bar: var(--lights);
+	}
+
+	.strength input {
+		--bar: var(--strengths);
 	}
 
 	input:disabled {

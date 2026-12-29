@@ -28,7 +28,7 @@
 	<header>
 		<h1>Système visuel</h1>
 		<p>
-			Plan vivant suit le réglage jour ou nuit de l’appareil. <a href="/">Retour à la maison</a>
+			Plan vivant suit le <a href="/apparence/">thème de la maison</a>, de jour comme de nuit.
 		</p>
 	</header>
 

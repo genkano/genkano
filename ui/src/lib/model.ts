@@ -183,7 +183,9 @@ export type ServerMessage =
 			network: Network | null;
 			/** Absent si la maison n'utilise pas Matter. */
 			matter: MatterNetwork | null;
+			theme: Theme;
 	  } & Snapshot)
+	| { type: 'theme'; theme: Theme }
 	| { type: 'network'; network: Network }
 	| { type: 'matter'; matter: MatterNetwork }
 	| { type: 'offline'; offline: Source[] }
@@ -191,6 +193,19 @@ export type ServerMessage =
 	| { type: 'rejected'; reason: string }
 	/** Envoyé toutes les dix secondes : son absence trahit une connexion coupée. */
 	| { type: 'alive' };
+
+/** L'apparence de la maison, la même sur tous les écrans. */
+export interface Theme {
+	/** La teinte des fonds, des murs et des textes, de 0 à 359 degrés. */
+	hue: number;
+	/** L'intensité de cette teinte, de 0 à 100. */
+	vividness: number;
+	/** La teinte des pièces allumées, de 40 à 140 degrés. */
+	light: number;
+	corners: Corners;
+}
+
+export type Corners = 'square' | 'soft' | 'round';
 
 /** Un administrateur dessine le plan et gère les comptes. Un membre pilote la maison. */
 export type Role = 'admin' | 'member';

@@ -84,7 +84,8 @@
 <style>
 	section {
 		position: relative;
-		width: 100%;
+		/* Les proportions du plan sont celles de l'intérieur, sans la bordure. */
+		box-sizing: content-box;
 		border: var(--line) solid var(--wall);
 		box-shadow: var(--space-2) var(--space-3) 0 var(--shadow);
 	}

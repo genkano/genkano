@@ -90,6 +90,7 @@ pub fn router(api: Api, interface: &Path) -> Router {
         .route("/scenes/{id}", put(change_scene).delete(remove_scene))
         .route("/scenes/{id}/run", post(run_scene))
         .route("/place", get(get_place).put(set_place))
+        .route("/theme", put(set_theme))
         .route("/presence", get(get_presence).put(set_presence))
         .route("/session", get(session).post(log_in).delete(log_out))
         .route("/setup", post(set_up))
@@ -489,6 +490,12 @@ async fn get_place(State(api): State<Api>, headers: HeaderMap) -> Result<Respons
 async fn set_place(State(api): State<Api>, headers: HeaderMap, body: Bytes) -> Result<StatusCode, Refused> {
     api.visitor(&headers).await?.admin()?;
     api.hub.set_place(read(&body)?).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn set_theme(State(api): State<Api>, headers: HeaderMap, body: Bytes) -> Result<StatusCode, Refused> {
+    api.visitor(&headers).await?.admin()?;
+    api.hub.set_theme(read(&body)?).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

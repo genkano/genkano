@@ -64,6 +64,7 @@ async fn accounts_protect_the_home() {
         ("PUT", "scenes/1", &bob),
         ("DELETE", "scenes/1", &bob),
         ("PUT", "place", &bob),
+        ("PUT", "theme", &bob),
     ] {
         assert_eq!(http(&url, method, path, &member, body).await.0, 403, "{method} {path}");
     }
@@ -118,6 +119,24 @@ async fn every_interface_sees_a_command() {
         wait_for(socket, |message| is_lamp(message) && message["event"]["data"]["status"]["status"] == "confirmed")
             .await;
     }
+}
+
+#[tokio::test]
+async fn every_interface_sees_a_theme() {
+    let url = start().await;
+    let (mut socket, _) = connect_async(&url).await.unwrap();
+    let snapshot = wait_for(&mut socket, |message| message["type"] == "snapshot").await;
+    assert_eq!(snapshot["theme"], json!({"hue": 285, "vividness": 100, "light": 90, "corners": "soft"}));
+
+    let mut theme = json!({"hue": 150, "vividness": 60, "light": 70, "corners": "round"});
+    assert_eq!(http(&url, "PUT", "theme", "", &theme).await.0, 204);
+    let changed = wait_for(&mut socket, |message| message["type"] == "theme").await;
+    assert_eq!(changed["theme"], theme);
+    let (mut late, _) = connect_async(&url).await.unwrap();
+    assert_eq!(wait_for(&mut late, |message| message["type"] == "snapshot").await["theme"], theme);
+
+    theme["hue"] = json!(360);
+    assert_eq!(http(&url, "PUT", "theme", "", &theme).await.0, 422);
 }
 
 #[tokio::test]

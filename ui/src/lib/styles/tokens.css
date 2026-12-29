@@ -1,21 +1,46 @@
-/* Système visuel Plan vivant. Le premier choix de light-dark() vaut le jour, le second la nuit. */
+/*
+ * Système visuel Plan vivant. Le premier choix de light-dark() vaut le jour, le second la nuit.
+ * Un thème tourne les teintes et règle leur intensité, sans toucher à leur clarté (voir theme.ts).
+ */
 :root {
 	color-scheme: light dark;
+	--turn: 0;
+	--vivid: 1;
+	--light-turn: 0;
+	--light-vivid: 1;
+}
 
+:root[data-scheme='light'] {
+	color-scheme: light;
+}
+
+:root[data-scheme='dark'] {
+	color-scheme: dark;
+}
+
+/* Un élément « data-look » montre un autre thème que celui de la page. */
+:root,
+[data-look] {
 	/* Fond de l'écran */
-	--ground: light-dark(#d9d2f7, #171238);
-	--paper: light-dark(#ebe7fc, #211a4c);
-	--ink: light-dark(#2a1f66, #ece8ff);
+	--ground: oklch(from light-dark(#d9d2f7, #171238) l calc(c * var(--vivid)) calc(h + var(--turn)));
+	--paper: oklch(from light-dark(#ebe7fc, #211a4c) l calc(c * var(--vivid)) calc(h + var(--turn)));
+	--ink: oklch(from light-dark(#2a1f66, #ece8ff) l calc(c * var(--vivid)) calc(h + var(--turn)));
 
 	/* Le plan : une pièce éteinte prend la couleur du sol, une pièce allumée celle de la lumière */
-	--floor: light-dark(#c3b9f0, #2f2768);
-	--on-floor: light-dark(#2a1f66, #ece8ff);
-	--light: light-dark(#ffd23f, #f5c535);
-	--on-light: #2a1f66;
-	--glow: #ffe894;
-	--wall: light-dark(#2a1f66, #0b0820);
-	--shadow: light-dark(#b4aae0, #0f0b28);
-	--lamp-off: light-dark(#a99ddf, #463b8c);
+	--floor: oklch(from light-dark(#c3b9f0, #2f2768) l calc(c * var(--vivid)) calc(h + var(--turn)));
+	--on-floor: oklch(
+		from light-dark(#2a1f66, #ece8ff) l calc(c * var(--vivid)) calc(h + var(--turn))
+	);
+	--light: oklch(
+		from light-dark(#ffd23f, #f5c535) l calc(c * var(--light-vivid)) calc(h + var(--light-turn))
+	);
+	--on-light: oklch(from #2a1f66 l calc(c * var(--vivid)) calc(h + var(--turn)));
+	--glow: oklch(from #ffe894 l calc(c * var(--light-vivid)) calc(h + var(--light-turn)));
+	--wall: oklch(from light-dark(#2a1f66, #0b0820) l calc(c * var(--vivid)) calc(h + var(--turn)));
+	--shadow: oklch(from light-dark(#b4aae0, #0f0b28) l calc(c * var(--vivid)) calc(h + var(--turn)));
+	--lamp-off: oklch(
+		from light-dark(#a99ddf, #463b8c) l calc(c * var(--vivid)) calc(h + var(--turn))
+	);
 	--lamp-on: #ffffff;
 
 	/* Courbes : la moyenne en trait, les extrêmes en voile, la grille à peine visible */
@@ -24,20 +49,22 @@
 	--grid: var(--floor);
 
 	/* Panneaux et actions */
-	--panel: light-dark(#2a1f66, #251d58);
+	--panel: oklch(from light-dark(#2a1f66, #251d58) l calc(c * var(--vivid)) calc(h + var(--turn)));
 	--on-panel: #ffffff;
-	--on-panel-quiet: #d9d2f7;
-	--track: #6457ab;
+	--on-panel-quiet: oklch(from #d9d2f7 l calc(c * var(--vivid)) calc(h + var(--turn)));
+	--track: oklch(from #6154a8 l calc(c * var(--vivid)) calc(h + var(--turn)));
 	/* Du blanc chaud au blanc froid */
 	--white-warm: #ffb45c;
 	--white-cool: #cfe4ff;
-	--action: light-dark(#2a1f66, #f5c535);
-	--on-action: light-dark(#ffffff, #2a1f66);
+	--action: light-dark(var(--on-light), var(--light));
+	--on-action: light-dark(#ffffff, var(--on-light));
 
 	/* Un danger : fumée, gaz ou eau */
 	--alarm: #b3261e;
 	--on-alarm: #ffffff;
+}
 
+:root {
 	/* Typographie */
 	--font: 'Lexend Variable', system-ui, sans-serif;
 	--text-s: 0.875rem;
@@ -71,6 +98,30 @@
 	--lighting: 420ms;
 	--waiting: 600ms;
 	--ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+:root[data-corners='square'] {
+	--radius: 0.125rem;
+}
+
+:root[data-corners='round'] {
+	--radius: 1.75rem;
+}
+
+/* Les réglages d'un thème : le cercle des teintes, les lumières et l'intensité */
+:root {
+	--hues: linear-gradient(in oklch longer hue to right, oklch(0.7 0.13 0), oklch(0.7 0.13 359));
+	--lights: linear-gradient(
+		in oklch to right,
+		oklch(0.88 0.08 40),
+		oklch(0.88 0.16 90),
+		oklch(0.88 0.16 140)
+	);
+	--strengths: linear-gradient(
+		in oklab to right,
+		oklch(0.65 0 calc(285 + var(--turn))),
+		oklch(0.65 0.13 calc(285 + var(--turn)))
+	);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,7 +1,7 @@
 import { createContext } from 'svelte';
 import { read, request } from './api';
 import { apply, emptyHome, reachable } from './live';
-import type { Command, Plan, ServerMessage, Session } from './model';
+import type { Command, Plan, ServerMessage, Session, Theme } from './model';
 
 const FIRST_RETRY = 500;
 const LONGEST_RETRY = 10_000;
@@ -11,6 +11,8 @@ const SILENCE = 25_000;
 /** La connexion au serveur. Elle se rétablit seule tant que la page est ouverte. */
 export class Connection {
 	live = $state(emptyHome());
+	/** Un thème à l'essai, montré sur cet écran seulement. */
+	draft = $state.raw<Theme | null>(null);
 	/** `connecting` avant la première réponse, `lost` après une coupure. */
 	status = $state<'connecting' | 'open' | 'lost'>('connecting');
 

@@ -110,7 +110,7 @@
 			Appareils{troubled > 0 ? `, ${troubled} à surveiller` : ''}
 		</a>{/if}
 	{#if connection.account}<a href="/comptes/">Comptes</a>{/if}
-	<a href="/systeme/">Système visuel</a>
+	<a href="/apparence/">Apparence</a>
 </footer>
 
 <style>

@@ -42,7 +42,7 @@ export function roomLight(lamps: Lamp[]): number {
 }
 
 /** Part minimale de lumière dans une pièce allumée, pour garder son nom lisible. */
-export const MIN_LIGHT_SHARE = 70;
+export const MIN_LIGHT_SHARE = 75;
 
 /** Part de la couleur lumière dans le fond de la pièce, en pourcentage. */
 export function lightShare(light: number): number {

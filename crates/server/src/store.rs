@@ -5,10 +5,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use rusqlite::{Connection, ErrorCode, OptionalExtension};
-use rusty_home_model::Plan;
+use rusty_home_model::{Plan, Theme};
 use thiserror::Error;
 
-const VERSION: i64 = 6;
+const VERSION: i64 = 7;
 
 /// La sauvegarde ne peut pas être lue ou écrite.
 #[derive(Debug, Error)]
@@ -154,6 +154,17 @@ impl Store {
             )?;
             change.commit()?;
         }
+        if version < 7 {
+            let change = connection.transaction()?;
+            change.execute_batch(
+                "CREATE TABLE theme (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    data TEXT NOT NULL
+                ) STRICT;
+                PRAGMA user_version = 7;",
+            )?;
+            change.commit()?;
+        }
         Ok(Self(Mutex::new(connection)))
     }
 
@@ -172,6 +183,26 @@ impl Store {
         self.run(move |connection| {
             connection
                 .execute("INSERT OR REPLACE INTO plan (id, revision, data) VALUES (1, ?1, ?2)", (revision, data))?;
+            Ok(())
+        })
+        .await
+    }
+
+    /// Le thème enregistré, ou celui d'origine.
+    pub(crate) fn theme(&self) -> Result<Theme, StoreError> {
+        let connection = self.connection();
+        let data: Option<String> = connection.query_row("SELECT data FROM theme", [], |row| row.get(0)).optional()?;
+        // Un thème illisible ne doit pas empêcher la maison de démarrer.
+        let known = data.and_then(|data| {
+            serde_json::from_str(&data).inspect_err(|error| tracing::error!(%error, "thème illisible, ignoré")).ok()
+        });
+        Ok(known.unwrap_or_default())
+    }
+
+    pub(crate) async fn save_theme(self: &Arc<Self>, theme: Theme) -> Result<(), StoreError> {
+        let data = serde_json::to_string(&theme)?;
+        self.run(move |connection| {
+            connection.execute("INSERT OR REPLACE INTO theme (id, data) VALUES (1, ?1)", [data])?;
             Ok(())
         })
         .await
@@ -220,5 +251,16 @@ mod tests {
         Connection::open(&path).unwrap().execute_batch("PRAGMA user_version = 99").unwrap();
         assert!(matches!(Store::open(&path), Err(StoreError::Newer(99))));
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_theme_survives_and_a_broken_one_is_ignored() {
+        let store = Arc::new(Store::open(":memory:".as_ref()).unwrap());
+        assert_eq!(store.theme().unwrap(), Theme::default());
+        let round = Theme { corners: rusty_home_model::Corners::Round, ..Theme::default() };
+        store.save_theme(round).await.unwrap();
+        assert_eq!(store.theme().unwrap(), round);
+        store.connection().execute("UPDATE theme SET data = '{}'", []).unwrap();
+        assert_eq!(store.theme().unwrap(), Theme::default());
     }
 }

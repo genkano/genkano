@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { gesture, lastPress, describe as text } from './format';
 import { apply, emptyHome, isOn, membersOf, numberOf, reachable, type LiveHome } from './live';
+import { ORIGINAL } from './theme';
 import type { CommandStatus, HomeEvent, State } from './model';
 
 function lampHome(): LiveHome {
@@ -18,7 +19,8 @@ function lampHome(): LiveHome {
 		unavailable: [],
 		actions: {},
 		network: null,
-		matter: null
+		matter: null,
+		theme: ORIGINAL
 	});
 	return live;
 }
@@ -112,7 +114,7 @@ describe('état en direct', () => {
 	it('oublie les commandes en attente après une reconnexion', () => {
 		const live = lampHome();
 		command(live, 1, { status: 'sent' });
-		apply(live, { type: 'snapshot', ...lampHome(), network: null, matter: null });
+		apply(live, { type: 'snapshot', ...lampHome(), network: null, matter: null, theme: ORIGINAL });
 		expect(live.pending).toEqual({});
 	});
 

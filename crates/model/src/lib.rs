@@ -10,6 +10,7 @@ mod home;
 mod id;
 mod plan;
 mod state;
+mod theme;
 mod value;
 
 pub use command::{Command, CommandRecord, CommandStatus, InvalidTransition};
@@ -19,4 +20,5 @@ pub use home::{Home, HomeError, Plan};
 pub use id::{CommandId, DeviceId, EmptyId, FloorId, RoomId};
 pub use plan::{Floor, PlanError, Position, Rect, Room};
 pub use state::{Capability, DeviceStates, HeatingMode, State, UnsupportedCapability};
-pub use value::{Celsius, Lux, Mired, OutOfRange, Percent, Watts};
+pub use theme::{Corners, Theme};
+pub use value::{Celsius, Hue, LightHue, Lux, Mired, OutOfRange, Percent, Watts};
