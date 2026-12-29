@@ -1,59 +1,94 @@
 <script lang="ts">
+	import {
+		NumberInput,
+		NumberInputControl,
+		NumberInputDecrement,
+		NumberInputGroup,
+		NumberInputIncrement
+	} from '@ui-sdk/svelte/number-input';
+
 	interface Props {
 		label: string;
-		value: string;
+		value: number;
+		min: number;
+		max: number;
+		step: number;
+		/** Une unité connue de `Intl.NumberFormat`. */
+		unit: 'celsius' | 'meter';
 		disabled?: boolean;
-		onchange: (direction: 1 | -1) => void;
+		onchange: (value: number) => void;
 	}
 
-	let { label, value, disabled = false, onchange }: Props = $props();
+	let { label, value, min, max, step, unit, disabled = false, onchange }: Props = $props();
 </script>
 
-<div role="group" aria-label={label}>
-	<p>{label}</p>
-	<button type="button" {disabled} aria-label="Réduire" onclick={() => onchange(-1)}>−</button>
-	<output>{value}</output>
-	<button type="button" {disabled} aria-label="Agrandir" onclick={() => onchange(1)}>+</button>
+<div class="stepper">
+	<span aria-hidden="true">{label}</span>
+	<NumberInput
+		{value}
+		{min}
+		{max}
+		{step}
+		{disabled}
+		format={{ style: 'unit', unit, minimumFractionDigits: 1, maximumFractionDigits: 1 }}
+		onValueChange={(next) => {
+			if (next !== null) onchange(next);
+		}}
+	>
+		<NumberInputGroup class="group">
+			<NumberInputDecrement class="less" aria-label="Réduire">−</NumberInputDecrement>
+			<NumberInputControl class="number" aria-label={label} />
+			<NumberInputIncrement class="more" aria-label="Agrandir">+</NumberInputIncrement>
+		</NumberInputGroup>
+	</NumberInput>
 </div>
 
 <style>
-	div {
+	.stepper {
 		display: grid;
-		grid-template-columns: auto 1fr auto;
-		align-items: center;
 		gap: var(--space-1);
+		min-width: 0;
 	}
 
-	p {
-		grid-column: 1 / -1;
+	span {
 		color: var(--on-panel-quiet);
 		font-size: var(--text-s);
 	}
 
-	button {
-		width: var(--touch);
-		height: var(--touch);
-		border: 0;
+	.stepper :global(.group) {
+		display: grid;
+		grid-template-columns: var(--touch) minmax(0, 1fr) var(--touch);
+		align-items: center;
 		border-radius: var(--radius);
 		background: var(--track);
-		color: var(--on-panel);
-		font-size: var(--text-l);
-		font-weight: var(--bold);
 	}
 
-	button:disabled {
-		opacity: 0.55;
+	.stepper :global(:is(.less, .more)) {
+		height: var(--touch);
+		padding: 0;
+		border: 0;
+		border-radius: var(--radius);
+		background: transparent;
+		color: inherit;
+		font-size: var(--text-l);
+		font-weight: var(--strong);
+	}
+
+	.stepper :global([data-disabled]) {
+		opacity: 0.5;
 		cursor: default;
 	}
 
-	button:focus-visible {
-		outline-color: var(--on-panel);
-	}
-
-	output {
+	.stepper :global(.number) {
+		width: 100%;
+		min-width: 0;
+		height: var(--touch);
+		padding: 0;
+		border: 0;
+		background: transparent;
+		color: inherit;
+		font: var(--strong) var(--text-m) var(--font);
 		font-variant-numeric: tabular-nums;
-		font-weight: var(--strong);
 		text-align: center;
-		white-space: nowrap;
 	}
 </style>

@@ -121,7 +121,12 @@
 			{/if}
 		</p>
 		<div class="actions">
-			<Button aria-busy={busy} disabled={disabled || busy} onclick={remove}>
+			<Button
+				confirm="Retirer {node.name} de la maison."
+				aria-busy={busy}
+				disabled={disabled || busy}
+				onclick={remove}
+			>
 				{busy ? 'Retrait en cours' : stuck ? 'Oublier l’appareil' : 'Retirer l’appareil'}
 			</Button>
 			<Button variant="outlined" disabled={busy} onclick={() => choose('closed')}>Garder</Button>
@@ -134,10 +139,9 @@
 		display: grid;
 		gap: var(--space-3);
 		padding: var(--space-4);
-		border: var(--line) solid transparent;
-		border-radius: var(--radius);
-		background: var(--floor);
-		color: var(--on-floor);
+		border-radius: var(--radius-large);
+		background: var(--paper);
+		box-shadow: var(--raised);
 	}
 
 	.fresh {

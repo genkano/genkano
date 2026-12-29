@@ -1,4 +1,7 @@
 <script lang="ts" generics="Kind extends string">
+	import { Menu, MenuContent, MenuItem, MenuTrigger } from '@ui-sdk/svelte/menu';
+	import Icon from '#lib/components/Icon.svelte';
+
 	interface Props {
 		label: string;
 		kinds: [Kind, string][];
@@ -8,52 +11,28 @@
 	let { label, kinds, onadd }: Props = $props();
 </script>
 
-<span class="add">
-	<span aria-hidden="true">+ {label}</span>
-	<select
-		aria-label={label}
-		value=""
-		onchange={(event) => {
-			onadd(event.currentTarget.value as Kind);
-			event.currentTarget.value = '';
-		}}
-	>
-		<option value="" disabled>{label}</option>
-		{#each kinds as [kind, name] (kind)}<option value={kind}>{name}</option>{/each}
-	</select>
-</span>
+<Menu presentation="auto" onAction={(kind) => onadd(kind as Kind)}>
+	<MenuTrigger class="add"><Icon name="plus" />{label}</MenuTrigger>
+	<MenuContent class="popup">
+		{#each kinds as [kind, name] (kind)}
+			<MenuItem class="popup-item" value={kind}>{name}</MenuItem>
+		{/each}
+	</MenuContent>
+</Menu>
 
 <style>
-	.add {
-		display: inline-grid;
-		position: relative;
+	:global(.add) {
+		display: inline-flex;
 		align-items: center;
 		justify-self: start;
+		gap: var(--space-2);
 		min-height: var(--touch);
-		padding: 0 var(--space-4);
-		border: var(--line) dashed var(--ink);
+		padding: 0 var(--space-4) 0 var(--space-3);
+		border: 0;
 		border-radius: var(--radius);
+		background: var(--floor);
+		color: var(--on-floor);
 		font-size: var(--text-m);
 		font-weight: var(--strong);
-	}
-
-	.add:has(:focus-visible) {
-		outline: var(--line) solid var(--ink);
-		outline-offset: 2px;
-	}
-
-	select {
-		position: absolute;
-		inset: 0;
-		width: 100%;
-		height: 100%;
-		opacity: 0;
-		font-size: var(--text-m);
-		cursor: pointer;
-	}
-
-	option {
-		background: var(--paper);
-		color: var(--ink);
 	}
 </style>

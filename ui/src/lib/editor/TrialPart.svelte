@@ -34,8 +34,8 @@
 		// Un mot reste à choisir : le navigateur le montre. Le nom peut attendre.
 		const missing = section
 			.closest('form')
-			?.querySelector<HTMLSelectElement | HTMLInputElement>(
-				'select:invalid, input[type="time"]:invalid'
+			?.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+				'[data-slot="select-form-input"]:invalid, [data-slot="time-input-segment"]:invalid'
 			);
 		if (missing) {
 			missing.reportValidity();
@@ -115,12 +115,12 @@
 		gap: var(--space-3);
 		min-width: 0;
 		padding-top: var(--space-4);
-		border-top: var(--line) solid var(--wall);
+		border-top: var(--hairline) solid var(--edge);
 	}
 
 	h2 {
-		font-size: var(--text-xl);
-		font-weight: var(--bold);
+		font-size: var(--text-heading);
+		font-weight: var(--strong);
 		line-height: 1.1;
 	}
 

@@ -1,44 +1,46 @@
 <script lang="ts">
-	import type { HTMLInputAttributes } from 'svelte/elements';
+	import { Field, FieldDescription, FieldLabel } from '@ui-sdk/svelte/field';
+	import { Input } from '@ui-sdk/svelte/input';
+	import type { ComponentProps } from 'svelte';
 
-	interface Props extends HTMLInputAttributes {
+	interface Props extends Omit<ComponentProps<typeof Input>, 'value'> {
 		label: string;
 		value: string;
 		hint?: string;
 	}
 
 	let { label, value = $bindable(), hint, ...rest }: Props = $props();
-	const id = $props.id();
 </script>
 
-<div>
-	<label for={id}>{label}</label>
-	<input {id} required bind:value aria-describedby={hint ? `${id}-hint` : undefined} {...rest} />
-	{#if hint}<p id="{id}-hint">{hint}</p>{/if}
-</div>
+<Field class="field">
+	<FieldLabel class="name">{label}</FieldLabel>
+	<Input class="input" required bind:value {...rest} />
+	{#if hint}<FieldDescription class="hint">{hint}</FieldDescription>{/if}
+</Field>
 
 <style>
-	div {
+	:global(.field) {
 		display: grid;
 		gap: var(--space-1);
+		min-width: 0;
 	}
 
-	label {
+	:global(.field .name) {
 		font-weight: var(--strong);
 	}
 
-	input {
+	:global(.field .input) {
 		width: 100%;
-		min-height: calc(var(--touch) + var(--space-2));
+		min-height: calc(var(--touch) + var(--space-1));
 		padding: 0 var(--space-4);
-		border: var(--line) solid var(--ink);
+		border: var(--hairline) solid var(--edge);
 		border-radius: var(--radius);
 		background: var(--paper);
-		color: inherit;
+		color: var(--ink);
 		font: inherit;
 	}
 
-	p {
+	:global(.field .hint) {
 		font-size: var(--text-s);
 	}
 </style>

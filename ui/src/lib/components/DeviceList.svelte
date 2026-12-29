@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { isOn, type LiveHome } from '#lib/live.ts';
 	import type { Device } from '#lib/model.ts';
-	import { valuesOf } from '#lib/room.ts';
-	import Button from './Button.svelte';
+	import { controlIcon, valuesOf } from '#lib/room.ts';
+	import LightButton from './LightButton.svelte';
 
 	interface Props {
 		devices: Device[];
@@ -30,21 +30,17 @@
 		<li>
 			<div>
 				<strong>{device.name}</strong>
-				<p>
-					{values}
-				</p>
+				<p>{values}</p>
 			</div>
 			{#if device.capabilities.includes('power')}
-				<Button
-					variant={on ? 'filled' : 'outlined'}
-					aria-pressed={on}
-					aria-busy={busy}
-					aria-label="Allumer, {device.name}"
+				<LightButton
+					label="Allumer, {device.name}"
+					icon={controlIcon(device) ?? 'plug'}
+					{on}
+					{busy}
 					disabled={!ready || !available}
-					onclick={() => onpower(device, !on)}
-				>
-					{on ? 'Allumé' : 'Éteint'}
-				</Button>
+					onchange={(next) => onpower(device, next)}
+				/>
 			{/if}
 		</li>
 	{/each}
@@ -66,9 +62,9 @@
 		align-items: center;
 		gap: var(--space-4);
 		padding: var(--space-4);
-		border-radius: var(--radius);
-		background: var(--floor);
-		color: var(--on-floor);
+		border-radius: var(--radius-large);
+		background: var(--paper);
+		box-shadow: var(--raised);
 	}
 
 	div {

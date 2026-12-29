@@ -178,11 +178,14 @@
 		grid-template: 1fr 1fr / 2fr 3fr;
 		gap: var(--line);
 		height: 4rem;
-		border: var(--line) solid var(--wall);
-		background: var(--wall);
+		padding: var(--gap);
+		border-radius: var(--radius);
+		background: var(--paper);
+		box-shadow: var(--raised);
 	}
 
 	.swatch i {
+		border-radius: calc(var(--radius) / 2);
 		background: var(--floor);
 	}
 
@@ -205,8 +208,9 @@
 		display: grid;
 		gap: var(--space-5);
 		padding: var(--space-5);
-		border-radius: var(--radius);
+		border-radius: var(--radius-large);
 		background: var(--panel);
+		box-shadow: var(--raised);
 		color: var(--on-panel);
 	}
 

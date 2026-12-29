@@ -1,8 +1,10 @@
 <script lang="ts">
 	import { read, request } from '#lib/api.ts';
-	import { sentence, usesSun } from '#lib/automation.ts';
+	import { sentence, unlocking, usesSun } from '#lib/automation.ts';
 	import Button from '#lib/components/Button.svelte';
 	import Icon from '#lib/components/Icon.svelte';
+	import Link from '#lib/components/Link.svelte';
+	import PageHeader from '#lib/components/PageHeader.svelte';
 	import Notices from '#lib/components/Notices.svelte';
 	import PlaceForm from '#lib/components/PlaceForm.svelte';
 	import Switch from '#lib/components/Switch.svelte';
@@ -56,10 +58,7 @@
 
 <main>
 	<div>
-		<header>
-			<a href="/" aria-label="Retour à la maison"><Icon name="back" /></a>
-			<h1>Automatisations</h1>
-		</header>
+		<PageHeader title="Automatisations" />
 		<Notices />
 	</div>
 	{#if problem}<p role="alert">{problem}</p>{/if}
@@ -73,22 +72,25 @@
 							<div>
 								<h2>
 									{#if admin}
-										<a href="/automatisation/?id={automation.id}">{automation.name}</a>
+										<Link href="/automatisation/?id={automation.id}">{automation.name}</Link>
 									{:else}
 										{automation.name}
 									{/if}
 								</h2>
 								<p>{sentence(automation, { home: connection.live.home, scenes })}</p>
-								<a
+								<Link
 									class="trace"
 									href="/trace/?id={automation.id}"
 									aria-label="Ce que {automation.name} a fait"
 								>
 									Ce qu’elle a fait
-								</a>
+								</Link>
 							</div>
 							<Switch
 								label="{automation.name} active"
+								confirm={automation.enabled
+									? undefined
+									: `Activer l’automatisation « ${automation.name} ».`}
 								checked={automation.enabled}
 								disabled={!admin || !open}
 								onchange={(enabled) => enable(automation, enabled)}
@@ -102,7 +104,9 @@
 					{admin ? 'Écris une première phrase, par exemple pour éteindre le couloir.' : ''}
 				</p>
 			{/if}
-			{#if admin}<a class="new" href="/automatisation/">+ Nouvelle automatisation</a>{/if}
+			{#if admin}
+				<Link class="new" href="/automatisation/"><Icon name="plus" />Nouvelle automatisation</Link>
+			{/if}
 		</section>
 
 		{#if sunless}
@@ -119,13 +123,14 @@
 						<li>
 							<div>
 								<h3>
-									{#if admin}<a href="/scene/?id={id}">{name}</a>{:else}{name}{/if}
+									{#if admin}<Link href="/scene/?id={id}">{name}</Link>{:else}{name}{/if}
 								</h3>
 								<p>{commands.length > 1 ? `${commands.length} réglages` : '1 réglage'}</p>
 							</div>
 							<Button
 								variant="outlined"
 								aria-label="Appliquer {name}"
+								confirm={unlocking({ name, commands })}
 								disabled={!ready}
 								onclick={() => change('POST', `scenes/${id}/run`)}
 							>
@@ -137,7 +142,9 @@
 			{:else}
 				<p>Une scène applique plusieurs réglages d’un seul geste.</p>
 			{/if}
-			{#if admin}<a class="new" href="/scene/">+ Nouvelle scène</a>{/if}
+			{#if admin}
+				<Link class="new" href="/scene/"><Icon name="plus" />Nouvelle scène</Link>
+			{/if}
 		</section>
 
 		{#if presence}
@@ -193,25 +200,10 @@
 <style>
 	main {
 		display: grid;
-		gap: var(--space-5);
+		gap: var(--space-6);
 		max-width: 44rem;
 		margin-inline: auto;
 		padding: var(--space-5);
-	}
-
-	header {
-		display: flex;
-		align-items: center;
-		gap: var(--space-3);
-		margin-bottom: var(--space-4);
-	}
-
-	header a {
-		display: grid;
-		width: var(--touch);
-		height: var(--touch);
-		margin-left: calc(-1 * var(--space-3));
-		place-items: center;
 	}
 
 	section {
@@ -232,10 +224,11 @@
 	}
 
 	ul {
+		display: grid;
+		gap: var(--space-2);
 		width: 100%;
 		margin: 0;
 		padding: 0;
-		border-top: var(--line) solid var(--wall);
 		list-style: none;
 	}
 
@@ -246,11 +239,10 @@
 		justify-content: space-between;
 		gap: var(--space-4);
 		width: 100%;
-	}
-
-	li {
-		padding-block: var(--space-4);
-		border-bottom: var(--line) solid var(--wall);
+		padding: var(--space-4);
+		border-radius: var(--radius-large);
+		background: var(--paper);
+		box-shadow: var(--raised);
 	}
 
 	li > div {
@@ -258,21 +250,34 @@
 		overflow-wrap: anywhere;
 	}
 
+	li :global(:is(h2, h3) a) {
+		text-decoration: none;
+	}
+
 	.paused > div {
 		opacity: 0.6;
 	}
 
-	.trace,
-	.new {
-		display: inline-grid;
-		min-height: var(--touch);
+	li :global(.trace),
+	section :global(.new) {
+		display: inline-flex;
 		align-items: center;
-		font-weight: var(--strong);
+		gap: var(--space-2);
+		min-height: var(--touch);
 	}
 
-	.trace {
+	section :global(.new) {
+		padding: 0 var(--space-4) 0 var(--space-3);
+		border-radius: var(--radius);
+		background: var(--floor);
+		color: var(--on-floor);
+		font-weight: var(--strong);
+		text-decoration: none;
+	}
+
+	li :global(.trace) {
+		margin-bottom: calc(-1 * var(--space-2));
 		font-size: var(--text-s);
-		font-weight: var(--regular);
 	}
 
 	[role='alert'],

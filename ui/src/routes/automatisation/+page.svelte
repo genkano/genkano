@@ -68,6 +68,7 @@
 			title={id ? 'Modifier l’automatisation' : 'Nouvelle automatisation'}
 			path="automations"
 			{id}
+			consent="Enregistrer l’automatisation « {draft.name} ». Elle agira ensuite toute seule."
 			bind:draft
 		>
 			<section>
@@ -149,13 +150,13 @@
 		gap: var(--space-3);
 		min-width: 0;
 		padding-top: var(--space-4);
-		border-top: var(--line) solid var(--wall);
+		border-top: var(--hairline) solid var(--edge);
 		font-size: var(--text-l);
 	}
 
 	h2 {
-		font-size: var(--text-xl);
-		font-weight: var(--bold);
+		font-size: var(--text-heading);
+		font-weight: var(--strong);
 		line-height: 1.1;
 	}
 
@@ -165,6 +166,6 @@
 		align-items: center;
 		gap: var(--space-2);
 		padding-top: var(--space-4);
-		border-top: var(--line) solid var(--wall);
+		border-top: var(--hairline) solid var(--edge);
 	}
 </style>

@@ -5,7 +5,11 @@
 	import { canChange } from '#lib/board.ts';
 	import BoardGrid from '#lib/components/BoardGrid.svelte';
 	import BoardTabs from '#lib/components/BoardTabs.svelte';
+	import Link from '#lib/components/Link.svelte';
 	import Notices from '#lib/components/Notices.svelte';
+	import PageHeader from '#lib/components/PageHeader.svelte';
+	// Un lien de cette page a le dessin d'un bouton.
+	import '#lib/components/Button.svelte';
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import type { Numbered, Scene } from '#lib/model.ts';
 
@@ -25,18 +29,15 @@
 
 <svelte:head><title>{board?.name ?? 'Tableau'} · Rusty Home</title></svelte:head>
 
-<header>
-	<h1>
-		{board?.name ?? (connection.boards ? 'Tableau introuvable' : 'Connexion à la maison')}
-	</h1>
-	{#if board && canChange(board, connection.admin)}
-		<a href="/tableau/modifier/?id={id}">Modifier</a>
-	{/if}
-</header>
-
-<BoardTabs current={id} />
-
 <main>
+	<PageHeader
+		title={board?.name ?? (connection.boards ? 'Tableau introuvable' : 'Connexion à la maison')}
+	>
+		{#if board && canChange(board, connection.admin)}
+			<Link class="button outlined" href="/tableau/modifier/?id={id}">Modifier</Link>
+		{/if}
+	</PageHeader>
+	<BoardTabs current={id} />
 	<Notices />
 	{#if board && scenes}
 		{#if board.cards.length > 0}
@@ -50,30 +51,11 @@
 </main>
 
 <style>
-	header,
 	main {
-		max-width: 64rem;
-		margin-inline: auto;
-		padding-inline: var(--space-5);
-	}
-
-	header {
-		display: flex;
-		justify-content: space-between;
-		align-items: center;
-		gap: var(--space-4);
-		padding-block: var(--space-5) var(--space-4);
-		overflow-wrap: anywhere;
-	}
-
-	header a {
 		display: grid;
-		min-height: var(--touch);
-		align-items: center;
-		font-weight: var(--strong);
-	}
-
-	main {
-		padding-bottom: var(--space-6);
+		gap: var(--space-4);
+		max-width: var(--page);
+		margin-inline: auto;
+		padding: var(--space-5);
 	}
 </style>

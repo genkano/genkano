@@ -4,12 +4,14 @@
 
 	interface Props {
 		action: string;
+		/** Voir `Button`. */
+		confirm?: string;
 		/** Rend le problème à montrer, ou `null`. */
 		onsubmit: () => Promise<string | null>;
 		children: Snippet;
 	}
 
-	let { action, onsubmit, children }: Props = $props();
+	let { action, confirm, onsubmit, children }: Props = $props();
 
 	let busy = $state(false);
 	let problem = $state<string | null>(null);
@@ -27,7 +29,7 @@
 <form onsubmit={submit}>
 	{@render children()}
 	<p role="alert">{problem}</p>
-	<Button type="submit" aria-busy={busy}>{action}</Button>
+	<div><Button type="submit" {confirm} aria-busy={busy}>{action}</Button></div>
 </form>
 
 <style>

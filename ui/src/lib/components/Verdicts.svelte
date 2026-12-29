@@ -44,7 +44,7 @@
 		border-radius: var(--round);
 		place-items: center;
 		font-size: var(--text-s);
-		font-weight: var(--bold);
+		font-weight: var(--strong);
 		line-height: 1;
 	}
 

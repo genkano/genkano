@@ -1,46 +1,83 @@
 <script lang="ts">
-	import type { HTMLButtonAttributes } from 'svelte/elements';
+	import { Button } from '@ui-sdk/svelte/button';
+	import type { ComponentProps, Snippet } from 'svelte';
 
-	interface Props extends HTMLButtonAttributes {
-		variant?: 'filled' | 'outlined';
+	interface Props extends Omit<ComponentProps<typeof Button>, 'class' | 'children'> {
+		/** `light` sert aux panneaux sombres, `plain` aux gestes secondaires. */
+		variant?: 'filled' | 'outlined' | 'light' | 'plain';
+		/** Ce que fait le bouton, si un agent IA doit d'abord demander l'accord de la personne. */
+		confirm?: string;
+		/** Remplace le dessin habituel. */
+		class?: string;
+		children?: Snippet;
 	}
 
-	let { variant = 'filled', type = 'button', children, ...rest }: Props = $props();
+	let { variant = 'filled', confirm, class: extra, children, ...rest }: Props = $props();
 </script>
 
-<button class={variant} {type} {...rest}>{@render children?.()}</button>
+<Button
+	class={extra ?? ['button', variant]}
+	pendingAnnouncement="En cours"
+	data-agent-confirm={confirm}
+	{...rest}
+	{children}
+/>
 
 <style>
-	button {
-		min-height: calc(var(--touch) + var(--space-2));
-		padding: 0 var(--space-5);
-		border: var(--line) solid var(--action);
+	:global(.button) {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: var(--space-2);
+		min-height: var(--touch);
+		padding: var(--space-1) var(--space-4);
+		border: var(--hairline) solid transparent;
 		border-radius: var(--radius);
 		font-weight: var(--strong);
-		transition: scale var(--fast) var(--ease);
+		line-height: 1.2;
+		text-decoration: none;
+		transition:
+			scale var(--fast) var(--ease),
+			background var(--fast) var(--ease);
 	}
 
-	.filled {
+	:global(.button.filled) {
 		background: var(--action);
 		color: var(--on-action);
 	}
 
-	.outlined {
-		border-color: currentColor;
+	:global(.button.outlined) {
+		border-color: color-mix(in srgb, currentColor 32%, transparent);
 		background: transparent;
 		color: inherit;
 	}
 
-	button:active {
+	:global(.button.outlined:hover),
+	:global(.button.plain:hover) {
+		background: color-mix(in srgb, currentColor 9%, transparent);
+	}
+
+	:global(.button.light) {
+		background: var(--light);
+		color: var(--on-light);
+	}
+
+	:global(.button.plain) {
+		background: transparent;
+		color: inherit;
+	}
+
+	:global(.button:active) {
 		scale: 0.97;
 	}
 
-	button[aria-busy='true'] {
+	:global(.button[aria-busy='true']),
+	:global(.button[data-pending]) {
 		animation: waiting var(--waiting) var(--ease) infinite alternate;
 	}
 
-	button:disabled {
-		opacity: 0.55;
+	:global(.button[data-disabled]) {
+		opacity: 0.5;
 		cursor: default;
 	}
 </style>

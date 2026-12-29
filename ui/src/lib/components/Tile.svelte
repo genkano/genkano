@@ -1,5 +1,8 @@
 <script lang="ts">
+	import Button from './Button.svelte';
 	import Icon, { type IconName } from './Icon.svelte';
+	import LightButton from './LightButton.svelte';
+	import Link from './Link.svelte';
 
 	interface Props {
 		title: string;
@@ -9,7 +12,14 @@
 		/** Part de lumière dans le fond, de 0 à 100. */
 		share?: number;
 		/** Le bouton de la carte. Sans lui, elle ne fait que montrer. */
-		action?: { label: string; icon: IconName; pressed?: boolean; run: () => void };
+		action?: {
+			label: string;
+			icon: IconName;
+			pressed?: boolean;
+			/** Voir `Button`. */
+			confirm?: string;
+			run: () => void;
+		};
 		busy?: boolean;
 		disabled?: boolean;
 	}
@@ -19,19 +29,32 @@
 
 <article class={{ lit: share > 0 }} style:--share="{share}%">
 	{#if action}
-		<button
-			type="button"
-			aria-label={action.label}
-			aria-pressed={action.pressed}
-			aria-busy={busy}
-			{disabled}
-			onclick={action.run}
-		>
-			<Icon name={action.icon} />
-		</button>
+		<div>
+			{#if action.pressed === undefined}
+				<Button
+					class="round"
+					aria-label={action.label}
+					confirm={action.confirm}
+					aria-busy={busy}
+					{disabled}
+					onclick={action.run}
+				>
+					<Icon name={action.icon} />
+				</Button>
+			{:else}
+				<LightButton
+					label={action.label}
+					icon={action.icon}
+					on={action.pressed}
+					{busy}
+					{disabled}
+					onchange={action.run}
+				/>
+			{/if}
+		</div>
 	{/if}
 	<h2>
-		{#if href}<a {href}>{title}</a>{:else}{title}{/if}
+		{#if href}<Link {href} aria-label="Ouvrir {title}">{title}</Link>{:else}{title}{/if}
 	</h2>
 	<p>{text}</p>
 </article>
@@ -44,10 +67,11 @@
 		justify-content: flex-end;
 		height: 100%;
 		min-height: var(--tile);
-		padding: var(--space-3);
-		border-radius: var(--radius);
-		background: color-mix(in srgb, var(--light) var(--share), var(--floor));
-		color: var(--on-floor);
+		padding: var(--space-4);
+		border-radius: var(--radius-large);
+		background: color-mix(in srgb, var(--light) var(--share), var(--paper));
+		color: var(--ink);
+		box-shadow: var(--raised);
 		overflow-wrap: anywhere;
 		transition: background var(--lighting) var(--ease);
 	}
@@ -56,73 +80,46 @@
 		color: var(--on-light);
 	}
 
+	div {
+		z-index: 1;
+		margin: 0 auto auto 0;
+		padding-bottom: var(--space-3);
+	}
+
+	.lit :global(.round:not([data-pressed])) {
+		background: var(--lamp-on);
+		color: var(--on-light);
+	}
+
 	h2 {
 		font-size: var(--text-m);
-		font-weight: var(--bold);
+		font-weight: var(--strong);
 		line-height: 1.2;
 	}
 
-	/* Le titre ne passe pas sous le bouton. */
-	button + h2 {
-		margin-top: calc(var(--touch) + var(--space-2));
-	}
-
 	p {
+		margin-top: var(--space-1);
 		font-size: var(--text-s);
-		line-height: 1.3;
+		line-height: 1.35;
 	}
 
-	a {
+	h2 :global(a) {
 		text-decoration: none;
 	}
 
-	a::after {
+	h2 :global(a::after) {
 		position: absolute;
 		inset: 0;
-		border-radius: var(--radius);
+		border-radius: var(--radius-large);
 		content: '';
 	}
 
-	a:focus-visible {
+	h2 :global(a:focus-visible) {
 		outline: none;
 	}
 
-	a:focus-visible::after {
+	h2 :global(a:focus-visible::after) {
 		outline: var(--line) solid var(--ink);
 		outline-offset: 2px;
-	}
-
-	button {
-		z-index: 1;
-		position: absolute;
-		top: var(--space-3);
-		left: var(--space-3);
-		display: grid;
-		width: var(--touch);
-		height: var(--touch);
-		padding: 0;
-		border: var(--line) solid var(--wall);
-		border-radius: var(--round);
-		place-items: center;
-		background: var(--lamp-off);
-		color: inherit;
-		transition: scale var(--fast) var(--ease);
-	}
-
-	.lit button {
-		background: var(--lamp-on);
-	}
-
-	button:active {
-		scale: 0.92;
-	}
-
-	button[aria-busy='true'] {
-		animation: waiting var(--waiting) var(--ease) infinite alternate;
-	}
-
-	button:disabled {
-		opacity: 0.55;
-		cursor: default;
 	}
 </style>

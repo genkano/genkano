@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { request } from '#lib/api.ts';
 	import Button from '#lib/components/Button.svelte';
-	import Icon from '#lib/components/Icon.svelte';
+	import PageHeader from '#lib/components/PageHeader.svelte';
 	import MatterForm from '#lib/components/MatterForm.svelte';
 	import NodeRow from '#lib/components/NodeRow.svelte';
 	import Notices from '#lib/components/Notices.svelte';
@@ -66,10 +66,7 @@
 <svelte:head><title>Appareils · Rusty Home</title></svelte:head>
 
 <main>
-	<header>
-		<a href="/" aria-label="Retour à la maison"><Icon name="back" /></a>
-		<h1>Appareils</h1>
-	</header>
+	<PageHeader title="Appareils" />
 	<Notices />
 
 	{#if connection.status === 'connecting'}
@@ -111,6 +108,7 @@
 				<div class="ways">
 					{#if network}
 						<Button
+							confirm="Ouvrir le réseau Zigbee pendant 4 minutes. Un nouvel appareil pourra y entrer."
 							aria-busy={busy}
 							disabled={!usable('zigbee') || busy}
 							onclick={() => setOpen(true)}
@@ -183,20 +181,6 @@
 		max-width: 48rem;
 		margin-inline: auto;
 		padding: var(--space-5);
-	}
-
-	header {
-		display: flex;
-		align-items: center;
-		gap: var(--space-3);
-	}
-
-	header a {
-		display: grid;
-		width: var(--touch);
-		height: var(--touch);
-		margin-left: calc(-1 * var(--space-3));
-		place-items: center;
 	}
 
 	h2 {

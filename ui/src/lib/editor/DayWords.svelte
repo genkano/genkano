@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Toggle } from '@ui-sdk/svelte/toggle';
 	import { DAYS } from '#lib/automation.ts';
 	import type { Day } from '#lib/model.ts';
 
@@ -16,15 +17,15 @@
 
 <span role="group" aria-label="Jours concernés">
 	{#each DAYS as [day, name] (day)}
-		<button
-			type="button"
+		<Toggle
+			class="day"
 			aria-label={name}
-			aria-pressed={every || days?.includes(day)}
+			pressed={every || (days?.includes(day) ?? false)}
 			title={name}
-			onclick={() => toggle(day)}
+			onPressedChange={() => toggle(day)}
 		>
 			{name.charAt(0).toUpperCase()}
-		</button>
+		</Toggle>
 	{/each}
 </span>
 
@@ -34,20 +35,21 @@
 		gap: var(--space-1);
 	}
 
-	button {
+	span :global(.day) {
 		width: calc(var(--touch) - var(--space-2));
 		height: var(--touch);
 		padding: 0;
-		border: var(--line) solid var(--ink);
+		border: var(--hairline) solid var(--edge);
 		border-radius: var(--radius);
-		background: transparent;
-		color: inherit;
+		background: var(--paper);
+		color: var(--ink);
 		font-size: var(--text-s);
 		font-weight: var(--strong);
 	}
 
-	button[aria-pressed='true'] {
-		background: var(--ink);
-		color: var(--ground);
+	span :global(.day[data-pressed]) {
+		border-color: transparent;
+		background: var(--light);
+		color: var(--on-light);
 	}
 </style>

@@ -5,7 +5,7 @@
 	import Button from '#lib/components/Button.svelte';
 	import Field from '#lib/components/Field.svelte';
 	import Form from '#lib/components/Form.svelte';
-	import Icon from '#lib/components/Icon.svelte';
+	import PageHeader from '#lib/components/PageHeader.svelte';
 
 	interface Props {
 		title: string;
@@ -16,6 +16,8 @@
 		draft: { name: string };
 		/** La page qui mène ici, et son nom pour un lecteur d'écran. */
 		back?: { href: string; label: string };
+		/** Ce qu'enregistrer change, si un agent IA doit d'abord demander l'accord de la personne. */
+		consent?: string;
 		children: Snippet;
 	}
 
@@ -25,6 +27,7 @@
 		id,
 		draft = $bindable(),
 		back = { href: '/automatisations/', label: 'Retour aux automatisations' },
+		consent,
 		children
 	}: Props = $props();
 
@@ -60,12 +63,9 @@
 	}
 </script>
 
-<header>
-	<a href={back.href} aria-label={back.label}><Icon name="back" /></a>
-	<h1>{title}</h1>
-</header>
+<PageHeader {title} {back} />
 
-<Form action="Enregistrer" onsubmit={save}>
+<Form action="Enregistrer" confirm={consent} onsubmit={save}>
 	<Field label="Nom" autocomplete="off" maxlength={100} bind:value={draft.name} />
 	{@render children()}
 </Form>
@@ -74,7 +74,9 @@
 	<div class="remove">
 		{#if problem}<p role="alert">{problem}</p>{/if}
 		{#if removing}
-			<Button onclick={remove}>Supprimer pour toujours</Button>
+			<Button confirm="Supprimer « {draft.name} » pour toujours." onclick={remove}>
+				Supprimer pour toujours
+			</Button>
 			<Button variant="outlined" onclick={() => (removing = false)}>Garder</Button>
 		{:else}
 			<Button variant="outlined" onclick={() => (removing = true)}>Supprimer</Button>
@@ -83,20 +85,6 @@
 {/if}
 
 <style>
-	header {
-		display: flex;
-		align-items: center;
-		gap: var(--space-3);
-	}
-
-	header a {
-		display: grid;
-		width: var(--touch);
-		height: var(--touch);
-		margin-left: calc(-1 * var(--space-3));
-		place-items: center;
-	}
-
 	.remove {
 		display: flex;
 		flex-wrap: wrap;

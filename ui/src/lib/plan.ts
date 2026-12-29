@@ -4,8 +4,8 @@ import type { Floor, Placement, Plan, Position, Rect, Room } from './model';
 export const STEP = 10;
 /** Le plus petit côté d'une pièce, comme `Floor::MIN_SIDE` dans `crates/model`. */
 export const MIN_SIDE = 50;
-const MIN_FLOOR = 200;
-const MAX_FLOOR = 10_000;
+export const MIN_FLOOR = 200;
+export const MAX_FLOOR = 10_000;
 
 export const snap = (value: number) => Math.round(value / STEP) * STEP;
 

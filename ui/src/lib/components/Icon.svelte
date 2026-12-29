@@ -8,7 +8,20 @@
 		scene: 'M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M18 6l-2.5 2.5M8.5 15.5L6 18',
 		back: 'M15 5l-7 7 7 7',
 		up: 'M12 19V5M6 11l6-6 6 6',
-		close: 'M6 6l12 12M18 6L6 18'
+		close: 'M6 6l12 12M18 6L6 18',
+		down: 'M6 9.5l6 6 6-6',
+		check: 'M5 12.5l4.5 4.5L19 7.5',
+		plus: 'M12 5v14M5 12h14',
+		home: 'M4 11l8-7 8 7v9h-5.5v-5.5h-5V20H4z',
+		automation: 'M13 3L5 13.5h6L10 21l9-11h-6.5z',
+		device: 'M5 5h14v10H5zM9 19h6M12 15v4',
+		extension: 'M5 5h5.5v5.5H5zM13.5 5H19v5.5h-5.5zM5 13.5h5.5V19H5zM16.25 13.5V19M13.5 16.25H19',
+		draw: 'M4 20l1-4.5L16 4.5l3.5 3.5L8.5 19zM13.5 7l3.5 3.5',
+		people:
+			'M9 11.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM3 20a6 6 0 0 1 12 0M16 5a3.5 3.5 0 0 1 0 6.5M18 14.8a6 6 0 0 1 3 5.2',
+		look: 'M12 4a8 8 0 1 0 0 16zM12 4a8 8 0 0 1 0 16',
+		board: 'M4 5h7v14H4zM14 5h6v5.5h-6zM14 13.5h6V19h-6z',
+		more: 'M5 12h.01M12 12h.01M19 12h.01'
 	};
 	export type IconName = keyof typeof PATHS;
 </script>
@@ -25,7 +38,7 @@
 		height: 1.375rem;
 		fill: none;
 		stroke: currentColor;
-		stroke-width: 2.2;
+		stroke-width: 1.9;
 		stroke-linecap: round;
 		stroke-linejoin: round;
 	}

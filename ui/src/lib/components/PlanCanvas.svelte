@@ -171,7 +171,8 @@
 <style>
 	.canvas {
 		position: relative;
-		border: var(--line) solid var(--wall);
+		border-radius: var(--radius);
+		box-shadow: var(--raised);
 		/* Un point tous les mètres. */
 		background: radial-gradient(circle, var(--lamp-off) 1.5px, transparent 2px) 0 0 /
 			calc(100% / var(--columns)) calc(100% / var(--rows)) var(--paper);
@@ -181,14 +182,15 @@
 
 	.room {
 		position: absolute;
-		border: var(--line) solid var(--wall);
-		background: var(--floor);
+		border: calc(var(--gap) / 2) solid var(--paper);
+		border-radius: var(--radius);
+		background: var(--floor) padding-box;
 		color: var(--on-floor);
 	}
 
 	.chosen {
 		z-index: 1;
-		background: var(--light);
+		background: var(--light) padding-box;
 		color: var(--on-light);
 	}
 
@@ -232,7 +234,7 @@
 	.device::after {
 		width: 1.25rem;
 		height: 1.25rem;
-		border: var(--line) solid var(--wall);
+		border: var(--line) solid var(--panel);
 		border-radius: var(--round);
 		background: var(--lamp-on);
 		content: '';
