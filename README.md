@@ -147,6 +147,9 @@ Une extension est un seul fichier WebAssembly, avec sa fiche en JSON dans la sec
 | `POST /api/v1/extensions` | Installe ou met à jour le programme envoyé, sans le démarrer s'il demande une nouvelle permission |
 | `PUT /api/v1/extensions/{id}` | Accepte ses permissions et la démarre ou l'arrête : `{"permissions": …, "devices": "all", "enabled": true}` |
 | `DELETE /api/v1/extensions/{id}` | La retire |
+| `POST /api/v1/extensions/{id}/cards/{carte}/{bouton}` | Appuie sur le bouton d'une de ses cartes, ouvert aux membres |
+
+Une extension peut montrer des cartes, à ajouter aux tableaux de bord. Elle n'en donne que les textes et les boutons : Rusty Home les dessine, et écrit toujours son nom dessus. Tous les membres de la maison les voient.
 
 Elle joint seulement les serveurs écrits dans sa fiche. Une adresse d'Internet demande `https`, et son nom ne peut pas mener au réseau de la maison.
 

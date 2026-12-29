@@ -8,6 +8,7 @@
 	import type { Card } from '#lib/model.ts';
 	import { bound, climateOf, controlIcon, isActive, valuesOf } from '#lib/room.ts';
 	import CurveCard from './CurveCard.svelte';
+	import ExtensionTile from './ExtensionTile.svelte';
 	import DevicePanel from './DevicePanel.svelte';
 	import FloorPlan from './FloorPlan.svelte';
 	import Tile from './Tile.svelte';
@@ -22,6 +23,12 @@
 	);
 	const floor = $derived(
 		card.card === 'floor' ? live.home.floors.find(({ id }) => id === card.floor) : undefined
+	);
+
+	const shown = $derived(
+		card.card === 'extension'
+			? known.cards.find(({ extension, id }) => extension === card.extension && id === card.id)
+			: undefined
 	);
 
 	const busy = (id: string) => Object.values(live.pending).includes(id);
@@ -88,7 +95,11 @@
 	}
 </script>
 
-{#if name === undefined}
+{#if shown}
+	<ExtensionTile card={shown} />
+{:else if card.card === 'extension'}
+	<Tile title="Rien à montrer" text="L’extension de cette carte est arrêtée ou retirée." />
+{:else if name === undefined}
 	<Tile title="Introuvable" text="Ce que montrait cette carte n’existe plus." />
 {:else if card.card === 'device' && device}
 	{#if card.full}

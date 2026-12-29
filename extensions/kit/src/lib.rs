@@ -46,8 +46,20 @@ pub use wit_bindgen;
 
 pub use bindings::rusty_home::extension::types::{
     Answer, Capability, Command, Device, Event, Header, Heating, Press, RequestFailure, Response, Room, State,
-    StateChange,
+    StateChange, Tap,
 };
+
+/// Ce que l'extension montre. Un appui sur un bouton arrive dans
+/// [`Event::Tapped`](crate::Event::Tapped).
+pub mod cards {
+    pub use crate::bindings::rusty_home::extension::cards::{Button, Card, Line, Refusal, show};
+
+    /// Une ligne simple. Un texte trop long est coupé.
+    pub fn line(label: &str, value: &str) -> Line {
+        let short = |text: &str, most| text.chars().take(most).collect();
+        Line { label: short(label, 40), value: short(value, 100), important: false }
+    }
+}
 
 /// La maison, limitée à ce qui a été accepté.
 pub mod home {

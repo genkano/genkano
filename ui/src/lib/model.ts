@@ -184,8 +184,11 @@ export type ServerMessage =
 			/** Absent si la maison n'utilise pas Matter. */
 			matter: MatterNetwork | null;
 			theme: Theme;
+			cards: ExtensionCard[];
 	  } & Snapshot)
 	| { type: 'theme'; theme: Theme }
+	/** Toutes les cartes des extensions. */
+	| { type: 'cards'; cards: ExtensionCard[] }
 	| { type: 'network'; network: Network }
 	| { type: 'matter'; matter: MatterNetwork }
 	| { type: 'offline'; offline: Source[] }
@@ -297,7 +300,9 @@ export type Card =
 	| { card: 'room'; room: string }
 	| { card: 'scene'; scene: number }
 	| { card: 'curve'; device: string; capability: MeasureCapability; period: Period }
-	| { card: 'floor'; floor: string };
+	| { card: 'floor'; floor: string }
+	/** Dessinée d’après une extension. */
+	| { card: 'extension'; extension: string; id: string };
 
 export interface Board {
 	name: string;
@@ -344,6 +349,18 @@ export interface Done {
 	until_ms?: number;
 	conditions?: Verdict[];
 	problems?: { device: string | null; reason: string }[];
+}
+
+/** Une carte montrée par une extension. Ses textes viennent d'elle, jamais son dessin. */
+export interface ExtensionCard {
+	extension: string;
+	/** Le nom de l'extension, toujours écrit sur la carte. */
+	name: string;
+	/** Unique dans l'extension. */
+	id: string;
+	title: string;
+	lines: { label: string; value: string; important: boolean }[];
+	buttons: { id: string; label: string }[];
 }
 
 /** Ce qu'une extension demande, ou ce qui lui est accordé. */

@@ -53,12 +53,17 @@ impl TryFrom<String> for ExtensionId {
     type Error = InvalidManifest;
 
     fn try_from(id: String) -> Result<Self, InvalidManifest> {
-        let known = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
-        if id.is_empty() || id.len() > MAX_ID || id.starts_with('-') || !id.chars().all(known) {
-            return Err(InvalidManifest::Id);
-        }
-        Ok(Self(id))
+        well_named(id).map(Self)
     }
+}
+
+/// Un identifiant court, sans danger dans une adresse.
+pub(crate) fn well_named(id: String) -> Result<String, InvalidManifest> {
+    let known = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
+    if id.is_empty() || id.len() > MAX_ID || id.starts_with('-') || !id.chars().all(known) {
+        return Err(InvalidManifest::Id);
+    }
+    Ok(id)
 }
 
 impl From<ExtensionId> for String {

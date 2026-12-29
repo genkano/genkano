@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
 use rusty_home_extension::{
-    Extension, ExtensionId, Failure, Grant, Health, House, LoadError, Manifest, Permissions, Program, Refusal, Runtime,
-    SeenDevice, SeenRoom,
+    Card, CardId, Extension, ExtensionId, Failure, Grant, Health, House, LoadError, Manifest, Permissions, Program,
+    Refusal, Runtime, SeenDevice, SeenRoom,
 };
 use rusty_home_model::{Command, Device, DeviceId, DeviceStates, Event};
 use serde::{Deserialize, Serialize};
@@ -18,13 +18,30 @@ use crate::hub::World;
 use crate::store::{Store, StoreError};
 
 const MAX_EXTENSIONS: usize = 30;
-/// Commandes d'une extension en attente d'envoi. Au-delà, elle est refusée.
-const QUEUE: usize = 32;
+/// Commandes d'une extension en attente d'envoi : toutes celles permises en une
+/// minute, pour qu'une grande maison ferme tous ses volets d'un coup.
+const QUEUE: usize = 60;
 /// Temps entre deux écritures de la mémoire d'une extension, pour ménager la carte SD.
 const SAVE_GAP: Duration = Duration::from_secs(10);
 
 /// Ce qu'une extension garde d'un démarrage à l'autre.
 type Memory = Arc<watch::Sender<Vec<u8>>>;
+
+/// Temps entre deux envois des cartes aux écrans, même si une extension s'emballe.
+const SHOW_GAP: Duration = Duration::from_millis(500);
+
+/// Les cartes d'une extension en marche.
+type Shelf = Arc<Mutex<Vec<Card>>>;
+
+/// Une carte et l'extension qui la montre.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct Carried {
+    extension: ExtensionId,
+    /// Le nom de l'extension, écrit sur la carte : elle ne peut pas se faire passer pour la maison.
+    name: String,
+    #[serde(flatten)]
+    card: Card,
+}
 
 /// Le choix d'un administrateur.
 #[derive(Debug, Deserialize)]
@@ -45,6 +62,10 @@ pub(crate) enum ExtensionRefused {
     TooMany,
     #[error("Installation refusée : {0}.")]
     Load(#[from] LoadError),
+    #[error("Cette carte a changé. Regarde-la de nouveau.")]
+    CardGone,
+    #[error("Cette extension est trop occupée. Réessaie dans un instant.")]
+    Busy,
     #[error("Le changement n'a pas pu être enregistré sur le disque.")]
     Store(#[from] StoreError),
 }
@@ -83,6 +104,7 @@ struct Installed {
     granted: Option<Grant>,
     enabled: bool,
     memory: Memory,
+    cards: Shelf,
     /// Absente si elle est arrêtée ou attend un accord.
     running: Option<Extension>,
 }
@@ -126,6 +148,8 @@ pub(crate) struct Extensions {
     runtime: Mutex<Option<Runtime>>,
     /// Un seul changement à la fois.
     changing: tokio::sync::Mutex<()>,
+    /// Annonce que des cartes ont changé.
+    cards: watch::Sender<()>,
 }
 
 impl Extensions {
@@ -142,6 +166,28 @@ impl Extensions {
         self.all().values().map(Installed::shown).collect()
     }
 
+    /// Les cartes montrées par toutes les extensions.
+    fn carried(&self) -> Vec<Carried> {
+        let all = self.all();
+        let cards = all.iter().flat_map(|(id, installed)| {
+            let name = installed.program.manifest().name();
+            let own = shelf(&installed.cards).clone();
+            own.into_iter().map(move |card| Carried { extension: id.clone(), name: name.to_owned(), card })
+        });
+        cards.collect()
+    }
+
+    /// Transmet un appui sur un bouton que les écrans montrent encore.
+    pub(crate) fn tap(&self, id: &ExtensionId, card: CardId, button: CardId) -> Result<(), ExtensionRefused> {
+        let all = self.all();
+        let installed = all.get(id).ok_or(ExtensionRefused::CardGone)?;
+        let extension = installed.running.as_ref().ok_or(ExtensionRefused::CardGone)?;
+        if !shelf(&installed.cards).iter().any(|known| *known.id() == card && known.has_button(&button)) {
+            return Err(ExtensionRefused::CardGone);
+        }
+        if extension.tap(card, button) { Ok(()) } else { Err(ExtensionRefused::Busy) }
+    }
+
     fn runtime(&self) -> Result<Runtime, LoadError> {
         let mut runtime = self.runtime.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(runtime) = &*runtime {
@@ -153,6 +199,10 @@ impl Extensions {
     fn all(&self) -> MutexGuard<'_, BTreeMap<ExtensionId, Installed>> {
         self.all.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+fn shelf(cards: &Shelf) -> MutexGuard<'_, Vec<Card>> {
+    cards.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl Hub {
@@ -199,6 +249,7 @@ impl Hub {
         }
         self.store().remove_extension(id).await?;
         self.extensions.all().remove(id);
+        self.extensions.cards.send_replace(());
         Ok(())
     }
 
@@ -222,22 +273,42 @@ impl Hub {
         let mut all = self.extensions.all();
         // L'ancienne s'arrête avant que la nouvelle démarre.
         all.remove(&id);
+        // Un ancien programme qui finit son dernier geste garde ses propres cartes, que personne ne montre.
+        let cards = Shelf::default();
         let running = granted.clone().filter(|_| enabled).and_then(|grant| {
             let (orders, received) = mpsc::channel(QUEUE);
             tokio::spawn(follow_orders(Arc::downgrade(self), id.clone(), received));
-            let house = Arc::new(Residence { hub: Arc::downgrade(self), orders, memory: Arc::clone(&memory) });
+            let house = Arc::new(Residence {
+                hub: Arc::downgrade(self),
+                orders,
+                memory: Arc::clone(&memory),
+                cards: Arc::clone(&cards),
+            });
             Extension::spawn(runtime, program.clone(), grant, house)
         });
-        let installed = Installed { program, granted, enabled, memory, running };
+        let installed = Installed { program, granted, enabled, memory, cards, running };
         let shown = installed.shown();
         all.insert(id, installed);
+        self.extensions.cards.send_replace(());
         Ok(shown)
+    }
+}
+
+/// Envoie les cartes aux écrans quand elles changent.
+async fn follow_cards(hub: Weak<Hub>, mut changed: watch::Receiver<()>) {
+    while changed.changed().await.is_ok() {
+        {
+            let Some(hub) = hub.upgrade() else { return };
+            hub.show(hub.extensions.carried());
+        }
+        sleep(SHOW_GAP).await;
     }
 }
 
 /// Reprend les extensions installées. Une seule illisible n'arrête pas les autres.
 pub(crate) async fn start_extensions(hub: Weak<Hub>) {
     let Some(hub) = hub.upgrade() else { return };
+    tokio::spawn(follow_cards(Arc::downgrade(&hub), hub.extensions.cards.subscribe()));
     // Personne n'installe pendant ce temps : la liste serait incomplète.
     let _changing = hub.extensions.changing.lock().await;
     let stored = match hub.store().extensions().await {
@@ -288,6 +359,7 @@ struct Residence {
     hub: Weak<Hub>,
     orders: mpsc::Sender<(DeviceId, Command)>,
     memory: Memory,
+    cards: Shelf,
 }
 
 fn seen(world: &World, device: &Device) -> SeenDevice {
@@ -330,6 +402,18 @@ impl House for Residence {
             *known = data;
             changed
         });
+    }
+
+    fn show(&self, cards: Vec<Card>) {
+        let changed = {
+            let mut known = shelf(&self.cards);
+            let changed = *known != cards;
+            *known = cards;
+            changed
+        };
+        if changed && let Some(hub) = self.hub.upgrade() {
+            hub.extensions.cards.send_replace(());
+        }
     }
 
     fn send(&self, device: DeviceId, command: Command) -> Result<(), Refusal> {
@@ -414,7 +498,8 @@ mod tests {
     use std::collections::BTreeSet;
     use std::time::Duration;
 
-    use rusty_home_model::{Capability, Celsius, EventKind, Home, State};
+    use axum::extract::ws::Utf8Bytes;
+    use rusty_home_model::{Capability, Celsius, EventKind, Home, Percent, State};
     use serde_json::json;
     use tokio::time::{sleep, timeout};
 
@@ -425,7 +510,9 @@ mod tests {
     /// Une maison avec ce qu'attend l'extension d'essai.
     fn house(store: &Arc<Store>) -> (Arc<Hub>, Sent) {
         let mut home = Home::default();
-        for (id, capability) in [("lamp", Capability::Power), ("sensor", Capability::Temperature)] {
+        for (id, capability) in
+            [("lamp", Capability::Power), ("sensor", Capability::Temperature), ("answer", Capability::Brightness)]
+        {
             home.add_device(Device {
                 id: DeviceId::new(id).unwrap(),
                 name: id.into(),
@@ -456,6 +543,19 @@ mod tests {
         hub.apply(rusty_home_zigbee::Update::Event(event));
         let order = timeout(Duration::from_secs(5), sent.recv()).await.unwrap().unwrap();
         assert_eq!(order, (DeviceId::new("lamp").unwrap(), Command::SetPower(true)));
+    }
+
+    /// Attend les prochaines cartes envoyées aux écrans.
+    async fn next_cards(messages: &mut tokio::sync::broadcast::Receiver<Utf8Bytes>) -> serde_json::Value {
+        let search = async {
+            loop {
+                let message: serde_json::Value = serde_json::from_str(&messages.recv().await.unwrap()).unwrap();
+                if message["type"] == "cards" {
+                    return message["cards"].clone();
+                }
+            }
+        };
+        timeout(Duration::from_secs(5), search).await.unwrap()
     }
 
     #[tokio::test]
@@ -493,6 +593,26 @@ mod tests {
         reaches(&hub, "running").await;
         works(&hub, &mut sent).await;
 
+        // Ses cartes arrivent sur les écrans, et leurs boutons répondent.
+        let (_, mut messages) = hub.subscribe();
+        let lamp = DeviceId::new("lamp").unwrap();
+        hub.apply(rusty_home_zigbee::Update::Event(Event {
+            at_ms: 2,
+            device: lamp,
+            kind: EventKind::ActionTriggered("cards".into()),
+        }));
+        let cards = next_cards(&mut messages).await;
+        assert_eq!((&cards[0]["name"], &cards[0]["title"]), (&json!("Essai"), &json!("Essai")));
+        let snapshot: serde_json::Value = serde_json::from_str(&hub.subscribe().0).unwrap();
+        assert_eq!(snapshot["cards"], cards);
+        let named = |id: &str| CardId::try_from(id.to_owned()).unwrap();
+        assert!(matches!(hub.extensions.tap(&id, named("a"), named("ko")), Err(ExtensionRefused::CardGone)));
+        hub.extensions.tap(&id, named("a"), named("ok")).unwrap();
+        for expected in [4, 61] {
+            let (_, order) = timeout(Duration::from_secs(5), sent.recv()).await.unwrap().unwrap();
+            assert_eq!(order, Command::SetBrightness(Percent::new(expected).unwrap()));
+        }
+
         // Une mise à jour garde l'accord, sauf si elle demande autre chose.
         hub.install(support::replaced(&guest, "0.1.0", "0.1.1")).await.unwrap();
         reaches(&hub, "running").await;
@@ -504,6 +624,8 @@ mod tests {
         reaches(&hub, "running").await;
 
         assert_eq!(hub.choose(&id, choice(asked, false)).await.unwrap().status, Status::Stopped);
+        assert!(hub.extensions.carried().is_empty());
+        assert!(matches!(hub.extensions.tap(&id, named("a"), named("ok")), Err(ExtensionRefused::CardGone)));
         hub.uninstall(&id).await.unwrap();
         assert!(hub.extensions.list().is_empty());
         assert!(matches!(hub.uninstall(&id).await, Err(ExtensionRefused::Unknown)));

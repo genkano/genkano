@@ -20,7 +20,8 @@ function lampHome(): LiveHome {
 		actions: {},
 		network: null,
 		matter: null,
-		theme: ORIGINAL
+		theme: ORIGINAL,
+		cards: []
 	});
 	return live;
 }
@@ -128,6 +129,15 @@ describe('état en direct', () => {
 		const data = { capability: 'water_leak', value: true } as const;
 		send(live, { at_ms: 0, device: 'a', event: 'state_changed', data });
 		expect(live.states.a).toEqual([data]);
+	});
+
+	it('remplace les cartes des extensions', () => {
+		const live = lampHome();
+		const card = { extension: 'a', name: 'A', id: 'b', title: 'B', lines: [], buttons: [] };
+		apply(live, { type: 'cards', cards: [card] });
+		expect(live.cards).toEqual([card]);
+		apply(live, { type: 'cards', cards: [] });
+		expect(live.cards).toEqual([]);
 	});
 
 	it('garde le dernier appui sur un bouton', () => {

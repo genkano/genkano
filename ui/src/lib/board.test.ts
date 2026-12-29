@@ -23,7 +23,10 @@ const known: Known = {
 			{ id: 'climat', name: 'Climat', placement: null, capabilities: ['temperature', 'humidity'] }
 		]
 	},
-	scenes: [{ id: 3, name: 'Soirée', commands: [] }]
+	scenes: [{ id: 3, name: 'Soirée', commands: [] }],
+	cards: [
+		{ extension: 'meteo', name: 'Météo', id: 'jour', title: 'Dehors', lines: [], buttons: [] }
+	]
 };
 const lamp: Card = { card: 'device', device: 'lustre', full: false };
 
@@ -38,9 +41,10 @@ describe('tableaux de bord', () => {
 			['Pièce', 'Salon'],
 			['Scène', 'Soirée'],
 			['Courbe', 'Température, Climat', 'Humidité, Climat'],
-			['Étage', 'Rez-de-chaussée']
+			['Étage', 'Rez-de-chaussée'],
+			['Extension', 'Dehors, Météo']
 		]);
-		expect(choicesOf({ home: { floors: [], devices: [] }, scenes: [] })).toEqual([]);
+		expect(choicesOf({ home: { floors: [], devices: [] }, scenes: [], cards: [] })).toEqual([]);
 	});
 
 	it('chaque carte proposée a un nom', () => {
@@ -51,6 +55,7 @@ describe('tableaux de bord', () => {
 
 	it('dit ce qui a disparu', () => {
 		expect(cardName({ card: 'scene', scene: 9 }, known)).toBeUndefined();
+		expect(cardName({ card: 'extension', extension: 'meteo', id: 'nuit' }, known)).toBeUndefined();
 		expect(cardName({ ...lamp, device: 'parti' }, known)).toBeUndefined();
 		expect(
 			cardName({ card: 'curve', device: 'lustre', capability: 'humidity', period: 'day' }, known)

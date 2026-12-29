@@ -20,7 +20,7 @@
 	let selected = $state<number>();
 	let problem = $state('');
 
-	const known = $derived({ home: connection.live.home, scenes });
+	const known = $derived({ home: connection.live.home, scenes, cards: connection.live.cards });
 	const card = $derived(selected === undefined ? undefined : draft?.cards[selected]);
 
 	// Une reconnexion ne doit pas effacer le tableau en cours.

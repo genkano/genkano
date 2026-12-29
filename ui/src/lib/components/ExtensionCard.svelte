@@ -1,21 +1,25 @@
 <script lang="ts">
 	import { request } from '#lib/api.ts';
 	import { concerned, leaks, rightsOf, stateOf } from '#lib/extension.ts';
-	import type { Entrusted, Extension, Snapshot } from '#lib/model.ts';
+	import type { Entrusted, Extension, ExtensionCard, Snapshot } from '#lib/model.ts';
 	import Button from './Button.svelte';
 	import Choice from './Choice.svelte';
+	import ExtensionTile from './ExtensionTile.svelte';
 	import Switch from './Switch.svelte';
 
 	interface Props {
 		extension: Extension;
 		home: Snapshot['home'];
+		/** Les cartes de toutes les extensions. */
+		cards: ExtensionCard[];
 		/** L'extension a changé : la liste est à relire. */
 		onchange: () => Promise<void>;
 	}
 
-	let { extension, home, onchange }: Props = $props();
+	let { extension, home, cards, onchange }: Props = $props();
 
 	const waiting = $derived(extension.status === 'to_accept');
+	const own = $derived(cards.filter((card) => card.extension === extension.id));
 	const groups = $derived(rightsOf(extension));
 	const devices = $derived(concerned(extension.permissions, home.devices));
 	const given = $derived(extension.granted?.devices);
@@ -97,6 +101,13 @@
 	</div>
 	{#if extension.description}<p>{extension.description}</p>{/if}
 	{#if problem}<p role="alert">{problem}</p>{/if}
+
+	{#if own.length > 0}
+		<div class="cards">
+			{#each own as card (card.id)}<ExtensionTile {card} inside />{/each}
+		</div>
+		<p class="version">Ajoute ces cartes à un tableau pour les montrer à la maison.</p>
+	{/if}
 
 	{#if open}
 		{#if groups.length > 0}
@@ -269,6 +280,12 @@
 	.leak,
 	[role='alert'] {
 		font-weight: var(--strong);
+	}
+
+	.cards {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+		gap: var(--space-3);
 	}
 
 	section {

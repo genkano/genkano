@@ -4,12 +4,14 @@
 //! variable du serveur, et seulement les adresses permises. Sa mémoire et son temps sont comptés. Si elle
 //! tombe, elle seule est relancée. Son interface est dans `wit/extension.wit`.
 
+mod cards;
 mod convert;
 mod manifest;
 mod network;
 mod runtime;
 mod supervisor;
 
+pub use cards::{Card, CardId};
 pub use manifest::{Devices, ExtensionId, Grant, InvalidManifest, Manifest, Permissions};
 pub use network::{Address, InvalidAddress};
 pub use runtime::{Failure, House, LoadError, MAX_PROGRAM, Program, Refusal, Runtime, SeenDevice, SeenRoom};

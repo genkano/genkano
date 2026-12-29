@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use rusty_home_kit::{Capability, Command, Event, Extension, State, extension, home, log, save, saved, wake_in};
+use rusty_home_kit::{Capability, Command, Event, Extension, State, cards, extension, home, log, save, saved, wake_in};
 use serde::{Deserialize, Serialize};
 
 /// La consigne d'une pièce ouverte, en dixièmes de degré : assez pour éviter le gel.
@@ -111,6 +111,16 @@ impl WindowHeating {
             self.wait(&heater);
             self.sent.insert(heater, target);
         }
+        self.show(&rooms);
+    }
+
+    /// Montre les pièces où le chauffage est baissé.
+    fn show(&self, rooms: &[Room]) {
+        let lines = summary(rooms, &self.lowered).into_iter().map(|(room, text)| cards::line(&room, &text)).collect();
+        let card = cards::Card { id: "rooms".into(), title: "Pièces aérées".into(), lines, buttons: vec![] };
+        if let Err(refusal) = cards::show(&[card]) {
+            log::warning(&format!("Carte refusée : {refusal:?}"));
+        }
     }
 
     fn remember(&self) {
@@ -132,6 +142,7 @@ struct Window {
 /// Une pièce qui a des fenêtres et des chauffages.
 #[derive(Debug, Default)]
 struct Room {
+    name: String,
     windows: Vec<Window>,
     /// La consigne de chaque chauffage, si elle est connue.
     heaters: BTreeMap<String, Option<i16>>,
@@ -142,7 +153,9 @@ fn rooms(busy: &BTreeMap<String, u8>) -> Vec<Room> {
     let mut rooms: BTreeMap<String, Room> = BTreeMap::new();
     for device in home::devices() {
         let Some(room) = device.room else { continue };
-        let room = rooms.entry(room.id).or_default();
+        let entry = rooms.entry(room.id).or_default();
+        entry.name = room.name;
+        let room = entry;
         let states = home::states(&device.id);
         for capability in device.capabilities {
             match capability {
@@ -166,6 +179,25 @@ fn rooms(busy: &BTreeMap<String, u8>) -> Vec<Room> {
         }
     }
     rooms.into_values().collect()
+}
+
+/// Les lignes de la carte. Elle en montre huit au plus.
+fn summary(rooms: &[Room], lowered: &Lowered) -> Vec<(String, String)> {
+    let cold = rooms.iter().filter_map(|room| {
+        let before = room.heaters.keys().find_map(|heater| lowered.get(heater))?;
+        let text = format!("Baissé, {},{} °C ensuite", before.target / 10, before.target % 10);
+        Some((room.name.clone(), text))
+    });
+    let mut lines: Vec<_> = cold.collect();
+    if lines.is_empty() {
+        return vec![("Fenêtres".into(), "Rien à signaler".into())];
+    }
+    if lines.len() > 8 {
+        let others = lines.len() - 7;
+        lines.truncate(7);
+        lines.push(("Autres pièces".into(), format!("{others} de plus")));
+    }
+    lines
 }
 
 /// Ce qu'il faut faire d'un chauffage.
@@ -230,7 +262,7 @@ mod tests {
 
     fn done(windows: &[Option<bool>], target: Option<i16>, before: Option<Before>, still: bool) -> Option<Step> {
         let windows = windows.iter().map(|&open| Window { open, still }).collect();
-        let room = Room { windows, heaters: [("a".to_owned(), target)].into() };
+        let room = Room { name: "Salon".into(), windows, heaters: [("a".to_owned(), target)].into() };
         let lowered = before.map(|before| ("a".to_owned(), before)).into_iter().collect();
         steps(&[room], &lowered).pop().map(|(_, step)| step)
     }
@@ -257,11 +289,23 @@ mod tests {
     fn a_slow_heater_is_not_left_low() {
         assert_eq!(done(&[Some(false)], Some(200), SENT, false), Some(Step::Restore { to: 200 }));
         assert_eq!(done(&[Some(false)], Some(200), SENT, true), Some(Step::Forget));
-        let room = |target| Room { windows: vec![], heaters: [("a".to_owned(), Some(target))].into() };
+        let room =
+            |target| Room { name: "Salon".into(), windows: vec![], heaters: [("a".to_owned(), Some(target))].into() };
         let mut lowered: Lowered = SENT.map(|before| ("a".to_owned(), before)).into_iter().collect();
         assert!(!confirm(&[room(200)], &mut lowered));
         assert!(confirm(&[room(LOW)], &mut lowered) && !confirm(&[room(LOW)], &mut lowered));
         assert_eq!(lowered.get("a"), SEEN.as_ref());
+    }
+
+    #[test]
+    fn the_card_never_has_too_many_lines() {
+        let room = |id: usize| Room { name: id.to_string(), windows: vec![], heaters: [(id.to_string(), None)].into() };
+        let rooms: Vec<_> = (0..9).map(room).collect();
+        let mut lowered: Lowered = (0..9).filter_map(|id| Some((id.to_string(), SEEN?))).collect();
+        assert_eq!(summary(&rooms, &lowered)[7], ("Autres pièces".into(), "2 de plus".into()));
+        lowered.remove("0");
+        assert_eq!(summary(&rooms, &lowered).len(), 8);
+        assert_eq!(summary(&rooms, &Lowered::new())[0].1, "Rien à signaler");
     }
 
     #[test]

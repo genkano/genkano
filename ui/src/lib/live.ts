@@ -1,4 +1,5 @@
 import type {
+	ExtensionCard,
 	HeatingMode,
 	LastAction,
 	MatterNetwork,
@@ -30,6 +31,8 @@ export interface LiveHome extends Snapshot {
 	matter: MatterNetwork | null;
 	/** L'apparence de la maison, inconnue avant la première réponse. */
 	theme: Theme | null;
+	/** Ce que montrent les extensions. */
+	cards: ExtensionCard[];
 	/** Le dernier problème à montrer. */
 	problem: string | null;
 }
@@ -60,6 +63,7 @@ export function emptyHome(): LiveHome {
 		network: null,
 		matter: null,
 		theme: null,
+		cards: [],
 		problem: null
 	};
 }
@@ -72,6 +76,7 @@ export function apply(live: LiveHome, message: ServerMessage): void {
 			Object.assign(live, { simulated, offline, revision, home, states, unavailable, actions });
 			live.matter = matter;
 			live.theme = message.theme;
+			live.cards = message.cards;
 			live.pending = {};
 			live.network = message.network && received(message.network);
 			return;
@@ -87,6 +92,9 @@ export function apply(live: LiveHome, message: ServerMessage): void {
 			return;
 		case 'theme':
 			live.theme = message.theme;
+			return;
+		case 'cards':
+			live.cards = message.cards;
 			return;
 		case 'rejected':
 			live.problem = `Commande refusée : ${message.reason}.`;

@@ -96,7 +96,7 @@
 		{:else if sorted}
 			<ul>
 				{#each sorted as extension (extension.id)}
-					<li><ExtensionCard {extension} home={live.home} onchange={load} /></li>
+					<li><ExtensionCard {extension} home={live.home} cards={live.cards} onchange={load} /></li>
 				{/each}
 			</ul>
 		{/if}

@@ -17,7 +17,7 @@ use serde::Serialize;
 use tokio::sync::{broadcast, mpsc};
 
 use crate::automations::{Automations, Orders, Shelf};
-use crate::extensions::Extensions;
+use crate::extensions::{Carried, Extensions};
 use crate::history::{Measure, measured, now_s};
 use crate::store::{Store, StoreError};
 
@@ -54,6 +54,7 @@ enum Message<'a> {
         /// Absent si la maison n'utilise pas Matter.
         matter: Option<MatterView<'a>>,
         theme: Theme,
+        cards: &'a [Carried],
     },
     Theme {
         theme: Theme,
@@ -69,6 +70,10 @@ enum Message<'a> {
     },
     Event {
         event: &'a Event,
+    },
+    /// Toutes les cartes des extensions.
+    Cards {
+        cards: &'a [Carried],
     },
     Rejected {
         reason: &'a str,
@@ -131,6 +136,8 @@ pub(crate) struct World {
     pub(crate) scenes: BTreeMap<SceneId, Scene>,
     pub(crate) place: Option<Place>,
     theme: Theme,
+    /// Ce que montrent les extensions.
+    cards: Vec<Carried>,
     /// Quelqu'un est à la maison, ou `None` sans aucun compte.
     pub(crate) occupied: Option<bool>,
     pub(crate) engine: Engine,
@@ -234,6 +241,7 @@ impl Hub {
             scenes: BTreeMap::new(),
             place: None,
             theme: Theme::default(),
+            cards: Vec::new(),
             occupied: Some(true),
             engine: Engine::default(),
             asked: BTreeMap::new(),
@@ -264,6 +272,7 @@ impl Hub {
             scenes: BTreeMap::new(),
             place: None,
             theme: Theme::default(),
+            cards: Vec::new(),
             occupied: store.occupied()?,
             engine: Engine::default(),
             asked: BTreeMap::new(),
@@ -334,6 +343,15 @@ impl Hub {
         world.theme = theme;
         let _ = self.messages.send(encode(&Message::Theme { theme }));
         Ok(())
+    }
+
+    /// Montre les cartes des extensions sur tous les écrans.
+    pub(crate) fn show(&self, cards: Vec<Carried>) {
+        let mut world = self.world();
+        if world.cards != cards {
+            let _ = self.messages.send(encode(&Message::Cards { cards: &cards }));
+            world.cards = cards;
+        }
     }
 
     /// L'état complet, puis tous les changements qui le suivent, sans trou.
@@ -507,6 +525,7 @@ impl World {
             network: self.network.as_ref().map(NetworkView::from),
             matter: self.matter.as_ref().map(MatterView::from),
             theme: self.theme,
+            cards: &self.cards,
         })
     }
 

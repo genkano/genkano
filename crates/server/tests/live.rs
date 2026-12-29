@@ -79,6 +79,9 @@ async fn accounts_protect_the_home() {
     assert_eq!(http(&url, "POST", "extensions", "", &bob).await.0, 401);
     assert_eq!(http(&url, "POST", "extensions", &admin, &json!("pas une extension")).await.0, 422);
     assert_eq!(http(&url, "DELETE", "extensions/essai", &admin, &json!(null)).await.0, 404);
+    // Un bouton s'ouvre aux membres, mais seulement s'il est encore montré.
+    assert_eq!(http(&url, "POST", "extensions/essai/cards/a/ok", "", &bob).await.0, 401);
+    assert_eq!(http(&url, "POST", "extensions/essai/cards/a/ok", &member, &json!(null)).await.0, 404);
     assert_eq!(read(&url, "extensions", &admin).await, json!([]));
     for path in ["automations", "scenes", "place", "presence"] {
         assert_eq!(http(&url, "GET", path, "", &json!(null)).await.0, 401, "{path}");

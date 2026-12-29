@@ -10,8 +10,8 @@ use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder, UpdateDea
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
 use crate::network::{Prepared, client, public_roots};
-use crate::{Grant, Manifest};
-use bindings::rusty_home::extension::{home, host, network, types};
+use crate::{Card, CardId, Grant, Manifest};
+use bindings::rusty_home::extension::{cards, home, host, network, types};
 
 pub(crate) mod bindings {
     #![allow(missing_docs)]
@@ -94,6 +94,8 @@ pub trait House: Send + Sync + 'static {
     fn saved(&self) -> Vec<u8>;
     /// Remplace la mémoire de l'extension.
     fn save(&self, data: Vec<u8>);
+    /// Remplace les cartes que l'extension montre.
+    fn show(&self, cards: Vec<Card>);
 }
 
 /// L'extension ne peut pas être chargée.
@@ -268,6 +270,10 @@ impl Instance {
         self.handle(types::Event::Timer).await
     }
 
+    pub(crate) async fn tapped(&mut self, card: CardId, button: CardId) -> Result<(), Failure> {
+        self.handle(types::Event::Tapped(types::Tap { card: card.into(), button: button.into() })).await
+    }
+
     /// Transmet un évènement, si l'extension a le droit de le connaître.
     pub(crate) async fn event(&mut self, event: Event) -> Result<(), Failure> {
         match visible(&self.store.data().grant, &*self.store.data().house, event) {
@@ -386,6 +392,13 @@ impl network::Host for Guest {
         let (request, client) = (self.asked, self.client.clone());
         self.waiting.spawn(async move { types::Answer { request, response: prepared.send(client).await } });
         Ok(request)
+    }
+}
+
+impl cards::Host for Guest {
+    fn show(&mut self, cards: Vec<cards::Card>) -> Result<(), cards::Refusal> {
+        self.house.show(crate::cards::checked(cards)?);
+        Ok(())
     }
 }
 

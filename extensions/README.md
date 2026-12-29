@@ -81,6 +81,20 @@ impl Extension for NightLight {
 }
 ```
 
+## Montrer une carte
+
+```rust
+let line = cards::line("Dehors", "31 °C");
+let button = cards::Button { id: "close".into(), label: "Fermer les volets".into() };
+let title = "Fraîcheur".into();
+let card = cards::Card { id: "covers".into(), title, lines: vec![line], buttons: vec![button] };
+if let Err(refusal) = cards::show(&[card]) {
+    log::warning(&format!("Carte refusée : {refusal:?}"));
+}
+```
+
+Un appui arrive dans `Event::Tapped`, avec l'identifiant de la carte et celui du bouton. `show` remplace toutes les cartes : 6 au plus, avec 8 lignes et 3 boutons chacune. Une ligne `important` est mise en couleur. Tous les membres de la maison voient les cartes et peuvent appuyer : ne pas y écrire un secret.
+
 `crates/extension/wit/extension.wit` décrit toute l'interface. Les températures sont en dixièmes de degré.
 
 ## Ce qu'il faut savoir

@@ -1,11 +1,13 @@
 import { measuresOf } from './history';
-import type { Board, Card, Numbered, Period, Scene, Snapshot } from './model';
+import type { Board, Card, ExtensionCard, Numbered, Period, Scene, Snapshot } from './model';
 import { controlIcon } from './room';
 
 /** Ce que les cartes d'un tableau peuvent montrer. */
 export interface Known {
 	home: Snapshot['home'];
 	scenes: Numbered<Scene>[];
+	/** Ce que montrent les extensions en marche. */
+	cards: ExtensionCard[];
 }
 
 export const PERIODS: { value: Period; name: string }[] = [
@@ -15,7 +17,7 @@ export const PERIODS: { value: Period; name: string }[] = [
 ];
 
 /** Le nom de ce qu'une carte montre, ou `undefined` si cela n'existe plus. */
-export function cardName(card: Card, { home, scenes }: Known): string | undefined {
+export function cardName(card: Card, { home, scenes, cards }: Known): string | undefined {
 	const device = 'device' in card ? home.devices.find(({ id }) => id === card.device) : undefined;
 	switch (card.card) {
 		case 'device':
@@ -31,12 +33,20 @@ export function cardName(card: Card, { home, scenes }: Known): string | undefine
 			return scenes.find(({ id }) => id === card.scene)?.name;
 		case 'floor':
 			return home.floors.find(({ id }) => id === card.floor)?.name;
+		case 'extension':
+			return cards.find(({ extension, id }) => extension === card.extension && id === card.id)
+				?.title;
 	}
 }
 
 /** Une carte large montre un réglage complet, une courbe ou un étage. */
 export function isWide(card: Card): boolean {
 	return card.card === 'curve' || card.card === 'floor' || (card.card === 'device' && card.full);
+}
+
+/** Une carte d'extension prend deux colonnes, et la hauteur de ses lignes. */
+export function isBroad(card: Card): boolean {
+	return card.card === 'extension';
 }
 
 /** La carte peut montrer tous les réglages de son appareil. */
@@ -52,7 +62,7 @@ export interface Choices {
 }
 
 /** Tout ce qui peut s'ajouter à un tableau, par sorte de carte. */
-export function choicesOf({ home, scenes }: Known): Choices[] {
+export function choicesOf({ home, scenes, cards }: Known): Choices[] {
 	const rooms = home.floors.flatMap((floor) => floor.rooms);
 	const place = (id: string) => {
 		const room = home.devices.find((device) => device.id === id)?.placement?.room;
@@ -85,6 +95,13 @@ export function choicesOf({ home, scenes }: Known): Choices[] {
 		{
 			label: 'Étage',
 			choices: home.floors.map(({ id, name }) => ({ name, card: { card: 'floor', floor: id } }))
+		},
+		{
+			label: 'Extension',
+			choices: cards.map(({ extension, name, id, title }) => ({
+				name: `${title}, ${name}`,
+				card: { card: 'extension', extension, id }
+			}))
 		}
 	];
 	return all.filter(({ choices }) => choices.length > 0);

@@ -1,6 +1,9 @@
 //! Ferme les volets les jours de forte chaleur, d'après la météo.
 
-use rusty_home_kit::{Command, Device, Event, Extension, State, extension, home, log, network, save, saved, wake_in};
+use rusty_home_kit::{
+    Command, Device, Event, Extension, RequestFailure, Response, State, cards, extension, home, log, network, save,
+    saved, wake_in,
+};
 use serde::Deserialize;
 
 /// La journée est chaude à partir de ce maximum annoncé, en degrés.
@@ -17,6 +20,8 @@ struct HeatShield {
     /// Le dernier jour où les volets ont été fermés. Une personne peut les
     /// rouvrir : ils ne se referment pas avant le lendemain.
     done: String,
+    /// La dernière météo reçue, ou pourquoi elle manque.
+    weather: Result<Weather, &'static str>,
 }
 
 extension!(HeatShield, "manifest.json");
@@ -25,44 +30,76 @@ impl Extension for HeatShield {
     fn start() -> Result<Self, String> {
         let done = String::from_utf8(saved()).unwrap_or_default();
         wake_in(SETTLING);
-        Ok(Self { done })
+        let started = Self { done, weather: Err("En attente") };
+        started.show();
+        Ok(started)
     }
 
     fn handle(&mut self, event: Event) {
         match event {
-            Event::Timer => ask(),
-            Event::Answered(answer) => match answer.response {
-                Ok(response) if response.status == 200 => match serde_json::from_slice(&response.body) {
-                    Ok(weather) => self.follow(&weather),
-                    Err(error) => log::warning(&format!("Météo illisible : {error}")),
-                },
-                Ok(response) => log::warning(&format!("Météo refusée, code {}", response.status)),
-                Err(failure) => log::warning(&format!("Météo injoignable : {failure:?}")),
-            },
-            _ => {}
+            Event::Timer => {
+                if let Err(missing) = ask() {
+                    self.weather = Err(missing);
+                }
+            }
+            Event::Answered(answer) => {
+                self.weather = read(answer.response);
+                self.follow();
+            }
+            Event::Tapped(_) => close(&covers()),
+            _ => return,
         }
+        self.show();
     }
 }
 
 /// Demande la météo, maintenant et dans une demi-heure.
-fn ask() {
+fn ask() -> Result<(), &'static str> {
     wake_in(HALF_HOUR);
-    let Some(home::Coordinates { latitude, longitude }) = home::place() else {
-        return log::warning("Règle l'endroit de la maison pour connaître sa météo");
-    };
+    let home::Coordinates { latitude, longitude } = home::place().ok_or("Règle l'endroit de la maison")?;
     let url = format!(
         "https://api.open-meteo.com/v1/forecast?latitude={latitude:.1}&longitude={longitude:.1}\
          &current=temperature_2m,is_day&daily=temperature_2m_max&timezone=auto&forecast_days=1"
     );
-    if let Err(refusal) = network::get(&url) {
+    network::get(&url).map(drop).map_err(|refusal| {
         log::warning(&format!("Demande de météo refusée : {refusal:?}"));
+        "Injoignable"
+    })
+}
+
+fn read(response: Result<Response, RequestFailure>) -> Result<Weather, &'static str> {
+    let response = response.map_err(|failure| {
+        log::warning(&format!("Météo injoignable : {failure:?}"));
+        "Injoignable"
+    })?;
+    if response.status != 200 {
+        log::warning(&format!("Météo refusée, code {}", response.status));
+        return Err("Refusée");
+    }
+    serde_json::from_slice(&response.body).map_err(|error| {
+        log::warning(&format!("Météo illisible : {error}"));
+        "Illisible"
+    })
+}
+
+/// Les volets dont la position est connue.
+fn covers() -> Vec<(u8, Device)> {
+    home::devices().into_iter().filter_map(|cover| Some((position(&cover)?, cover))).collect()
+}
+
+fn close(covers: &[(u8, Device)]) {
+    for (_, cover) in covers.iter().filter(|(position, _)| *position > SHADE) {
+        if let Err(refusal) = home::send(&cover.id, Command::SetCoverPosition(SHADE)) {
+            log::warning(&format!("{} : commande refusée, {refusal:?}", cover.name));
+        }
     }
 }
 
 impl HeatShield {
-    fn follow(&mut self, weather: &Weather) {
+    fn follow(&mut self) {
+        let Ok(weather) = &self.weather else { return };
         let Some(today) = weather.hot_day().filter(|today| *today != self.done) else { return };
-        let covers: Vec<_> = home::devices().into_iter().filter_map(|cover| Some((position(&cover)?, cover))).collect();
+        let covers = covers();
         if covers.is_empty() {
             return log::warning("Aucun volet n'a encore annoncé sa position");
         }
@@ -71,10 +108,30 @@ impl HeatShield {
             log::error("La fermeture du jour n'a pas pu être notée");
         }
         log::info(&format!("Forte chaleur le {today} : fermeture des volets"));
-        for (_, cover) in covers.iter().filter(|(position, _)| *position > SHADE) {
-            if let Err(refusal) = home::send(&cover.id, Command::SetCoverPosition(SHADE)) {
-                log::warning(&format!("{} : commande refusée, {refusal:?}", cover.name));
+        close(&covers);
+    }
+
+    fn show(&self) {
+        let lines = match &self.weather {
+            Ok(weather) => {
+                let today = weather.daily.time.first();
+                let max = weather.daily.temperature_2m_max.first();
+                vec![
+                    cards::line("Dehors", &format!("{:.0} °C", weather.current.temperature_2m)),
+                    cards::line("Maximum du jour", &max.map_or("Inconnu".into(), |max| format!("{max:.0} °C"))),
+                    cards::line(
+                        "Volets",
+                        if today == Some(&self.done) { "Fermés aujourd'hui" } else { "Pas de fermeture" },
+                    ),
+                ]
             }
+            Err(missing) => vec![cards::line("Météo", missing)],
+        };
+        let button = cards::Button { id: "close".into(), label: "Fermer les volets".into() };
+        let title = "Fraîcheur".into();
+        let card = cards::Card { id: "covers".into(), title, lines, buttons: vec![button] };
+        if let Err(refusal) = cards::show(&[card]) {
+            log::warning(&format!("Carte refusée : {refusal:?}"));
         }
     }
 }

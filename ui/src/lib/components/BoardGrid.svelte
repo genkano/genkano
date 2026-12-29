@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import { flip } from 'svelte/animate';
-	import { cardName, isWide, move, type Known } from '#lib/board.ts';
+	import { cardName, isBroad, isWide, move, type Known } from '#lib/board.ts';
 	import type { Card } from '#lib/model.ts';
 	import CardView from './CardView.svelte';
 
@@ -70,7 +70,7 @@
 <ul bind:this={list} class={{ editing }}>
 	{#each cards as card, index (card)}
 		<li
-			class={{ wide: isWide(card), selected: editing && index === selected }}
+			class={{ wide: isWide(card), broad: isBroad(card), selected: editing && index === selected }}
 			animate:flip={{ duration: still || !editing ? 0 : 200 }}
 		>
 			<div class="content" inert={editing}><CardView {card} {known} /></div>
@@ -126,6 +126,10 @@
 
 	.wide {
 		grid-row: span 2;
+		grid-column: span 2;
+	}
+
+	.broad {
 		grid-column: span 2;
 	}
 

@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rusty_home_extension::{
-    Devices, Extension, Failure, Grant, Health, House, LoadError, Refusal, Runtime, SeenDevice, SeenRoom,
+    Card, CardId, Devices, Extension, Failure, Grant, Health, House, LoadError, Refusal, Runtime, SeenDevice, SeenRoom,
 };
 use rusty_home_model::{
     Capability, Celsius, Command, DeviceId, DeviceStates, Event, EventKind, Percent, RoomId, State,
@@ -27,6 +27,7 @@ struct SmallHouse {
     sent: mpsc::UnboundedSender<(DeviceId, Command)>,
     refusing: bool,
     memory: Mutex<Vec<u8>>,
+    cards: Mutex<Vec<Card>>,
 }
 
 impl House for SmallHouse {
@@ -62,6 +63,10 @@ impl House for SmallHouse {
         Some((48.8566, 2.3522))
     }
 
+    fn show(&self, cards: Vec<Card>) {
+        *self.cards.lock().unwrap() = cards;
+    }
+
     fn saved(&self) -> Vec<u8> {
         self.memory.lock().unwrap().clone()
     }
@@ -77,6 +82,7 @@ impl House for SmallHouse {
 
 struct Trial {
     extension: Extension,
+    house: Arc<SmallHouse>,
     received: mpsc::UnboundedReceiver<(DeviceId, Command)>,
 }
 
@@ -92,9 +98,9 @@ impl Trial {
         let devices = Devices::Only(["lamp", "sensor", "answer"].map(id).into());
         let grant = Grant { permissions: program.manifest().permissions().clone(), devices };
         let (sent, received) = mpsc::unbounded_channel();
-        let house = Arc::new(SmallHouse { sent, refusing, memory: Mutex::default() });
-        let extension = Extension::spawn(runtime.clone(), program, grant, house).unwrap();
-        Self { extension, received }
+        let house = Arc::new(SmallHouse { sent, refusing, memory: Mutex::default(), cards: Mutex::default() });
+        let extension = Extension::spawn(runtime.clone(), program, grant, house.clone()).unwrap();
+        Self { extension, house, received }
     }
 
     fn press(&self, action: &str) {
@@ -160,6 +166,15 @@ async fn an_extension_sees_and_does_only_what_was_accepted() {
     assert_eq!(trial.answer("place").await, 89);
     assert_eq!(trial.answer("remember").await, 0);
     assert_eq!(trial.answer("remember").await, 1);
+    assert_eq!(trial.answer("cards").await, 4);
+    let (card, button) = {
+        let cards = trial.house.cards.lock().unwrap();
+        let named = |id: &str| CardId::try_from(id.to_owned()).unwrap();
+        assert!(cards.len() == 1 && cards[0].has_button(&named("ok")) && !cards[0].has_button(&named("ko")));
+        (cards[0].id().clone(), named("ok"))
+    };
+    assert!(trial.extension.tap(card, button));
+    assert_eq!(trial.received().await, ("answer".into(), Command::SetBrightness(Percent::new(61).unwrap())));
     trial.press("wake");
     assert_eq!(trial.received().await, ("answer".into(), Command::SetBrightness(Percent::new(42).unwrap())));
 }
@@ -173,8 +188,10 @@ async fn a_bad_extension_falls_alone_and_returns() {
     let try_action = async |action: &str| {
         let mut bad = Trial::start(&runtime, false).await;
         bad.running().await;
+        assert_eq!(bad.answer("cards").await, 4);
         bad.press(action);
         let failure = bad.failure().await;
+        assert!(bad.house.cards.lock().unwrap().is_empty());
         bad.running().await;
         // Elle repart de zéro.
         assert_eq!(bad.answer("count").await, 1);

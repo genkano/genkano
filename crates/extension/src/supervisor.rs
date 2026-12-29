@@ -7,7 +7,7 @@ use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep, sleep_until};
 
 use crate::runtime::Instance;
-use crate::{Failure, Grant, House, Program, Runtime};
+use crate::{CardId, Failure, Grant, House, Program, Runtime};
 
 /// Évènements gardés pour une extension lente. Au-delà, elle en perd.
 const BACKLOG: usize = 256;
@@ -32,10 +32,16 @@ pub enum Health {
     },
 }
 
+/// Ce que l'extension attend dans l'ordre.
+enum Incoming {
+    Home(Event),
+    Tapped { card: CardId, button: CardId },
+}
+
 /// Une extension surveillée. Elle s'arrête quand cette valeur disparaît.
 pub struct Extension {
     grant: Arc<Grant>,
-    events: mpsc::Sender<Event>,
+    events: mpsc::Sender<Incoming>,
     health: watch::Receiver<Health>,
     task: JoinHandle<()>,
 }
@@ -66,9 +72,14 @@ impl Extension {
             EventKind::ActionTriggered(_) => true,
             EventKind::AvailabilityChanged(_) | EventKind::CommandUpdated { .. } => false,
         };
-        if wanted && self.events.try_send(event.clone()).is_err() {
+        if wanted && self.events.try_send(Incoming::Home(event.clone())).is_err() {
             tracing::debug!("évènement perdu par une extension trop lente");
         }
+    }
+
+    /// Transmet un appui sur le bouton d'une carte. Rend faux si l'extension est trop occupée.
+    pub fn tap(&self, card: CardId, button: CardId) -> bool {
+        self.events.try_send(Incoming::Tapped { card, button }).is_ok()
     }
 
     /// Suit l'état de l'extension.
@@ -93,12 +104,14 @@ struct Life {
 }
 
 impl Life {
-    async fn run(self, mut events: mpsc::Receiver<Event>) {
+    async fn run(self, mut events: mpsc::Receiver<Incoming>) {
         let mut delay = FIRST_RETRY;
         loop {
             self.report.send_replace(Health::Starting);
             let since = Instant::now();
             let Err(failure) = self.live(&mut events).await else { return };
+            // Ses cartes ne sont plus à jour, et leurs boutons ne font plus rien.
+            self.house.show(Vec::new());
             if since.elapsed() >= HEALTHY {
                 delay = FIRST_RETRY;
             }
@@ -112,7 +125,7 @@ impl Life {
     }
 
     /// Fait vivre l'extension jusqu'à son échec, ou jusqu'à la fin de la maison.
-    async fn live(&self, events: &mut mpsc::Receiver<Event>) -> Result<(), Failure> {
+    async fn live(&self, events: &mut mpsc::Receiver<Incoming>) -> Result<(), Failure> {
         let (label, grant, house) = (Arc::clone(&self.label), Arc::clone(&self.grant), Arc::clone(&self.house));
         let mut instance: Instance = self.runtime.launch(&self.program, label, grant, house).await?;
         self.report.send_replace(Health::Running);
@@ -120,7 +133,8 @@ impl Life {
             let wake = instance.wake();
             tokio::select! {
                 event = events.recv() => match event {
-                    Some(event) => instance.event(event).await?,
+                    Some(Incoming::Home(event)) => instance.event(event).await?,
+                    Some(Incoming::Tapped { card, button }) => instance.tapped(card, button).await?,
                     None => return Ok(()),
                 },
                 Some(answer) = instance.answer() => instance.answered(answer).await?,

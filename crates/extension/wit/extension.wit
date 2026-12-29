@@ -2,7 +2,7 @@
 ///
 /// Encore expérimental : cette interface peut changer tant que la version
 /// commence par 0. Une extension compilée pour une autre version est refusée.
-package rusty-home:extension@0.3.0;
+package rusty-home:extension@0.4.0;
 
 interface types {
     /// Ce qu'un appareil sait faire ou mesurer.
@@ -136,6 +136,12 @@ interface types {
         response: result<response, request-failure>,
     }
 
+    /// Un appui sur le bouton d'une carte.
+    record tap {
+        card: string,
+        button: string,
+    }
+
     variant event {
         state-changed(state-change),
         /// Un appui sur le bouton d'un appareil visible.
@@ -144,7 +150,48 @@ interface types {
         timer,
         /// La suite d'une demande faite avec `fetch`.
         answered(answer),
+        tapped(tap),
     }
+}
+
+/// Ce que l'extension montre à toute la maison. Rusty Home dessine les cartes,
+/// et écrit toujours le nom de l'extension dessus.
+interface cards {
+    record line {
+        label: string,
+        value: string,
+        /// Mérite un regard.
+        important: bool,
+    }
+
+    record button {
+        /// Des lettres minuscules, des chiffres et des tirets.
+        id: string,
+        label: string,
+    }
+
+    record card {
+        /// Comme celui d'un bouton. Un tableau de bord le garde : il ne doit pas changer.
+        id: string,
+        title: string,
+        lines: list<line>,
+        buttons: list<button>,
+    }
+
+    enum refusal {
+        /// Un identifiant est mal écrit, ou sert deux fois.
+        invalid-id,
+        /// Un titre, un nom de ligne ou un bouton est vide.
+        empty,
+        /// Un titre dépasse 60 caractères, une valeur 100, un autre texte 40.
+        too-long,
+        /// Plus de 6 cartes, ou une carte a plus de 8 lignes ou de 3 boutons.
+        too-many,
+    }
+
+    /// Remplace toutes les cartes de l'extension. Après un refus, les
+    /// précédentes restent. Elles disparaissent quand l'extension s'arrête.
+    show: func(cards: list<card>) -> result<_, refusal>;
 }
 
 /// La maison, limitée à ce qu'un administrateur a accepté.
@@ -238,6 +285,7 @@ interface host {
 world extension {
     use types.{event};
 
+    import cards;
     import home;
     import host;
     import network;

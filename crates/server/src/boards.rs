@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use rusty_home_automation::SceneId;
+use rusty_home_extension::{CardId, ExtensionId};
 use rusty_home_model::{Capability, DeviceId, FloorId, RoomId};
 use serde::{Deserialize, Serialize};
 
@@ -39,6 +40,11 @@ pub(crate) enum Card {
     },
     Floor {
         floor: FloorId,
+    },
+    /// Une carte dessinée d'après une extension.
+    Extension {
+        extension: ExtensionId,
+        id: CardId,
     },
 }
 

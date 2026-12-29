@@ -7,7 +7,9 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use rusty_home_extension::{Devices, Extension, Grant, Health, House, Program, Refusal, Runtime, SeenDevice, SeenRoom};
+use rusty_home_extension::{
+    Card, CardId, Devices, Extension, Grant, Health, House, Program, Refusal, Runtime, SeenDevice, SeenRoom,
+};
 use rusty_home_model::{Celsius, Command, DeviceId, DeviceStates, Event, EventKind, Percent, RoomId, State};
 use support::{built, replaced};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -21,6 +23,7 @@ type Sent = mpsc::UnboundedReceiver<(DeviceId, Command)>;
 struct Rooms {
     states: Mutex<BTreeMap<(&'static str, DeviceId), DeviceStates>>,
     memory: Mutex<Vec<u8>>,
+    cards: Mutex<Vec<Card>>,
     orders: mpsc::UnboundedSender<(DeviceId, Command)>,
 }
 
@@ -32,7 +35,20 @@ impl Rooms {
             states.set(state);
             ((room, DeviceId::new(device).unwrap()), states)
         });
-        (Arc::new(Self { states: Mutex::new(states.collect()), memory: Mutex::default(), orders }), sent)
+        (
+            Arc::new(Self {
+                states: Mutex::new(states.collect()),
+                memory: Mutex::default(),
+                cards: Mutex::default(),
+                orders,
+            }),
+            sent,
+        )
+    }
+
+    /// Les cartes montrées, telles que l'interface les reçoit.
+    fn shown(&self) -> String {
+        serde_json::to_string(&*self.cards.lock().unwrap()).unwrap()
     }
 
     fn all(&self) -> Vec<(SeenDevice, DeviceStates)> {
@@ -72,6 +88,10 @@ impl House for Rooms {
 
     fn send(&self, device: DeviceId, command: Command) -> Result<(), Refusal> {
         self.orders.send((device, command)).map_err(|_| Refusal::Busy)
+    }
+
+    fn show(&self, cards: Vec<Card>) {
+        *self.cards.lock().unwrap() = cards;
     }
 
     fn saved(&self) -> Vec<u8> {
@@ -123,6 +143,8 @@ async fn an_open_window_lowers_only_its_room() {
     house.change(&extension, "radiateur", State::TargetTemperature(target(70)));
     assert!(timeout(Duration::from_secs(600), sent.recv()).await.is_err());
 
+    assert!(house.shown().contains(r#""label":"Chambre","value":"Baissé, 20,5 °C ensuite""#), "{}", house.shown());
+
     // La température d'avant survit à un redémarrage.
     drop(extension);
     let extension = start(&runtime, &program, &house).await;
@@ -131,6 +153,7 @@ async fn an_open_window_lowers_only_its_room() {
     house.change(&extension, "radiateur", State::TargetTemperature(target(205)));
     assert!(timeout(Duration::from_secs(600), sent.recv()).await.is_err());
     assert_eq!(house.saved(), b"{}");
+    assert!(house.shown().contains("Rien à signaler"), "{}", house.shown());
 }
 
 /// Annonce toujours une forte chaleur, et transmet chaque adresse demandée.
@@ -175,7 +198,8 @@ async fn a_hot_day_closes_the_covers_once() {
     let program = runtime.load(program).await.unwrap();
     let cover = |level| State::CoverPosition(Percent::new(level).unwrap());
     let (house, mut sent) = Rooms::new(&[("nord", "ferme", cover(5)), ("nord", "ouvert", cover(80))]);
-    let _extension = start(&runtime, &program, &house).await;
+    let extension = start(&runtime, &program, &house).await;
+    assert!(house.shown().contains("En attente"), "{}", house.shown());
 
     skip(61).await;
     ordered(&mut sent, "ouvert", Command::SetCoverPosition(Percent::new(10).unwrap())).await;
@@ -186,4 +210,11 @@ async fn a_hot_day_closes_the_covers_once() {
     skip(31 * 60).await;
     timeout(Duration::from_secs(10), requests.recv()).await.unwrap().unwrap();
     assert!(timeout(Duration::from_millis(500), sent.recv()).await.is_err());
+    assert!(house.shown().contains("33 °C") && house.shown().contains("Fermés aujourd'hui"), "{}", house.shown());
+
+    // Le bouton de sa carte ferme tout de suite.
+    let named = |id: &str| CardId::try_from(id.to_owned()).unwrap();
+    assert!(house.cards.lock().unwrap()[0].has_button(&named("close")));
+    assert!(extension.tap(named("covers"), named("close")));
+    ordered(&mut sent, "ouvert", Command::SetCoverPosition(Percent::new(10).unwrap())).await;
 }

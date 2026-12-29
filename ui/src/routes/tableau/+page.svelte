@@ -41,7 +41,10 @@
 	<Notices />
 	{#if board && scenes}
 		{#if board.cards.length > 0}
-			<BoardGrid cards={board.cards} known={{ home: connection.live.home, scenes }} />
+			<BoardGrid
+				cards={board.cards}
+				known={{ home: connection.live.home, scenes, cards: connection.live.cards }}
+			/>
 		{:else}
 			<p>Ce tableau est vide.</p>
 		{/if}

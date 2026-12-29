@@ -13,7 +13,7 @@ use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, delete, get, post, put};
-use rusty_home_extension::{ExtensionId, MAX_PROGRAM};
+use rusty_home_extension::{CardId, ExtensionId, MAX_PROGRAM};
 use rusty_home_link::RequestError;
 use rusty_home_matter::{Code, Request as MatterRequest};
 use rusty_home_model::{Capability, Command, DeviceId, Plan};
@@ -96,6 +96,7 @@ pub fn router(api: Api, interface: &Path) -> Router {
         .route("/boards/{id}", put(change_board).delete(remove_board))
         .route("/extensions", get(list_extensions).post(install_extension))
         .route("/extensions/{id}", put(choose_extension).delete(remove_extension))
+        .route("/extensions/{id}/cards/{card}/{button}", post(tap_card))
         .route("/place", get(get_place).put(set_place))
         .route("/theme", put(set_theme))
         .route("/presence", get(get_presence).put(set_presence))
@@ -190,7 +191,8 @@ impl From<BoardRefused> for Refused {
 impl From<ExtensionRefused> for Refused {
     fn from(error: ExtensionRefused) -> Self {
         let status = match &error {
-            ExtensionRefused::Unknown => StatusCode::NOT_FOUND,
+            ExtensionRefused::Unknown | ExtensionRefused::CardGone => StatusCode::NOT_FOUND,
+            ExtensionRefused::Busy => StatusCode::SERVICE_UNAVAILABLE,
             ExtensionRefused::Outdated | ExtensionRefused::TooMany => StatusCode::CONFLICT,
             ExtensionRefused::Load(_) => StatusCode::UNPROCESSABLE_ENTITY,
             ExtensionRefused::Store(_) => {
@@ -597,6 +599,18 @@ async fn remove_extension(
 ) -> Result<StatusCode, Refused> {
     api.visitor(&headers).await?.admin()?;
     api.hub.uninstall(&extension(id)?).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Ouvert aux membres : l'extension garde les seuls droits donnés par un administrateur.
+async fn tap_card(
+    State(api): State<Api>,
+    UrlPath((id, card, button)): UrlPath<(String, String, String)>,
+    headers: HeaderMap,
+) -> Result<StatusCode, Refused> {
+    api.visitor(&headers).await?;
+    let named = |id| CardId::try_from(id).map_err(|_| ExtensionRefused::CardGone);
+    api.hub.extensions.tap(&extension(id)?, named(card)?, named(button)?)?;
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -2,6 +2,7 @@
 
 use std::cell::Cell;
 
+use rusty_home::extension::cards::{Button, Card, Line, Refusal as Hidden, show};
 use rusty_home::extension::home::{devices, place, send, states};
 use rusty_home::extension::host::{Level, log, save, saved, wake_in};
 use rusty_home::extension::network::{Method, Refusal, Request, fetch};
@@ -37,6 +38,7 @@ impl Guest for Trial {
     fn handle(event: Event) {
         match event {
             Event::Timer => answer(42),
+            Event::Tapped(tap) => answer(if tap.card == "a" && tap.button == "ok" { 61 } else { 0 }),
             Event::Answered(answered) => match answered.response {
                 Ok(response) => {
                     let named = response.headers.iter().any(|header| header.name == "x-trial");
@@ -88,6 +90,22 @@ impl Guest for Trial {
                     let known = saved().len();
                     assert!(save(&vec![7; known + 1]) && !save(&vec![7; 65 * 1024]));
                     answer(known);
+                }
+                "cards" => {
+                    let card = |id: &str, title: &str| Card {
+                        id: id.into(),
+                        title: title.into(),
+                        lines: vec![Line { label: "Essai".into(), value: "réussi".into(), important: true }],
+                        buttons: vec![Button { id: "ok".into(), label: "D'accord".into() }],
+                    };
+                    show(&[card("a", "Essai")]).unwrap();
+                    let refused = [
+                        show(&[card("A", "Essai")]) == Err(Hidden::InvalidId),
+                        show(&[card("a", " ")]) == Err(Hidden::Empty),
+                        show(&[card("a", &"a".repeat(61))]) == Err(Hidden::TooLong),
+                        show(&vec![card("a", "Essai"); 7]) == Err(Hidden::TooMany),
+                    ];
+                    answer(refused.into_iter().filter(|refused| *refused).count());
                 }
                 "wake" => wake_in(1),
                 "loop" => loop {
