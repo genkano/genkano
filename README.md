@@ -179,10 +179,13 @@ GitHub vérifie à chaque envoi que le programme réel reste sous ces limites, a
 
 | Mesure | Objectif de la v1 | Limite vérifiée | Mesuré |
 | --- | --- | --- | --- |
-| Mémoire, au plus | 100 Mo | 30 Mo | 15 Mo |
+| Mémoire, au plus | 100 Mo | 50 Mo | 19 Mo, 44 Mo sur GitHub |
+| dont mémoire propre | aucun | 20 Mo | 9 Mo, 11 Mo sur GitHub |
 | Du lancement à l'écran complet | 2 s | 500 ms | 8 ms |
 | De l'appui à l'envoi de la commande, p95 | 20 ms | 5 ms | 0,2 ms |
 | De l'appui à la confirmation affichée, p95 | aucun | 10 ms | 0,3 ms |
+
+La mémoire propre est celle que le système ne peut pas reprendre. Le reste est surtout une copie du programme, que certains noyaux chargent en entier. Une extension en marche s'ajoute à ces mesures.
 
 Vérifier un mot de passe prend 46 Mo de plus pendant un court instant.
 
