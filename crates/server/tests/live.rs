@@ -77,6 +77,9 @@ async fn accounts_protect_the_home() {
     }
     assert_eq!(http(&url, "POST", "scenes/1/run", "", &json!(null)).await.0, 401);
     assert_eq!(http(&url, "POST", "scenes/1/run", &member, &json!(null)).await.0, 404);
+    assert_eq!(http(&url, "POST", "automations/trial", "", &json!({})).await.0, 401);
+    assert_eq!(http(&url, "POST", "automations/trial", &member, &json!({})).await.0, 403);
+    assert_eq!(http(&url, "POST", "automations/trial", &admin, &json!({})).await.0, 422);
     assert_eq!(http(&url, "GET", "automations/1/traces", "", &json!(null)).await.0, 401);
     assert_eq!(http(&url, "GET", "automations/1/traces", &member, &json!(null)).await.0, 404);
     assert_eq!(http(&url, "PUT", "presence", "", &json!({"home": false})).await.0, 401);

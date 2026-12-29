@@ -7,8 +7,8 @@ use std::time::Duration;
 use jiff::Timestamp;
 use rusqlite::OptionalExtension;
 use rusty_home_automation::{
-    Automation, AutomationId, Calendar, Effect, Engine, Now, Origin, Pending, Place, Scene, SceneCommand, SceneId,
-    Skip, Trace,
+    Automation, AutomationId, Calendar, Effect, Engine, House, Now, Origin, Pending, Place, Scene, SceneCommand,
+    SceneId, Skip, Trace, Trial, Unplayable,
 };
 use rusty_home_model::{Command, DeviceId};
 use serde::Serialize;
@@ -278,6 +278,8 @@ pub(crate) enum ChangeRefused {
     UnknownScene,
     #[error("L'automatisation « {0} » utilise cette scène.")]
     SceneUsed(String),
+    #[error(transparent)]
+    Unplayable(#[from] Unplayable),
     #[error("Le changement n'a pas pu être enregistré sur le disque.")]
     Store(#[from] StoreError),
 }
@@ -312,6 +314,17 @@ impl Hub {
     /// Lit les dernières traces d'une automatisation, la plus récente d'abord.
     pub(crate) fn traces(&self, id: i64) -> Option<Vec<Trace>> {
         Some(self.world().engine.traces(AutomationId(id))?.rev().cloned().collect())
+    }
+
+    /// Joue une automatisation sur une copie de la maison, sans rien envoyer.
+    pub(crate) fn play(&self, trial: Trial) -> Result<Trace, ChangeRefused> {
+        let world = self.world();
+        let refusal = |device: &DeviceId, command| match world.accepts(device, command) {
+            Err(reason) => Some(reason),
+            Ok(()) if world.available(device) == Some(false) => Some("l'appareil ne répond pas en ce moment".into()),
+            Ok(()) => None,
+        };
+        Ok(world.engine.play(trial, Timestamp::now(), &*world, refusal)?)
     }
 
     /// Enregistre une scène. Sans numéro, elle est nouvelle.

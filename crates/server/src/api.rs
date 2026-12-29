@@ -84,6 +84,7 @@ pub fn router(api: Api, interface: &Path) -> Router {
         .route("/matter/{address}", put(rename_matter).delete(remove_matter))
         .route("/automations", get(list_automations).post(add_automation))
         .route("/automations/{id}", put(change_automation).delete(remove_automation))
+        .route("/automations/trial", post(play_automation))
         .route("/automations/{id}/traces", get(list_traces))
         .route("/scenes", get(list_scenes).post(add_scene))
         .route("/scenes/{id}", put(change_scene).delete(remove_scene))
@@ -152,7 +153,7 @@ impl From<ChangeRefused> for Refused {
     fn from(error: ChangeRefused) -> Self {
         let status = match &error {
             ChangeRefused::Unknown => StatusCode::NOT_FOUND,
-            ChangeRefused::UnknownScene => StatusCode::UNPROCESSABLE_ENTITY,
+            ChangeRefused::UnknownScene | ChangeRefused::Unplayable(_) => StatusCode::UNPROCESSABLE_ENTITY,
             ChangeRefused::SceneUsed(_) => StatusCode::CONFLICT,
             ChangeRefused::Store(_) => {
                 tracing::error!(?error, "changement non enregistré");
@@ -428,6 +429,12 @@ async fn list_traces(
 ) -> Result<Response, Refused> {
     api.visitor(&headers).await?;
     Ok(json(&api.hub.traces(id).ok_or(ChangeRefused::Unknown)?))
+}
+
+/// Réservé à qui peut enregistrer l'automatisation ensuite.
+async fn play_automation(State(api): State<Api>, headers: HeaderMap, body: Bytes) -> Result<Response, Refused> {
+    api.visitor(&headers).await?.admin()?;
+    Ok(json(&api.hub.play(read(&body)?)?))
 }
 
 async fn list_scenes(State(api): State<Api>, headers: HeaderMap) -> Result<Response, Refused> {

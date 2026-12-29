@@ -95,3 +95,11 @@ export function outcomeText({ outcome, steps }: Trace): string {
 	if (failed === 0) return OUTCOMES[outcome];
 	return `${OUTCOMES[outcome]}, ${failed} ${failed > 1 ? 'ordres sans effet' : 'ordre sans effet'}`;
 }
+
+/** Le résultat d'un essai, en une ligne. */
+export function trialText({ outcome, steps }: Trace): string {
+	if (outcome === 'blocked') return 'Il ne se passerait rien, une condition manque';
+	const failed = steps.reduce((sum, { problems = [] }) => sum + problems.length, 0);
+	if (failed === 0) return 'Tout se passerait bien';
+	return `${failed} ${failed > 1 ? 'ordres resteraient' : 'ordre resterait'} sans effet`;
+}

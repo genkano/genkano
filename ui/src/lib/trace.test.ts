@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { newAutomation } from './automation';
 import demo from './demo/home.json';
 import type { Action, Automation, Snapshot, Trace } from './model';
-import { cause, numbered, outcomeText, stepLines, verdictLines } from './trace';
+import { cause, numbered, outcomeText, stepLines, trialText, verdictLines } from './trace';
 
 const names = { home: (demo as unknown as Snapshot).home, scenes: [] };
 const lamp = (value: boolean): Action => ({
@@ -93,4 +93,10 @@ it('une condition fausse montre la valeur trouvée', () => {
 it('la cause est le déclencheur, ou un redémarrage', () => {
 	expect(cause(automation, trace, names)).toBe('Quand il est 07:00');
 	expect(cause(automation, { ...trace, trigger: null }, names)).toContain('redémarrage');
+});
+
+it('un essai dit ce qui se passerait', () => {
+	expect(trialText(trace)).toBe('1 ordre resterait sans effet');
+	expect(trialText({ ...trace, steps: [] })).toBe('Tout se passerait bien');
+	expect(trialText({ ...trace, outcome: 'blocked', steps: [] })).toContain('rien');
 });

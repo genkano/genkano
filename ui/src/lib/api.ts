@@ -17,6 +17,25 @@ export async function request(
 	}
 }
 
+/** Pose une question au serveur. Rend sa réponse, ou le problème à montrer. */
+export async function ask<T>(
+	path: string,
+	body: unknown
+): Promise<{ answer: T } | { problem: string }> {
+	try {
+		const response = await fetch(`/api/v1/${path}`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify(body),
+			signal: AbortSignal.timeout(PATIENCE)
+		});
+		if (response.ok) return { answer: (await response.json()) as T };
+		return { problem: (await response.text()) || 'Le serveur a refusé la demande.' };
+	} catch {
+		return { problem: 'Le serveur ne répond pas.' };
+	}
+}
+
 /** Au-delà, le réseau est sans doute coupé. */
 const PATIENCE = 10_000;
 

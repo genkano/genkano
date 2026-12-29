@@ -3,11 +3,11 @@
 	import { page } from '$app/state';
 	import { read } from '#lib/api.ts';
 	import Icon from '#lib/components/Icon.svelte';
-	import Verdicts from '#lib/components/Verdicts.svelte';
+	import TraceStory from '#lib/components/TraceStory.svelte';
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import { moment } from '#lib/format.ts';
 	import type { Automation, Numbered, Scene, Trace } from '#lib/model.ts';
-	import { cause, outcomeText, stepLines, verdictLines } from '#lib/trace.ts';
+	import { outcomeText } from '#lib/trace.ts';
 
 	const REFRESH = 3000;
 
@@ -46,7 +46,6 @@
 		}
 	}
 
-	const precise = new Intl.DateTimeFormat('fr', { timeStyle: 'medium' });
 	const now = () => new Date();
 </script>
 
@@ -70,8 +69,6 @@
 		{/if}
 		<ol>
 			{#each traces as trace, index (trace.id)}
-				{const steps = $derived(stepLines(automation, trace.steps, names))}
-				{const until = $derived(trace.steps.at(-1)?.until_ms)}
 				<li>
 					<details open={index === 0}>
 						<summary>
@@ -80,31 +77,7 @@
 								{moment(trace.at_ms, now())}
 							</time>
 						</summary>
-						<div class="story">
-							<p>{cause(automation, trace, names)}.</p>
-							{#if trace.conditions.length > 0}
-								<Verdicts lines={verdictLines(automation.conditions, trace.conditions, names)} />
-							{/if}
-							{#if steps.length > 0}
-								<ol class="steps">
-									{#each steps as step, index (index)}
-										<li>
-											<time>{precise.format(step.at_ms)}</time>
-											<div>
-												{step.text}
-												{#if step.lines.length > 0}<Verdicts lines={step.lines} />{/if}
-												{#each step.problems as problem, index (index)}
-													<strong class="problem">{problem}</strong>
-												{/each}
-											</div>
-										</li>
-									{/each}
-								</ol>
-							{/if}
-							{#if trace.outcome === 'running' && until}
-								<p>La suite à {precise.format(until)}.</p>
-							{/if}
-						</div>
+						<TraceStory {automation} {trace} {names} />
 					</details>
 				</li>
 			{/each}
@@ -166,39 +139,6 @@
 
 	time {
 		font-variant-numeric: tabular-nums;
-	}
-
-	.story {
-		display: grid;
-		gap: var(--space-4);
-		padding-bottom: var(--space-5);
-	}
-
-	.steps {
-		display: grid;
-		gap: var(--space-3);
-	}
-
-	.steps li {
-		display: flex;
-		gap: var(--space-4);
-	}
-
-	.steps time {
-		flex: 0 0 4.75rem;
-	}
-
-	.steps li div {
-		display: grid;
-		gap: var(--space-1);
-		min-width: 0;
-	}
-
-	.problem {
-		padding: var(--space-1) var(--space-3);
-		border-radius: var(--radius);
-		background: var(--alarm);
-		color: var(--on-alarm);
 	}
 
 	strong,

@@ -96,6 +96,7 @@ curl http://127.0.0.1:8420/api/v1/automations --data '{
 | --- | --- |
 | `automations`, `automations/{numéro}` | Lire, ajouter (`POST`), remplacer (`PUT`) ou effacer (`DELETE`) une automatisation |
 | `automations/{numéro}/traces` | Ce qu'elle a fait ou non, et pourquoi, du plus récent au plus ancien. Les 20 derniers lancements et les 20 derniers refus sont gardés en mémoire, jusqu'au prochain arrêt du serveur |
+| `automations/trial` | Joue une automatisation sans rien envoyer (`POST`) : `{"automation": {…}, "trigger": 0, "time": "22:30", "forced": false}`. La réponse est une trace |
 | `scenes`, `scenes/{numéro}` | De même pour une scène : `{"name": "Film", "commands": [{"device": "salon.plafonnier", "command": "set_brightness", "value": 20}]}` |
 | `scenes/{numéro}/run` | Applique la scène (`POST`), ouvert aux membres |
 | `place` | L'endroit de la maison (`PUT`) : `{"latitude": 48.86, "longitude": 2.35, "time_zone": "Europe/Paris"}` |

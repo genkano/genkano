@@ -9,6 +9,7 @@ use crate::definition::{Action, Automation, Condition, Mode, Trigger};
 use crate::pending::{Alarm, Paused, Pending};
 use crate::scene::{Scene, SceneId};
 use crate::trace::{Done, Origin, Outcome, Problem, Trace, Traces, Verdict};
+use crate::trial::{self, Trial, Unplayable};
 
 /// Au-delà de `BURST` lancements en `BURST_MS`, deux automatisations se
 /// répondent sans fin.
@@ -78,10 +79,10 @@ pub enum Effect {
 }
 
 /// Ce que consulte une exécution.
-struct Around<'a, H> {
-    house: &'a H,
-    calendar: &'a Calendar,
-    now: Now,
+pub(crate) struct Around<'a, H> {
+    pub house: &'a H,
+    pub calendar: &'a Calendar,
+    pub now: Now,
 }
 
 /// Une étape, une fois les « si » mis à plat. Une exécution se résume ainsi à
@@ -172,7 +173,7 @@ enum Change<'a> {
 }
 
 /// Le prochain passage d'un horaire, ou `None` pour un autre déclencheur.
-fn next_passage(trigger: &Trigger, calendar: &Calendar, after: Timestamp) -> Option<Timestamp> {
+pub(crate) fn next_passage(trigger: &Trigger, calendar: &Calendar, after: Timestamp) -> Option<Timestamp> {
     match trigger {
         Trigger::Time { at, days } => calendar.next_time(*at, days, after),
         Trigger::Sun { event, offset_min, days } => calendar.next_sun(*event, *offset_min, days, after),
@@ -243,28 +244,28 @@ impl Watch {
 }
 
 /// Une exécution en attente.
-struct Run {
-    trace: u64,
-    step: usize,
-    wake: Alarm,
+pub(crate) struct Run {
+    pub trace: u64,
+    pub step: usize,
+    pub wake: Alarm,
 }
 
-struct Loaded {
+pub(crate) struct Loaded {
     automation: Automation,
     steps: Vec<(usize, Step)>,
     watches: Vec<Watch>,
-    runs: Vec<Run>,
+    pub runs: Vec<Run>,
     /// Déclenchements gardés pour plus tard, en mode `Queued`.
     waiting: usize,
     /// Les derniers lancements.
     starts: VecDeque<u64>,
     /// L'excès de lancements est déjà annoncé.
     overrun: bool,
-    traces: Traces,
+    pub traces: Traces,
 }
 
 impl Loaded {
-    fn new(automation: Automation, around: &Around<'_, impl House>) -> Self {
+    pub fn new(automation: Automation, around: &Around<'_, impl House>) -> Self {
         let mut steps = Vec::new();
         flatten(&automation.actions, &mut steps, &mut 0);
         let watches = automation.triggers.iter().map(|trigger| Watch::new(trigger, around)).collect();
@@ -314,6 +315,25 @@ impl Loaded {
         }
     }
 
+    /// Lance un déclencheur pour un essai. `forced` passe outre les conditions.
+    pub fn play(
+        &mut self,
+        id: AutomationId,
+        index: usize,
+        forced: bool,
+        around: &Around<'_, impl House>,
+        out: &mut Vec<Effect>,
+    ) {
+        let mut conditions = Vec::new();
+        self.automation.conditions.iter().for_each(|condition| explain(condition, around, &mut conditions));
+        let allowed = forced || decide(&self.automation.conditions, around, false) == Some(true);
+        let outcome = if allowed { Outcome::Running } else { Outcome::Blocked };
+        let trace = self.traces.add(around.now.wall, Some(index), conditions, outcome);
+        if allowed {
+            self.advance(id, trace, 0, around, out);
+        }
+    }
+
     fn start(&mut self, id: AutomationId, trace: u64, around: &Around<'_, impl House>, out: &mut Vec<Effect>) {
         let now_ms = around.now.ms;
         while self.starts.front().is_some_and(|&start| start + BURST_MS <= now_ms) {
@@ -339,7 +359,7 @@ impl Loaded {
     }
 
     /// Suit les étapes jusqu'à la prochaine attente ou la fin.
-    fn advance(
+    pub fn advance(
         &mut self,
         id: AutomationId,
         trace: u64,
@@ -549,6 +569,18 @@ impl Engine {
     /// récente, ou `None` si elle n'existe pas. Un redémarrage les oublie.
     pub fn traces(&self, id: AutomationId) -> Option<impl DoubleEndedIterator<Item = &Trace>> {
         self.loaded.get(&id).map(|loaded| loaded.traces.iter())
+    }
+
+    /// Joue une automatisation sans rien envoyer ni garder, et raconte la suite.
+    /// `refusal` dit pourquoi un appareil n'exécuterait pas une commande.
+    pub fn play(
+        &self,
+        trial: Trial,
+        now: Timestamp,
+        house: &impl House,
+        refusal: impl Fn(&DeviceId, Command) -> Option<String>,
+    ) -> Result<Trace, Unplayable> {
+        trial::play(trial, now, &self.calendar, house, refusal)
     }
 
     /// Note qu'un ordre est resté sans effet.
@@ -1201,5 +1233,55 @@ mod tests {
         let resumed = traces(&scene);
         assert_eq!(outcomes(&scene), [Outcome::Finished, Outcome::Finished]);
         assert!(resumed.iter().all(|trace| trace.trigger.is_none()));
+    }
+
+    fn play(scene: &Stage, automation: &Value, more: Value) -> Result<Trace, Unplayable> {
+        let mut trial = json!({"automation": automation, "trigger": 0});
+        trial.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        let trial: Trial = serde_json::from_value(trial).unwrap();
+        let refusal = |device: &DeviceId, _: Command| (device.as_str() == "absent").then(|| "absent".to_owned());
+        scene.engine.play(trial, scene.now().wall, &scene.house, refusal)
+    }
+
+    fn done(trace: &Trace) -> Vec<(usize, i64)> {
+        trace.steps.iter().map(|done| (done.action, (done.at_ms - trace.at_ms) / 1000)).collect()
+    }
+
+    #[test]
+    fn a_trial_plays_everything_and_changes_nothing() {
+        let mut scene = Stage::at("2026-01-05T06:00:00Z");
+        scene.state("lampe", State::Power(false));
+        let choice = json!({"do": "if", "condition": is("lampe", "power", true), "then": [turn("absent", true)]});
+        let wait = json!({"do": "wait", "seconds": 7200});
+        let actions = json!([turn("lampe", true), choice, wait, choice, wait]);
+        let automation = on_press(json!({"type": "restart"}), json!([]), actions);
+        let trace = play(&scene, &automation, json!({})).unwrap();
+        // L'ordre n'est suivi d'effet qu'après l'attente, comme en vrai.
+        assert_eq!(done(&trace), [(0, 0), (1, 0), (3, 0), (4, 7200), (5, 7200), (6, 7200)]);
+        assert_eq!((trace.outcome, trace.steps[4].problems.len()), (Outcome::Finished, 1));
+        assert_eq!(scene.house.state(&id("lampe"), Capability::Power), Some(State::Power(false)));
+        assert!(scene.engine.automations().next().is_none());
+    }
+
+    #[test]
+    fn a_trial_sets_the_cause_and_the_time() {
+        let mut scene = Stage::at("2026-01-05T06:00:00Z");
+        let place = json!({"latitude": 48.8566, "longitude": 2.3522, "time_zone": "Europe/Paris"});
+        scene.engine.set_calendar(Calendar::from(&serde_json::from_value::<crate::Place>(place).unwrap()), scene.now());
+        let test = json!({"comparison": "above", "capability": "temperature", "value": 250});
+        let mut automation = on_motion(Value::Null);
+        automation["triggers"] = json!([{"on": "state", "device": "climat", "test": test}]);
+        automation["conditions"] = json!([{"if": "time", "after": "22:00", "before": "23:00"}]);
+        assert_eq!(play(&scene, &automation, json!({})).unwrap().outcome, Outcome::Blocked);
+        let forced = play(&scene, &automation, json!({"forced": true})).unwrap();
+        assert_eq!((forced.outcome, forced.conditions[0].held), (Outcome::Finished, Some(false)));
+        let evening = play(&scene, &automation, json!({"time": "22:30"})).unwrap();
+        assert_eq!(evening.outcome, Outcome::Finished);
+        assert_eq!(evening.at_ms, "2026-01-05T21:30:00Z".parse::<Timestamp>().unwrap().as_millisecond());
+        assert_eq!(play(&scene, &automation, json!({"trigger": 4})), Err(Unplayable::NoTrigger));
+
+        automation["triggers"] = json!([{"on": "sun", "event": "sunset"}]);
+        scene.engine.set_calendar(Calendar::system(), scene.now());
+        assert_eq!(play(&scene, &automation, json!({})), Err(Unplayable::NoPassage));
     }
 }

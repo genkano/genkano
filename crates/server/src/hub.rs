@@ -377,11 +377,7 @@ impl Hub {
     ) -> Result<(), String> {
         let checked = {
             let world = self.world();
-            let checked = match world.home.device(&device) {
-                Some(known) => known.accepts(command).map_err(|error| error.to_string()),
-                None => Err(format!("l'appareil {device} n'existe pas")),
-            };
-            checked.map(|()| world.sources.get(&device).copied())
+            world.accepts(&device, command).map(|()| world.sources.get(&device).copied())
         };
         let source = checked?;
         let numbered = |next| {
@@ -448,6 +444,14 @@ impl World {
         let result = work(&mut engine, self);
         self.engine = engine;
         result
+    }
+
+    /// Vérifie qu'un appareil sait exécuter une commande, ou explique le refus.
+    pub(crate) fn accepts(&self, device: &DeviceId, command: Command) -> Result<(), String> {
+        match self.home.device(device) {
+            Some(known) => known.accepts(command).map_err(|error| error.to_string()),
+            None => Err(format!("l'appareil {device} n'existe pas")),
+        }
     }
 
     fn snapshot(&self) -> Utf8Bytes {

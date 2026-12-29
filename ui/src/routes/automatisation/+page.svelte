@@ -19,6 +19,7 @@
 	import NumberWord from '#lib/editor/NumberWord.svelte';
 	import Parts from '#lib/editor/Parts.svelte';
 	import TriggerPart from '#lib/editor/TriggerPart.svelte';
+	import TrialPart from '#lib/editor/TrialPart.svelte';
 	import Word from '#lib/editor/Word.svelte';
 	import type { Automation, Mode, Numbered, Scene } from '#lib/model.ts';
 
@@ -126,6 +127,8 @@
 					/>
 				{/if}
 			</p>
+
+			<TrialPart {draft} {scenes} />
 		</EditorPage>
 	{:else if problem}
 		<p role="alert">{problem} <a href="/automatisations/">Retour aux automatisations</a></p>
