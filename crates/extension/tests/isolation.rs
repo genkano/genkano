@@ -16,7 +16,7 @@ use support::{guest, replaced};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
-use tokio::time::{Instant, timeout};
+use tokio::time::{Instant, sleep, timeout};
 
 fn id(text: &str) -> DeviceId {
     DeviceId::new(text).unwrap()
@@ -177,6 +177,24 @@ async fn an_extension_sees_and_does_only_what_was_accepted() {
     assert_eq!(trial.received().await, ("answer".into(), Command::SetBrightness(Percent::new(61).unwrap())));
     trial.press("wake");
     assert_eq!(trial.received().await, ("answer".into(), Command::SetBrightness(Percent::new(42).unwrap())));
+}
+
+#[tokio::test]
+#[ignore = "demande la cible wasm32-wasip2"]
+async fn a_quiet_extension_answers_at_once() {
+    let mut trial = Trial::start(&Runtime::new().unwrap(), false).await;
+    trial.running().await;
+    let mut delays = Vec::new();
+    for _ in 0..21 {
+        // La maison est calme entre deux évènements.
+        sleep(Duration::from_millis(20)).await;
+        let sent = Instant::now();
+        trial.answer("count").await;
+        delays.push(sent.elapsed());
+    }
+    delays.sort();
+    // Une pause du moteur dure 10 ms.
+    assert!(delays[10] < Duration::from_millis(8), "délai médian : {:?}", delays[10]);
 }
 
 #[tokio::test]

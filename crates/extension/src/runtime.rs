@@ -294,6 +294,9 @@ impl Instance {
     }
 
     async fn handle(&mut self, event: types::Event) -> Result<(), Failure> {
+        // Le temps passé à attendre ne compte pas : sans cela, chaque évènement
+        // commencerait par une pause.
+        self.store.set_epoch_deadline(2);
         let _beating = self.pulse.beat();
         finished(timeout(EVENT_TIME, self.extension.call_handle(&mut self.store, &event)).await)
     }
