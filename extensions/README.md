@@ -97,6 +97,17 @@ Un appui arrive dans `Event::Tapped`, avec l'identifiant de la carte et celui du
 
 `crates/extension/wit/extension.wit` décrit toute l'interface. Les températures sont en dixièmes de degré.
 
+## Signer
+
+Une signature prouve que deux versions viennent du même auteur. Une fois une extension signée installée, Rusty Home refuse une mise à jour sans signature ou signée par une autre clé. À la racine du dépôt :
+
+```sh
+cargo run --release -p rusty-home-extension --bin sign-extension -- new-key auteur.key
+cargo run --release -p rusty-home-extension --bin sign-extension -- sign auteur.key mon-extension.wasm
+```
+
+`new-key` se lance une seule fois. Garder ce fichier secret, hors du dépôt, avec une copie : sans lui, les personnes doivent retirer l'extension pour installer la suite. Publier l'empreinte affichée permet à chacun de la comparer avec celle de l'écran `/extensions/`. La signature ne dit pas qui est l'auteur, ni si l'extension est honnête.
+
 ## Ce qu'il faut savoir
 
 - `start` a 10 secondes, chaque évènement 2 secondes. Pour attendre, `wake_in` envoie `Event::Timer` plus tard. Un nouvel appel remplace le précédent.

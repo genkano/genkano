@@ -9,10 +9,12 @@ mod convert;
 mod manifest;
 mod network;
 mod runtime;
+mod signature;
 mod supervisor;
 
 pub use cards::{Card, CardId};
 pub use manifest::{Devices, ExtensionId, Grant, InvalidManifest, Manifest, Permissions};
 pub use network::{Address, InvalidAddress};
 pub use runtime::{Failure, House, LoadError, MAX_PROGRAM, Program, Refusal, Runtime, SeenDevice, SeenRoom};
+pub use signature::{Author, SigningKey};
 pub use supervisor::{Extension, Health};

@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
 use rusty_home_extension::{
-    Card, CardId, Extension, ExtensionId, Failure, Grant, Health, House, LoadError, Manifest, Permissions, Program,
-    Refusal, Runtime, SeenDevice, SeenRoom,
+    Author, Card, CardId, Extension, ExtensionId, Failure, Grant, Health, House, LoadError, Manifest, Permissions,
+    Program, Refusal, Runtime, SeenDevice, SeenRoom,
 };
 use rusty_home_model::{Command, Device, DeviceId, DeviceStates, Event};
 use serde::{Deserialize, Serialize};
@@ -58,6 +58,10 @@ pub(crate) enum ExtensionRefused {
     Unknown,
     #[error("Cette extension demande d'autres permissions que celles acceptées. Relis-les.")]
     Outdated,
+    #[error(
+        "Cette version n'est pas signée par l'auteur de celle installée. Demande-lui le bon fichier, ou retire d'abord l'extension."
+    )]
+    OtherAuthor,
     #[error("Il y a déjà {MAX_EXTENSIONS} extensions. Retires-en une d'abord.")]
     TooMany,
     #[error("Installation refusée : {0}.")]
@@ -92,6 +96,8 @@ enum Status {
 pub(crate) struct Shown {
     #[serde(flatten)]
     manifest: Manifest,
+    /// L'empreinte de son auteur, ou rien si elle n'est pas signée.
+    author: Option<Author>,
     /// L'accord donné, peut-être à une version plus ancienne.
     granted: Option<Grant>,
     enabled: bool,
@@ -129,6 +135,7 @@ impl Installed {
         };
         Shown {
             manifest: self.program.manifest().clone(),
+            author: self.program.author(),
             granted: self.granted.clone(),
             enabled: self.enabled,
             status,
@@ -215,6 +222,10 @@ impl Hub {
         let known = {
             let all = self.extensions.all();
             match all.get(&id) {
+                // Une première signature est acceptée : rien ne la contredit.
+                Some(known) if known.program.author().is_some() && known.program.author() != program.author() => {
+                    return Err(ExtensionRefused::OtherAuthor);
+                }
                 Some(known) => Some((known.granted.clone(), known.enabled, Arc::clone(&known.memory))),
                 None if all.len() >= MAX_EXTENSIONS => return Err(ExtensionRefused::TooMany),
                 None => None,
@@ -499,6 +510,7 @@ mod tests {
     use std::time::Duration;
 
     use axum::extract::ws::Utf8Bytes;
+    use rusty_home_extension::SigningKey;
     use rusty_home_model::{Capability, Celsius, EventKind, Home, Percent, State};
     use serde_json::json;
     use tokio::time::{sleep, timeout};
@@ -621,6 +633,21 @@ mod tests {
         let curious = support::replaced(&guest, r#""temperature""#, r#""illuminance""#);
         assert_eq!(hub.install(curious).await.unwrap().status, Status::ToAccept);
         hub.install(guest).await.unwrap();
+        reaches(&hub, "running").await;
+
+        // Une fois signée, elle ne change plus d'auteur.
+        let key = || SigningKey::read(&SigningKey::generate().unwrap()).unwrap();
+        let (mine, other) = (key(), key());
+        let unsigned = support::guest();
+        let signed = hub.install(mine.sign(&unsigned)).await.unwrap();
+        assert_eq!(signed.author, mine.author());
+        for foreign in [unsigned.clone(), other.sign(&unsigned)] {
+            assert!(matches!(hub.install(foreign).await, Err(ExtensionRefused::OtherAuthor)));
+        }
+        let mut altered = mine.sign(&unsigned);
+        *altered.last_mut().unwrap() ^= 1;
+        assert!(matches!(hub.install(altered).await, Err(ExtensionRefused::Load(LoadError::Altered))));
+        hub.install(mine.sign(&support::replaced(&unsigned, "0.1.0", "0.1.2"))).await.unwrap();
         reaches(&hub, "running").await;
 
         assert_eq!(hub.choose(&id, choice(asked, false)).await.unwrap().status, Status::Stopped);

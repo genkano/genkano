@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 reqwest.workspace = true
+ring.workspace = true
 rustls.workspace = true
 rusty-home-model.workspace = true
 serde.workspace = true

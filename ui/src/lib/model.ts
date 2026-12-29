@@ -382,6 +382,8 @@ export type Extension = {
 	name: string;
 	version: string;
 	description: string;
+	/** L’empreinte de son auteur, ou `null` si elle n’est pas signée. */
+	author: string | null;
 	permissions: Permissions;
 	/** Le dernier accord donné, peut-être à une version plus ancienne. */
 	granted: { permissions: Permissions; devices: Entrusted } | null;

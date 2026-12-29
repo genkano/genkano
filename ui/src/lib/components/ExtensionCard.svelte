@@ -226,7 +226,15 @@
 				{/if}
 			</div>
 		{/if}
-		<p class="version">Version {extension.version}</p>
+		<p class="version">
+			Version {extension.version}.
+			{#if extension.author}
+				Signée, empreinte de l’auteur : {extension.author}. Les mises à jour d’un autre auteur sont
+				refusées.
+			{:else}
+				Sans signature : rien ne prouve qui l’a écrite, ni qui écrira ses mises à jour.
+			{/if}
+		</p>
 	{:else}
 		<div class="buttons">
 			<Button

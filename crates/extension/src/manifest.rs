@@ -212,7 +212,7 @@ impl TryFrom<RawManifest> for Manifest {
 
 impl Manifest {
     /// Lit la fiche écrite dans un programme, sans l'exécuter.
-    pub(crate) fn within(program: &[u8]) -> Result<Self, String> {
+    pub fn within(program: &[u8]) -> Result<Self, String> {
         let mut found = None;
         for part in wasmparser::Parser::new(0).parse_all(program) {
             if let wasmparser::Payload::CustomSection(section) =

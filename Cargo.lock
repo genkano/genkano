@@ -1954,6 +1954,7 @@ version = "0.1.0"
 dependencies = [
  "rcgen",
  "reqwest",
+ "ring",
  "rustls",
  "rustls-pki-types",
  "rusty-home-model",

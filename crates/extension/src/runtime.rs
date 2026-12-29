@@ -10,6 +10,7 @@ use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder, UpdateDea
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
 use crate::network::{Prepared, client, public_roots};
+use crate::signature::{self, Author};
 use crate::{Card, CardId, Grant, Manifest};
 use bindings::rusty_home::extension::{cards, home, host, network, types};
 
@@ -101,6 +102,9 @@ pub trait House: Send + Sync + 'static {
 /// L'extension ne peut pas être chargée.
 #[derive(Debug, Error)]
 pub enum LoadError {
+    /// Le programme a changé depuis sa signature.
+    #[error("sa signature ne correspond pas, le fichier a été modifié ou abîmé")]
+    Altered,
     /// Le fichier est trop gros.
     #[error("le programme dépasse {} Mo", MAX_PROGRAM / 1024 / 1024)]
     TooBig,
@@ -139,10 +143,16 @@ pub struct Runtime {
 #[derive(Clone)]
 pub struct Program {
     manifest: Manifest,
+    author: Option<Author>,
     ready: bindings::ExtensionPre<Guest>,
 }
 
 impl Program {
+    /// Qui a signé le programme, ou rien sans signature.
+    pub fn author(&self) -> Option<Author> {
+        self.author
+    }
+
     /// Qui elle est, et ce qu'elle demande.
     pub fn manifest(&self) -> &Manifest {
         &self.manifest
@@ -173,9 +183,10 @@ impl Runtime {
         let Self { engine, linker, .. } = self.clone();
         let compiled = tokio::task::spawn_blocking(move || {
             let manifest = Manifest::within(&program).map_err(|error| LoadError::Manifest(shortened(&error)))?;
+            let author = signature::author(&program).map_err(|_| LoadError::Altered)?;
             let component = Component::from_binary(&engine, &program).map_err(incompatible)?;
             let ready = linker.instantiate_pre(&component).and_then(bindings::ExtensionPre::new);
-            Ok(Program { manifest, ready: ready.map_err(incompatible)? })
+            Ok(Program { manifest, author, ready: ready.map_err(incompatible)? })
         });
         compiled.await.map_err(|error| LoadError::Incompatible(error.to_string()))?
     }

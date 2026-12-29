@@ -193,7 +193,9 @@ impl From<ExtensionRefused> for Refused {
         let status = match &error {
             ExtensionRefused::Unknown | ExtensionRefused::CardGone => StatusCode::NOT_FOUND,
             ExtensionRefused::Busy => StatusCode::SERVICE_UNAVAILABLE,
-            ExtensionRefused::Outdated | ExtensionRefused::TooMany => StatusCode::CONFLICT,
+            ExtensionRefused::Outdated | ExtensionRefused::OtherAuthor | ExtensionRefused::TooMany => {
+                StatusCode::CONFLICT
+            }
             ExtensionRefused::Load(_) => StatusCode::UNPROCESSABLE_ENTITY,
             ExtensionRefused::Store(_) => {
                 tracing::error!(?error, "extension non enregistrée");

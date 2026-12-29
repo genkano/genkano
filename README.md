@@ -151,6 +151,8 @@ Une extension est un seul fichier WebAssembly, avec sa fiche en JSON dans la sec
 
 Une extension peut montrer des cartes, à ajouter aux tableaux de bord. Elle n'en donne que les textes et les boutons : Rusty Home les dessine, et écrit toujours son nom dessus. Tous les membres de la maison les voient.
 
+Une extension signée ne se met à jour qu'avec un programme signé par la même clé. Une extension sans signature reste acceptée, et l'écran le dit.
+
 Elle joint seulement les serveurs écrits dans sa fiche. Une adresse d'Internet demande `https`, et son nom ne peut pas mener au réseau de la maison.
 
 ## Vérifier
