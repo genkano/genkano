@@ -237,6 +237,12 @@ export interface Curve {
 	points: [at_s: number, low: number, mean: number, high: number][];
 }
 
+/** Réponse de `/api/v1/energy` : l'énergie d'un appareil pour chaque durée demandée. */
+export interface Used {
+	device: string;
+	joules: number[];
+}
+
 /** Compare une valeur à une autre, de la même capacité. */
 export type Test = { comparison: 'equal' | 'above' | 'below' } & State;
 

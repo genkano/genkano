@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { CurveReader } from '#lib/curve.svelte.ts';
+	import { CurveReader } from '#lib/reader.svelte.ts';
 	import type { Card } from '#lib/model.ts';
 	import CurveView from './CurveView.svelte';
 

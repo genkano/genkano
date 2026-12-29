@@ -72,6 +72,9 @@ impl SimulatedHome {
             if let Some(heating) = heating(&known) {
                 known.set(heating);
             }
+            if switched_off(&known) {
+                known.set(State::Consumption(Watts::MIN));
+            }
             states.insert(device.id.clone(), known);
         }
         Ok(Self { home, states, sensors, offline: Vec::new(), rng, now_ms: start_ms, next_command: 1 })
@@ -143,6 +146,9 @@ impl SimulatedHome {
                 events.extend(self.report(device, state));
             }
             events.extend(self.report_heating(device));
+            if self.states.get(device).is_some_and(switched_off) {
+                events.extend(self.report(device, State::Consumption(Watts::MIN)));
+            }
             self.advance(&mut record, CommandStatus::Confirmed, &mut events);
         }
         Ok(events)
@@ -160,7 +166,11 @@ impl SimulatedHome {
         let Some((device, capability)) = self.sensors.get(index).cloned() else { return Vec::new() };
         let known = self.state(&device, capability).filter(|_| !self.offline.contains(&device));
         let Some(state) = known else { return Vec::new() };
-        let next = drift(state, &mut self.rng);
+        let off = self.states.get(&device).is_some_and(switched_off);
+        let next = match drift(state, &mut self.rng) {
+            State::Consumption(_) if off => State::Consumption(Watts::MIN),
+            next => next,
+        };
         let measured = self.report(&device, next);
         measured.into_iter().chain(self.report_heating(&device)).collect()
     }
@@ -201,6 +211,11 @@ impl SimulatedHome {
     }
 }
 
+/// Une prise éteinte ne consomme rien.
+fn switched_off(states: &DeviceStates) -> bool {
+    states.get(Capability::Power) == Some(State::Power(false)) && states.get(Capability::Consumption).is_some()
+}
+
 /// Un radiateur chauffe s'il n'est pas arrêté et qu'il fait trop froid.
 fn heating(states: &DeviceStates) -> Option<State> {
     let on = states.get(Capability::HeatingMode)? != State::HeatingMode(HeatingMode::Off);
@@ -235,7 +250,7 @@ fn drift(state: State, rng: &mut Rng) -> State {
             State::Humidity(Percent::try_from(step(value.get().into(), 2).clamp(25, 75)).unwrap_or(value))
         }
         State::Consumption(value) => {
-            State::Consumption(Watts::try_from(step(value.get().into(), 40).clamp(0, 2000)).unwrap_or(value))
+            State::Consumption(Watts::try_from(step(value.get().into(), 40).clamp(5, 400)).unwrap_or(value))
         }
         State::Occupancy(present) => State::Occupancy(!present),
         State::Contact(open) => State::Contact(!open),

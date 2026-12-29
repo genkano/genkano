@@ -122,6 +122,13 @@ describe.each([
 		expect(value, JSON.stringify(theme)).toBeGreaterThanOrEqual(least);
 	});
 
+	it('une barre de consommation se voit sur une carte', () => {
+		// « --used » suit « --action » : foncée le jour, lumineuse la nuit.
+		const used = night ? 'light' : 'on-light';
+		const { theme, value } = worst((color) => contrast(color(used), color('paper')));
+		expect(value, JSON.stringify(theme)).toBeGreaterThanOrEqual(3);
+	});
+
 	it('le nom d’une pièce à peine éclairée se lit', () => {
 		const { theme, value } = worst((color) =>
 			contrast(color('on-light'), mix(color('floor'), color('light'), MIN_LIGHT_SHARE / 100))

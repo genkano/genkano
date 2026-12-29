@@ -28,6 +28,9 @@
 	const connection = getConnection();
 	const { live, admin } = $derived(connection);
 	const troubled = $derived(membersOf(live).filter((node) => concerns(node).length > 0).length);
+	const measured = $derived(
+		live.home.devices.some(({ capabilities }) => capabilities.includes('consumption'))
+	);
 	const path = $derived(page.url.pathname);
 
 	const places = $derived.by(() => {
@@ -46,6 +49,8 @@
 					icon: 'device',
 					badge: troubled
 				},
+			measured && { href: '/energie/', name: 'Énergie', icon: 'energy' },
+			{ href: '/historique/', name: 'Historique', icon: 'history' },
 			admin && { href: '/plan/', name: 'Dessiner le plan', short: 'Dessiner', icon: 'draw' },
 			admin && { href: '/extensions/', name: 'Extensions', icon: 'extension' },
 			connection.account !== null && { href: '/comptes/', name: 'Comptes', icon: 'people' },
@@ -132,6 +137,8 @@
 	nav :global(.place > span:not(.badge)) {
 		overflow: hidden;
 		max-width: 100%;
+		/* Une ligne plus haute garde le bas des lettres. */
+		line-height: 1.3;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}

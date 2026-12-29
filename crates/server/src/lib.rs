@@ -4,6 +4,7 @@ mod accounts;
 mod api;
 mod automations;
 mod boards;
+mod energy;
 mod extensions;
 mod history;
 mod hub;

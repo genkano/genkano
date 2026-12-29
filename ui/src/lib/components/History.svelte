@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { CurveReader } from '#lib/curve.svelte.ts';
+	import { CurveReader } from '#lib/reader.svelte.ts';
 	import type { Measure } from '#lib/history.ts';
 	import { PERIODS } from '#lib/board.ts';
 	import type { Period } from '#lib/model.ts';

@@ -13,9 +13,9 @@ use serde::{Deserialize, Serialize};
 use tokio::time::{MissedTickBehavior, interval};
 
 use crate::Hub;
+use crate::energy::{HOUR_S, add_energy};
 use crate::store::{Store, StoreError};
 
-const HOUR_S: i64 = 60 * 60;
 const DAY_S: i64 = 24 * HOUR_S;
 /// La durée résumée par une ligne.
 pub(crate) const SLOT_S: i64 = 5 * 60;
@@ -59,7 +59,7 @@ pub(crate) struct Slot {
 }
 
 impl Slot {
-    fn mean(self) -> i64 {
+    pub(crate) fn mean(self) -> i64 {
         // Arrondi au plus proche, y compris sous zéro.
         (2 * self.sum + self.count).div_euclid(2 * self.count)
     }
@@ -162,9 +162,13 @@ fn write_slots(connection: &mut Connection, at_s: i64, slots: &Slots) -> Result<
             "INSERT OR REPLACE INTO measure (at_s, series, low, high, mean)
              SELECT ?3, id, ?4, ?5, ?6 FROM series WHERE device = ?1 AND capability = ?2",
         )?;
-        for ((device, capability), slot) in slots {
+        for (device, capability) in slots.keys() {
             let Some(name) = recorded(*capability) else { continue };
             series.execute((device.as_str(), name))?;
+        }
+        add_energy(&change, at_s, slots)?;
+        for ((device, capability), slot) in slots {
+            let Some(name) = recorded(*capability) else { continue };
             measure.execute((device.as_str(), name, at_s, slot.low, slot.high, slot.mean()))?;
         }
     }
@@ -189,6 +193,7 @@ impl Store {
         self.run(move |connection| {
             let change = connection.transaction()?;
             change.execute("DELETE FROM measure WHERE at_s < ?1", [now_s - KEEP_S])?;
+            change.execute("DELETE FROM energy WHERE at_s < ?1", [now_s - KEEP_S])?;
             // Les heures déjà résumées ne sont pas réécrites.
             let first: Option<i64> = change.query_row(
                 "SELECT min(at_s) FROM measure WHERE at_s < ?1 AND at_s % ?2 <> 0",
@@ -208,7 +213,11 @@ impl Store {
                     (first, detailed, HOUR_S),
                 )?;
             }
-            change.execute("DELETE FROM series WHERE id NOT IN (SELECT DISTINCT series FROM measure)", [])?;
+            change.execute(
+                "DELETE FROM series WHERE id NOT IN (SELECT DISTINCT series FROM measure)
+                 AND NOT EXISTS (SELECT 1 FROM energy WHERE series = id)",
+                [],
+            )?;
             Ok(change.commit()?)
         })
         .await

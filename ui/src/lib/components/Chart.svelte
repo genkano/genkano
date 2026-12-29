@@ -8,9 +8,23 @@
 		curve: Curve;
 		capability: MeasureCapability;
 		period: Period;
+		/** L'échelle, si elle est commune à plusieurs courbes. */
+		ticks?: number[];
+		/** Le moment montré par la souris, le doigt ou le clavier. */
+		at?: number;
+		/** Plus basse, sans le tableau des valeurs. */
+		small?: boolean;
 	}
 
-	let { label, curve, capability, period }: Props = $props();
+	let {
+		label,
+		curve,
+		capability,
+		period,
+		ticks: common,
+		at = $bindable(),
+		small = false
+	}: Props = $props();
 
 	const TOP = 16;
 	const BOTTOM = 28;
@@ -19,14 +33,13 @@
 
 	let width = $state(0);
 	let height = $state(0);
-	/** Le point montré par la souris, le doigt ou le clavier. */
-	let shown = $state<number>();
 
 	const points = $derived(curve.points);
-	const ticks = $derived(valueTicks(curve, capability));
+	const ticks = $derived(common?.length ? common : valueTicks(curve, capability));
 	const low = $derived(ticks[0]);
 	const high = $derived(ticks[ticks.length - 1]);
-	const point = $derived(shown === undefined ? undefined : points[shown]);
+	const index = $derived(points.findIndex(([start]) => start === at));
+	const point = $derived(points.at(index === -1 ? points.length : index));
 
 	const x = $derived((at_s: number) => {
 		const along = (at_s - curve.start_s) / (curve.end_s - curve.start_s);
@@ -57,7 +70,7 @@
 		points.forEach(([at_s], index) => {
 			if (Math.abs(x(at_s) - wanted) < Math.abs(x(points[best][0]) - wanted)) best = index;
 		});
-		shown = best;
+		at = points[best][0];
 	}
 
 	function read([at_s, , mean]: Curve['points'][number]) {
@@ -76,12 +89,12 @@
 	{/if}
 </p>
 
-<div class="chart" bind:clientWidth={width} bind:clientHeight={height}>
+<div class={['chart', { small }]} bind:clientWidth={width} bind:clientHeight={height}>
 	<svg
 		aria-hidden="true"
 		onpointermove={follow}
 		onpointerdown={follow}
-		onpointerleave={() => (shown = undefined)}
+		onpointerleave={() => (at = undefined)}
 	>
 		{#each ticks as value (value)}
 			<line class="grid" x1={LEFT} x2={width - RIGHT} y1={y(value)} y2={y(value)} />
@@ -92,7 +105,7 @@
 				<text class="time" x={x(at_s)} y={height - 6}>{label}</text>
 			{/if}
 		{/each}
-		{#each shapes as { line, range }, index (index)}
+		{#each shapes as { line, range }, part (part)}
 			<path class="range" d={range} />
 			<path class="line" d={line} />
 		{/each}
@@ -107,32 +120,32 @@
 		aria-valuetext={read(point ?? points[points.length - 1])}
 		min="0"
 		max={points.length - 1}
-		bind:value={() => shown ?? points.length - 1, (index) => (shown = index)}
-		onfocus={() => (shown ??= points.length - 1)}
-		onblur={() => (shown = undefined)}
+		bind:value={() => (index === -1 ? points.length - 1 : index), (next) => (at = points[next][0])}
+		onfocus={() => (at ??= points[points.length - 1][0])}
+		onblur={() => (at = undefined)}
 	/>
 </div>
 
-<details>
-	<summary>Voir les valeurs</summary>
-	<div class="table">
-		<table>
-			<thead>
-				<tr><th>Moment</th><th>Moyenne</th><th>Minimum</th><th>Maximum</th></tr>
-			</thead>
-			<tbody>
-				{#each points as [at_s, low, mean, high] (at_s)}
-					<tr>
-						<th>{momentOf(at_s, period)}</th>
-						<td>{amount(capability, mean)}</td>
-						<td>{amount(capability, low)}</td>
-						<td>{amount(capability, high)}</td>
-					</tr>
-				{/each}
-			</tbody>
-		</table>
-	</div>
-</details>
+{#if !small}<details>
+		<summary>Voir les valeurs</summary>
+		<div class="table">
+			<table>
+				<thead>
+					<tr><th>Moment</th><th>Moyenne</th><th>Minimum</th><th>Maximum</th></tr>
+				</thead>
+				<tbody>
+					{#each points as [at_s, low, mean, high] (at_s)}
+						<tr>
+							<th>{momentOf(at_s, period)}</th>
+							<td>{amount(capability, mean)}</td>
+							<td>{amount(capability, low)}</td>
+							<td>{amount(capability, high)}</td>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		</div>
+	</details>{/if}
 
 <style>
 	.reading {
@@ -142,6 +155,10 @@
 	.chart {
 		position: relative;
 		height: var(--chart);
+	}
+
+	.small {
+		height: var(--chart-small);
 	}
 
 	svg {

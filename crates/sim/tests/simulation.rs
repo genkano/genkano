@@ -2,7 +2,9 @@
 // Les fonctions utilitaires du fichier ne sont pas reconnues comme des tests.
 #![allow(clippy::unwrap_used)]
 
-use rusty_home_model::{Capability, Celsius, Command, CommandStatus, DeviceId, EventKind, HeatingMode, Percent, State};
+use rusty_home_model::{
+    Capability, Celsius, Command, CommandStatus, DeviceId, EventKind, HeatingMode, Percent, State, Watts,
+};
 use rusty_home_sim::{CommandError, SimulatedHome};
 
 fn simulation(seed: u64) -> SimulatedHome {
@@ -78,6 +80,24 @@ fn the_interface_demo_is_up_to_date() {
     let demo: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     let command = "cargo run -p rusty-home-sim -- home > ui/src/lib/demo/home.json";
     assert!(demo == simulation(1).snapshot(), "démo périmée, relancer : {command}");
+}
+
+#[test]
+fn a_plug_switched_off_uses_nothing() {
+    let mut home = simulation(1);
+    let plug = DeviceId::new("salon.prise").unwrap();
+    let watts = |home: &SimulatedHome| home.state(&plug, Capability::Consumption);
+    home.execute(&plug, Command::SetPower(true)).unwrap();
+    for _ in 0..5000 {
+        let _ = home.tick(250);
+    }
+    assert!(matches!(watts(&home), Some(State::Consumption(value)) if value > Watts::MIN));
+    home.execute(&plug, Command::SetPower(false)).unwrap();
+    assert_eq!(watts(&home), Some(State::Consumption(Watts::MIN)));
+    for _ in 0..5000 {
+        let _ = home.tick(250);
+    }
+    assert_eq!(watts(&home), Some(State::Consumption(Watts::MIN)));
 }
 
 #[test]

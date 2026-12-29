@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { measuresOf, runs, summarize, timeTicks, valueTicks } from './history';
+import {
+	commonTicks,
+	firstChoice,
+	measuresOf,
+	runs,
+	summarize,
+	timeTicks,
+	valueTicks
+} from './history';
+import { emptyHome } from './live';
 import type { Curve, Device } from './model';
 
 const HOUR = 3600;
@@ -42,6 +51,24 @@ describe('historique', () => {
 		expect(ticks[0]).toBeLessThanOrEqual(190);
 		expect(ticks.at(-1)).toBeGreaterThanOrEqual(210);
 		expect(valueTicks(curve([[0, 0, 0, 0]]), 'consumption')[0]).toBe(0);
+	});
+
+	it('donne la même échelle à plusieurs courbes', () => {
+		const ticks = commonTicks(
+			[curve([[0, 180, 180, 180]]), curve([]), curve([[0, 240, 240, 240]])],
+			'temperature'
+		);
+		expect([ticks[0], ticks.at(-1)]).toEqual([180, 240]);
+		expect(commonTicks([curve([])], 'temperature')).toEqual([]);
+	});
+
+	it('montre d’abord les plus gros consommateurs', () => {
+		const live = emptyHome();
+		const measures = ['a', 'b', 'c', 'd', 'e'].map((device, watts) => {
+			live.states[device] = [{ capability: 'consumption', value: watts }];
+			return { key: device, device, capability: 'consumption' as const, label: device };
+		});
+		expect(firstChoice(measures, live)).toEqual(['e', 'd', 'c', 'b']);
 	});
 
 	it('place les repères à des heures rondes', () => {

@@ -1,4 +1,5 @@
 import { amount } from './format';
+import { numberOf, type LiveHome } from './live';
 import type { Curve, Device, MeasureCapability, Period } from './model';
 
 /** Une mesure d'un appareil dont on peut montrer la courbe. */
@@ -21,6 +22,12 @@ const SMALLEST_SPAN: Record<MeasureCapability, number> = {
 	humidity: 10,
 	consumption: 10
 };
+
+/** Les mesures qui ont une courbe, dans l'ordre où elles se montrent. */
+export const MEASURES = Object.entries(NAMES).map(([value, name]) => ({
+	value: value as MeasureCapability,
+	name
+}));
 
 /** Les courbes d'une pièce. La première est celle du capteur de climat. */
 export function measuresOf(devices: Device[]): Measure[] {
@@ -54,6 +61,28 @@ export function valueTicks({ points }: Curve, capability: MeasureCapability): nu
 		if (capability !== 'consumption') low -= missing / 2;
 		high = low + SMALLEST_SPAN[capability];
 	}
+	return roundTicks(low, high);
+}
+
+/** Une échelle commune : à hauteur égale, valeur égale. */
+export function commonTicks(curves: Curve[], capability: MeasureCapability): number[] {
+	const [first] = curves.filter(({ points }) => points.length > 0);
+	if (!first) return [];
+	return valueTicks({ ...first, points: curves.flatMap(({ points }) => points) }, capability);
+}
+
+/** Les courbes montrées d'abord : les plus gros consommateurs, ou les premiers capteurs. */
+export function firstChoice(measures: Measure[], live: LiveHome): string[] {
+	const power = ({ device, capability }: Measure) =>
+		capability === 'consumption' ? (numberOf(live, device, capability) ?? 0) : 0;
+	return [...measures]
+		.sort((a, b) => power(b) - power(a))
+		.slice(0, 4)
+		.map(({ key }) => key);
+}
+
+/** Environ quatre graduations rondes, d'au moins `low` à au moins `high`. */
+export function roundTicks(low: number, high: number): number[] {
 	const rough = (high - low) / 4;
 	const power = 10 ** Math.floor(Math.log10(rough));
 	const step = [1, 2, 5, 10].map((n) => n * power).find((step) => step >= rough) ?? rough;

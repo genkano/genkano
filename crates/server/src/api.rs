@@ -28,6 +28,7 @@ use tower_http::services::ServeDir;
 use crate::accounts::{Account, AccountError, Accounts, NewAccount, Role, Token};
 use crate::automations::ChangeRefused;
 use crate::boards::{Asker, BoardRefused};
+use crate::energy::Edges;
 use crate::extensions::ExtensionRefused;
 use crate::history::{Period, now_s, recorded};
 use crate::hub::{Hub, PlanRefused, alive, rejected};
@@ -81,6 +82,7 @@ pub fn router(api: Api, interface: &Path) -> Router {
         .route("/live", get(live))
         .route("/plan", put(save_plan))
         .route("/history", get(history))
+        .route("/energy", get(energy))
         .route("/network", put(open_network))
         .route("/network/{address}", put(rename_node).delete(remove_node))
         .route("/matter", post(add_matter))
@@ -687,6 +689,21 @@ async fn history(
     let measure = recorded(capability)
         .ok_or_else(|| Refused(StatusCode::UNPROCESSABLE_ENTITY, "Cette valeur n'a pas d'historique.".into()))?;
     Ok(json(&api.hub.store().curve(device, measure, period, now_s()).await?))
+}
+
+/// Les durées dont on veut l'énergie.
+#[derive(Deserialize)]
+struct WantedEnergy {
+    edges: Edges,
+}
+
+async fn energy(
+    State(api): State<Api>,
+    headers: HeaderMap,
+    Query(WantedEnergy { edges }): Query<WantedEnergy>,
+) -> Result<Response, Refused> {
+    api.visitor(&headers).await?;
+    Ok(json(&api.hub.store().energy(edges).await?))
 }
 
 /// Ce que l'interface doit montrer en s'ouvrant.

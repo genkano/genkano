@@ -8,7 +8,7 @@ use rusqlite::{Connection, ErrorCode, OptionalExtension};
 use rusty_home_model::{Plan, Theme};
 use thiserror::Error;
 
-const VERSION: i64 = 10;
+const VERSION: i64 = 11;
 
 /// La sauvegarde ne peut pas être lue ou écrite.
 #[derive(Debug, Error)]
@@ -200,6 +200,25 @@ impl Store {
             )?;
             change.commit()?;
         }
+        if version < 11 {
+            let change = connection.transaction()?;
+            // L'énergie de chaque heure. Celle des mesures déjà prises, une par
+            // cinq minutes, se calcule une fois pour toutes.
+            change.execute_batch(
+                "CREATE TABLE energy (
+                    series INTEGER NOT NULL REFERENCES series (id),
+                    at_s INTEGER NOT NULL,
+                    joules INTEGER NOT NULL,
+                    PRIMARY KEY (series, at_s)
+                ) STRICT, WITHOUT ROWID;
+                INSERT INTO energy (series, at_s, joules)
+                    SELECT series, at_s - at_s % 3600, 300 * sum(mean) FROM measure
+                    WHERE series IN (SELECT id FROM series WHERE capability = 'consumption')
+                    GROUP BY 1, 2;
+                PRAGMA user_version = 11;",
+            )?;
+            change.commit()?;
+        }
         Ok(Self(Mutex::new(connection)))
     }
 
@@ -285,6 +304,28 @@ mod tests {
         let path = std::env::temp_dir().join(format!("rusty-home-{}-newer.db", std::process::id()));
         Connection::open(&path).unwrap().execute_batch("PRAGMA user_version = 99").unwrap();
         assert!(matches!(Store::open(&path), Err(StoreError::Newer(99))));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn measures_taken_before_energy_are_counted() {
+        let path = std::env::temp_dir().join(format!("rusty-home-{}-energy.db", std::process::id()));
+        Store::open(&path)
+            .unwrap()
+            .connection()
+            .execute_batch(
+                "DROP TABLE energy;
+                INSERT INTO series VALUES (1, 'prise', 'consumption'), (2, 'climat', 'temperature');
+                INSERT INTO measure VALUES (7200, 1, 0, 9, 5), (7500, 1, 0, 9, 7), (10800, 1, 0, 9, 1), (7200, 2, 0, 9, 200);
+                PRAGMA user_version = 10;",
+            )
+            .unwrap();
+        let store = Store::open(&path).unwrap();
+        let connection = store.connection();
+        let mut query = connection.prepare("SELECT series, at_s, joules FROM energy").unwrap();
+        let rows = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))).unwrap();
+        let rows: Vec<(i64, i64, i64)> = rows.map(Result::unwrap).collect();
+        assert_eq!(rows, [(1, 7200, 3600), (1, 10800, 300)]);
         std::fs::remove_file(path).unwrap();
     }
 

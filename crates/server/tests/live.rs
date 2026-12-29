@@ -100,6 +100,10 @@ async fn accounts_protect_the_home() {
     assert_eq!(http(&url, "GET", history, &member, &json!(null)).await.0, 200);
     assert_eq!(http(&url, "GET", "history?device=a&capability=lock&period=day", &member, &json!(null)).await.0, 422);
 
+    assert_eq!(http(&url, "GET", "energy?edges=0,3600", "", &json!(null)).await.0, 401);
+    assert_eq!(read(&url, "energy?edges=0,3600", &member).await, json!([]));
+    assert_eq!(http(&url, "GET", "energy?edges=3600,0", &member, &json!(null)).await.0, 400);
+
     // Supprimer un compte coupe sa connexion en direct, sans toucher aux autres.
     let mut socket = open(&url, &member).await.unwrap();
     let mut other = open(&url, &admin).await.unwrap();
