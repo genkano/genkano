@@ -155,6 +155,7 @@ async fn the_home_stays_light_and_fast() {
     }
     sleep(Duration::from_secs(1)).await;
     let signed_in = server.memory_mb();
+    let private = server.private_mb();
 
     let (sent, confirmed) = (p95(sent), p95(confirmed));
     println!("Entités                     {entities}");
@@ -162,6 +163,7 @@ async fn the_home_stays_light_and_fast() {
     println!("Mémoire au repos            {idle:.1} Mo");
     println!("Mémoire sous charge         {busy:.1} Mo");
     println!("Mémoire après 8 connexions  {signed_in:.1} Mo");
+    println!("  dont mémoire propre       {private:.1} Mo");
     println!("Appui, commande envoyée     {sent:.2?} (p95)");
     println!("Appui, commande confirmée   {confirmed:.2?} (p95)");
     assert!(entities >= 500);

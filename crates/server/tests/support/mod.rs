@@ -30,9 +30,20 @@ impl Drop for Running {
 }
 
 impl Running {
+    /// Toute la mémoire occupée, y compris les parties du programme déjà lues.
     pub fn memory_mb(&self) -> f64 {
+        self.status_mb("VmRSS:")
+    }
+
+    /// La mémoire que le système ne peut pas reprendre : le reste est une copie
+    /// du fichier du programme, relue au besoin.
+    pub fn private_mb(&self) -> f64 {
+        self.status_mb("RssAnon:")
+    }
+
+    fn status_mb(&self, name: &str) -> f64 {
         let status = std::fs::read_to_string(format!("/proc/{}/status", self.0.id())).unwrap();
-        let line = status.lines().find_map(|line| line.strip_prefix("VmRSS:")).unwrap();
+        let line = status.lines().find_map(|line| line.strip_prefix(name)).unwrap();
         line.trim().trim_end_matches(" kB").parse::<f64>().unwrap() / 1024.0
     }
 }
