@@ -45,3 +45,18 @@ export async function read<T>(path: string): Promise<T> {
 	if (!response.ok) throw new Error(`${path} : ${response.status}`);
 	return (await response.json()) as T;
 }
+
+/** Envoie un fichier, peut-être gros, sur un réseau peut-être lent. */
+export async function upload(path: string, file: Blob): Promise<string | null> {
+	try {
+		const response = await fetch(`/api/v1/${path}`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/octet-stream' },
+			body: file
+		});
+		if (response.ok) return null;
+		return (await response.text()) || 'Le serveur a refusé ce fichier.';
+	} catch {
+		return 'Le fichier n’a pas pu être envoyé.';
+	}
+}

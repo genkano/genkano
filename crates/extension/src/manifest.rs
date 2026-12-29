@@ -201,7 +201,8 @@ impl Manifest {
     pub(crate) fn within(program: &[u8]) -> Result<Self, String> {
         let mut found = None;
         for part in wasmparser::Parser::new(0).parse_all(program) {
-            if let wasmparser::Payload::CustomSection(section) = part.map_err(|error| error.to_string())?
+            if let wasmparser::Payload::CustomSection(section) =
+                part.map_err(|_| "ce n'est pas un programme WebAssembly")?
                 && section.name() == SECTION
                 && found.replace(section.data()).is_some()
             {

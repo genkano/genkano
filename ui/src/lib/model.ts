@@ -345,3 +345,29 @@ export interface Done {
 	conditions?: Verdict[];
 	problems?: { device: string | null; reason: string }[];
 }
+
+/** Ce qu'une extension demande, ou ce qui lui est accordé. */
+export interface Permissions {
+	read: Capability[];
+	control: Capability[];
+	/** Des serveurs, par exemple `https://api.example.com`. */
+	network: string[];
+}
+
+/** Les appareils confiés à une extension : tous, ou seulement ceux-ci. */
+export type Entrusted = 'all' | { only: string[] };
+
+/** Une extension de `/api/v1/extensions`, écrite aussi dans `crates/server/src/extensions.rs`. */
+export type Extension = {
+	id: string;
+	name: string;
+	version: string;
+	description: string;
+	permissions: Permissions;
+	/** Le dernier accord donné, peut-être à une version plus ancienne. */
+	granted: { permissions: Permissions; devices: Entrusted } | null;
+	enabled: boolean;
+} & (
+	| { status: 'to_accept' | 'stopped' | 'starting' | 'running' }
+	| { status: 'fallen'; reason: string; retry_s: number }
+);

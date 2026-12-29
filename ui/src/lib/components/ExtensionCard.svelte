@@ -1,0 +1,389 @@
+<script lang="ts">
+	import { request } from '#lib/api.ts';
+	import { concerned, leaks, rightsOf, stateOf } from '#lib/extension.ts';
+	import type { Entrusted, Extension, Snapshot } from '#lib/model.ts';
+	import Button from './Button.svelte';
+	import Choice from './Choice.svelte';
+	import Switch from './Switch.svelte';
+
+	interface Props {
+		extension: Extension;
+		home: Snapshot['home'];
+		/** L'extension a changé : la liste est à relire. */
+		onchange: () => Promise<void>;
+	}
+
+	let { extension, home, onchange }: Props = $props();
+
+	const waiting = $derived(extension.status === 'to_accept');
+	const groups = $derived(rightsOf(extension));
+	const devices = $derived(concerned(extension.permissions, home.devices));
+	const given = $derived(extension.granted?.devices);
+
+	/** `null` tant que la personne n'a rien ouvert ni fermé. */
+	let opened = $state<boolean | null>(null);
+	const open = $derived(opened ?? waiting);
+	let removing = $state(false);
+	let busy = $state(false);
+	let problem = $state<string | null>(null);
+
+	/** Le choix en cours, ou `undefined` pour garder l'accord donné. */
+	let which = $state<'all' | 'only'>();
+	let picked = $state<string[]>();
+	const scope = $derived(which ?? (given && (given === 'all' ? 'all' : 'only')));
+	const chosen = $derived(picked ?? (given && given !== 'all' ? given.only : []));
+
+	const places = $derived.by(() => {
+		const rooms = home.floors.flatMap(({ rooms }) => rooms);
+		const byName = [...devices].sort((a, b) =>
+			a.name.localeCompare(b.name, 'fr', { numeric: true })
+		);
+		return [
+			...rooms.map(({ id, name }) => ({
+				name,
+				devices: byName.filter(({ placement }) => placement?.room === id)
+			})),
+			{ name: 'Hors du plan', devices: byName.filter(({ placement }) => !placement) }
+		].filter(({ devices }) => devices.length > 0);
+	});
+
+	const entrusted = $derived.by((): Entrusted | undefined => {
+		if (devices.length === 0 && !scope) return { only: [] };
+		if (scope === 'only') return { only: chosen };
+		return scope;
+	});
+	const incomplete = $derived(!entrusted || (scope === 'only' && chosen.length === 0));
+
+	async function choose(devices: Entrusted, enabled: boolean) {
+		if (busy) return;
+		busy = true;
+		const { id, permissions } = extension;
+		problem = await request('PUT', `extensions/${id}`, { permissions, devices, enabled });
+		await onchange();
+		busy = false;
+		if (problem) return;
+		which = picked = undefined;
+		opened = null;
+	}
+
+	async function remove() {
+		busy = true;
+		problem = await request('DELETE', `extensions/${extension.id}`);
+		await onchange();
+		busy = false;
+	}
+
+	function pick(ids: string[], wanted: boolean) {
+		const others = chosen.filter((known) => !ids.includes(known));
+		picked = wanted ? [...others, ...ids] : others;
+	}
+</script>
+
+<article class={{ waiting }}>
+	<div class="head">
+		<div>
+			<h2>{extension.name}</h2>
+			<p class={{ fallen: extension.status === 'fallen' }}>{stateOf(extension)}</p>
+		</div>
+		{#if !waiting && given}
+			<Switch
+				label="Activer {extension.name}"
+				checked={extension.enabled}
+				disabled={busy}
+				onchange={(enabled) => choose(given, enabled)}
+			/>
+		{/if}
+	</div>
+	{#if extension.description}<p>{extension.description}</p>{/if}
+	{#if problem}<p role="alert">{problem}</p>{/if}
+
+	{#if open}
+		{#if groups.length > 0}
+			<section aria-label="Permissions">
+				{#each groups as { title, rights } (title)}
+					<div>
+						<h3>{title}</h3>
+						<ul>
+							{#each rights as { key, text, fresh, serious } (key)}
+								<li class={{ serious }}>
+									{text}{#if fresh}<span class="fresh">nouveau</span>{/if}
+								</li>
+							{/each}
+						</ul>
+					</div>
+				{/each}
+			</section>
+			{#if leaks(extension.permissions)}
+				<p class="leak">Ce qu’elle voit peut être envoyé à ces adresses.</p>
+			{/if}
+		{:else}
+			<p>Elle ne demande aucune permission.</p>
+		{/if}
+
+		{#if devices.length > 0}
+			<Choice
+				label="Sur quels appareils"
+				options={[
+					{ value: 'all', name: 'Tous, même les futurs' },
+					{ value: 'only', name: 'Ceux que je choisis' }
+				]}
+				value={scope}
+				disabled={busy}
+				onchange={(value) => (which = value)}
+			/>
+			{#if scope === 'only'}
+				<div class="places">
+					{#each places as { name, devices } (name)}
+						{const count = $derived(devices.filter(({ id }) => chosen.includes(id)).length)}
+						<details>
+							<summary>
+								{name}<span>{count > 0 ? `${count} sur ${devices.length}` : 'aucun'}</span>
+							</summary>
+							<fieldset disabled={busy}>
+								<legend class="hidden">{name}</legend>
+								<label>
+									<input
+										type="checkbox"
+										checked={count === devices.length}
+										indeterminate={count > 0 && count < devices.length}
+										onchange={(event) =>
+											pick(
+												devices.map(({ id }) => id),
+												event.currentTarget.checked
+											)}
+									/>
+									<strong>Toute la pièce</strong>
+								</label>
+								{#each devices as { id, name } (id)}
+									<label>
+										<input
+											type="checkbox"
+											checked={chosen.includes(id)}
+											onchange={(event) => pick([id], event.currentTarget.checked)}
+										/>
+										{name}
+									</label>
+								{/each}
+							</fieldset>
+						</details>
+					{/each}
+				</div>
+			{/if}
+		{/if}
+
+		{#if removing}
+			<p>Retirer {extension.name} ? Son accord sera oublié.</p>
+			<div class="buttons">
+				<Button aria-busy={busy} onclick={remove}>Retirer</Button>
+				<Button variant="outlined" onclick={() => (removing = false)}>Garder</Button>
+			</div>
+		{:else}
+			<div class="buttons">
+				{#if waiting}
+					<Button
+						disabled={incomplete}
+						aria-busy={busy}
+						onclick={() => entrusted && choose(entrusted, true)}
+					>
+						Accepter et démarrer
+					</Button>
+				{:else if which || picked}
+					<Button
+						disabled={incomplete}
+						aria-busy={busy}
+						onclick={() => entrusted && choose(entrusted, extension.enabled)}
+					>
+						Enregistrer
+					</Button>
+				{/if}
+				<Button variant="outlined" onclick={() => (removing = true)}>Retirer</Button>
+				{#if !waiting}
+					<Button
+						variant="outlined"
+						onclick={() => {
+							opened = null;
+							which = picked = undefined;
+						}}
+					>
+						Fermer
+					</Button>
+				{/if}
+			</div>
+		{/if}
+		<p class="version">Version {extension.version}</p>
+	{:else}
+		<div class="buttons">
+			<Button
+				variant="outlined"
+				aria-label="Permissions et appareils, {extension.name}"
+				onclick={() => (opened = true)}
+			>
+				Permissions et appareils
+			</Button>
+		</div>
+	{/if}
+</article>
+
+<style>
+	article {
+		display: grid;
+		gap: var(--space-4);
+		padding: var(--space-5);
+		border-radius: var(--radius);
+		background: var(--floor);
+		color: var(--on-floor);
+		overflow-wrap: anywhere;
+	}
+
+	.waiting {
+		/* Le jour, un bouton principal a la couleur du panneau. */
+		--action: var(--light);
+		--on-action: var(--on-light);
+
+		background: var(--panel);
+		color: var(--on-panel);
+	}
+
+	.waiting :global(:focus-visible) {
+		outline-color: var(--on-panel);
+	}
+
+	.head {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		gap: var(--space-4);
+	}
+
+	h2 {
+		font-size: var(--text-l);
+		font-weight: var(--bold);
+	}
+
+	.fallen,
+	.leak,
+	[role='alert'] {
+		font-weight: var(--strong);
+	}
+
+	section {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+		gap: var(--space-4);
+	}
+
+	h3 {
+		margin-bottom: var(--space-2);
+		padding: 0;
+		font-size: var(--text-m);
+		font-weight: var(--strong);
+	}
+
+	ul {
+		display: grid;
+		gap: var(--space-1);
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+
+	.serious {
+		font-weight: var(--strong);
+		text-decoration: underline;
+		text-underline-offset: 0.2em;
+	}
+
+	li {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		column-gap: var(--space-2);
+	}
+
+	.fresh {
+		padding-inline: var(--space-2);
+		border-radius: var(--radius);
+		background: var(--light);
+		color: var(--on-light);
+		font-size: var(--text-s);
+		font-weight: var(--strong);
+	}
+
+	.places {
+		display: grid;
+		border-top: var(--hairline) solid currentColor;
+	}
+
+	details {
+		border-bottom: var(--hairline) solid currentColor;
+	}
+
+	summary {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		gap: var(--space-4);
+		min-height: calc(var(--touch) + var(--space-2));
+		font-weight: var(--strong);
+		cursor: pointer;
+	}
+
+	summary::-webkit-details-marker {
+		display: none;
+	}
+
+	summary span {
+		font-weight: var(--regular);
+	}
+
+	summary span::after {
+		content: ' ▾';
+	}
+
+	details[open] summary span::after {
+		content: ' ▴';
+	}
+
+	.hidden {
+		position: absolute;
+		overflow: hidden;
+		width: 1px;
+		height: 1px;
+		clip-path: inset(50%);
+	}
+
+	fieldset {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+		min-width: 0;
+		margin: 0;
+		padding: 0 0 var(--space-3);
+		border: 0;
+	}
+
+	label {
+		display: flex;
+		align-items: center;
+		gap: var(--space-3);
+		min-height: var(--touch);
+		cursor: pointer;
+	}
+
+	input {
+		flex: none;
+		width: 1.25rem;
+		height: 1.25rem;
+		margin: 0;
+		accent-color: var(--light);
+	}
+
+	.buttons {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-3);
+	}
+
+	.version {
+		font-size: var(--text-s);
+	}
+</style>

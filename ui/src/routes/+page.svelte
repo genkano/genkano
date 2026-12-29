@@ -109,6 +109,7 @@
 	{#if connection.admin && (live.network || live.matter)}<a href="/appareils/">
 			Appareils{troubled > 0 ? `, ${troubled} à surveiller` : ''}
 		</a>{/if}
+	{#if connection.admin}<a href="/extensions/">Extensions</a>{/if}
 	{#if connection.account}<a href="/comptes/">Comptes</a>{/if}
 	<a href="/tableau/modifier/">Nouveau tableau</a>
 	<a href="/apparence/">Apparence</a>

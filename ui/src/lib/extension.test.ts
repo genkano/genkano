@@ -1,0 +1,90 @@
+import { describe, expect, it } from 'vitest';
+import { concerned, leaks, rightsOf, stateOf } from './extension';
+import type { Capability, Device, Extension, Permissions } from './model';
+
+const permissions: Permissions = {
+	read: ['temperature', 'occupancy'],
+	control: ['lock'],
+	network: ['https://api.example.com', 'http://192.168.1.4']
+};
+
+function extension(part: object = {}): Extension {
+	return {
+		id: 'essai',
+		name: 'Essai',
+		version: '1.0.0',
+		description: '',
+		permissions,
+		granted: null,
+		enabled: false,
+		status: 'to_accept',
+		...part
+	} as Extension;
+}
+
+describe('permissions d’une extension', () => {
+	it('se lisent en clair, les plus sensibles à part', () => {
+		const groups = rightsOf(extension());
+		expect(groups.map(({ title }) => title)).toEqual([
+			'Voir',
+			'Commander',
+			'Échanger des données avec'
+		]);
+		expect(groups[0]?.rights.map(({ serious }) => serious)).toEqual([false, true]);
+		expect(groups[1]?.rights[0]).toMatchObject({
+			text: 'verrouiller et déverrouiller les serrures',
+			serious: true
+		});
+		expect(groups[2]?.rights.map(({ text }) => text)).toEqual([
+			'api.example.com',
+			'http://192.168.1.4'
+		]);
+		expect(rightsOf(extension({ permissions: { read: [], control: [], network: [] } }))).toEqual(
+			[]
+		);
+	});
+
+	it('montrent ce qu’une mise à jour ajoute', () => {
+		const before = { ...permissions, read: ['temperature'], network: [] };
+		const groups = rightsOf(extension({ granted: { permissions: before, devices: 'all' } }));
+		expect(groups.map(({ rights }) => rights.map(({ fresh }) => fresh))).toEqual([
+			[false, true],
+			[false],
+			[true, true]
+		]);
+		// Une première installation n'a rien de nouveau à signaler.
+		expect(
+			rightsOf(extension()).flatMap(({ rights }) => rights.map(({ fresh }) => fresh))
+		).not.toContain(true);
+	});
+
+	it('préviennent quand une valeur peut sortir de la maison', () => {
+		expect(leaks(permissions)).toBe(true);
+		expect(leaks({ ...permissions, network: [] })).toBe(false);
+		expect(leaks({ ...permissions, read: [] })).toBe(false);
+	});
+
+	it('ne concernent que certains appareils', () => {
+		const device = (id: string, capability: Capability): Device => ({
+			id,
+			name: id,
+			placement: null,
+			capabilities: [capability]
+		});
+		const devices = [device('a', 'lock'), device('b', 'power'), device('c', 'temperature')];
+		expect(concerned(permissions, devices).map(({ id }) => id)).toEqual(['a', 'c']);
+	});
+});
+
+describe('état d’une extension', () => {
+	it('tient en une phrase', () => {
+		expect(stateOf(extension())).toBe('Attend ton accord');
+		expect(stateOf(extension({ granted: { permissions, devices: 'all' } }))).toMatch(
+			/nouvelles permissions/
+		);
+		const fallen = { status: 'fallen', reason: 'elle n’a pas répondu à temps', retry_s: 128 };
+		expect(stateOf(extension(fallen))).toBe(
+			'En panne : elle n’a pas répondu à temps. Nouvel essai après 2\u00a0min.'
+		);
+	});
+});

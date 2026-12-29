@@ -122,7 +122,7 @@ cargo run -p rusty-home-zigbee --example listen -- adresse-du-courtier
 | Dossier | Contenu |
 | --- | --- |
 | `crates/automation` | Moteur d'automatisations, sans horloge ni réseau : déclencheurs, conditions, actions, délais, modes, horaires, soleil et scènes |
-| `crates/extension` | Extensions WebAssembly : interface (`wit/extension.wit`), permissions, isolation et relance. Sans écran pour l'instant |
+| `crates/extension` | Extensions WebAssembly : interface (`wit/extension.wit`), permissions, isolation et relance. |
 | `crates/link` | Ce que partagent Zigbee et Matter : changements, appareils physiques, santé et suivi des commandes |
 | `crates/matter` | Connexion à matterjs-server : appareils, ponts, valeurs, commandes, ajout et retrait, reconnexion |
 | `crates/model` | Plan, pièces, appareils, capacités, états, commandes et événements |
@@ -136,7 +136,7 @@ Les distances du plan sont en centimètres et les températures en dixièmes de 
 
 ## Extensions
 
-Une extension est un seul fichier WebAssembly, avec sa fiche en JSON dans la section `rusty-home:manifest`. L'exemple le plus court est l'extension d'essai, dans `crates/extension/tests/guest`. Un administrateur l'installe avec l'API, lit ce qu'elle demande, puis choisit ses appareils :
+Une extension est un seul fichier WebAssembly, avec sa fiche en JSON dans la section `rusty-home:manifest`. L'exemple le plus court est l'extension d'essai, dans `crates/extension/tests/guest`. Un administrateur l'installe depuis l'écran `/extensions/`, lit ce qu'elle demande, puis choisit ses appareils. L'écran utilise cette API :
 
 | Demande | Effet |
 | --- | --- |

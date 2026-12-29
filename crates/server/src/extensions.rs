@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use rusty_home_extension::{
-    Extension, ExtensionId, Grant, Health, House, LoadError, Manifest, Permissions, Program, Refusal, Runtime,
+    Extension, ExtensionId, Failure, Grant, Health, House, LoadError, Manifest, Permissions, Program, Refusal, Runtime,
     SeenDevice,
 };
 use rusty_home_model::{Command, Device, DeviceId, DeviceStates, Event};
@@ -86,7 +86,12 @@ impl Installed {
                 Health::Starting => Status::Starting,
                 Health::Running => Status::Running,
                 Health::Waiting { failure, delay } => {
-                    Status::Fallen { reason: failure.to_string(), retry_s: delay.as_secs() }
+                    // Le détail d'un plantage est pour l'auteur : il reste dans le journal.
+                    let reason = match failure {
+                        Failure::Crashed(_) => "elle a planté".into(),
+                        failure => failure.to_string(),
+                    };
+                    Status::Fallen { reason, retry_s: delay.as_secs() }
                 }
             },
             None if self.accepted() => Status::Stopped,

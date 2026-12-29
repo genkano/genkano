@@ -90,7 +90,7 @@ pub enum LoadError {
     #[error("ce programme n'est pas une extension compatible : {0}")]
     Incompatible(String),
     /// La fiche écrite dans le programme manque ou n'est pas valide.
-    #[error("la fiche de cette extension n'est pas valide : {0}")]
+    #[error("la fiche de l'extension est illisible, {0}")]
     Manifest(String),
 }
 
