@@ -1,13 +1,13 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rusty_home_model::Event;
+use rusty_home_model::{Event, EventKind};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep, sleep_until};
 
 use crate::runtime::Instance;
-use crate::{Failure, Grant, House, Manifest, Program, Runtime};
+use crate::{Failure, Grant, House, Program, Runtime};
 
 /// Évènements gardés pour une extension lente. Au-delà, elle en perd.
 const BACKLOG: usize = 256;
@@ -34,6 +34,7 @@ pub enum Health {
 
 /// Une extension surveillée. Elle s'arrête quand cette valeur disparaît.
 pub struct Extension {
+    grant: Arc<Grant>,
     events: mpsc::Sender<Event>,
     health: watch::Receiver<Health>,
     task: JoinHandle<()>,
@@ -43,13 +44,8 @@ impl Extension {
     /// Lance une extension et la relance si elle tombe.
     ///
     /// Rend `None` si elle demande plus que ce qui a été accepté.
-    pub fn spawn(
-        runtime: Runtime,
-        manifest: &Manifest,
-        program: Program,
-        grant: Grant,
-        house: Arc<dyn House>,
-    ) -> Option<Self> {
+    pub fn spawn(runtime: Runtime, program: Program, grant: Grant, house: Arc<dyn House>) -> Option<Self> {
+        let manifest = program.manifest();
         if !manifest.permissions().within(&grant.permissions) {
             return None;
         }
@@ -58,13 +54,19 @@ impl Extension {
         let label = Arc::from(manifest.id().as_str());
         let (events, received) = mpsc::channel(BACKLOG);
         let (report, health) = watch::channel(Health::Starting);
-        let life = Life { runtime, program, label, grant, house, report };
-        Some(Self { events, health, task: tokio::spawn(life.run(received)) })
+        let life = Life { runtime, program, label, grant: Arc::clone(&grant), house, report };
+        Some(Self { grant, events, health, task: tokio::spawn(life.run(received)) })
     }
 
     /// Transmet un évènement sans jamais attendre l'extension.
-    pub fn notify(&self, event: Event) {
-        if self.events.try_send(event).is_err() {
+    pub fn notify(&self, event: &Event) {
+        // Un tri avant la file : une maison bavarde ne la remplit pas pour rien.
+        let wanted = match &event.kind {
+            EventKind::StateChanged(state) => self.grant.may_read(&event.device, state.capability()),
+            EventKind::ActionTriggered(_) => true,
+            EventKind::AvailabilityChanged(_) | EventKind::CommandUpdated { .. } => false,
+        };
+        if wanted && self.events.try_send(event.clone()).is_err() {
             tracing::debug!("évènement perdu par une extension trop lente");
         }
     }
@@ -121,6 +123,7 @@ impl Life {
                     Some(event) => instance.event(event).await?,
                     None => return Ok(()),
                 },
+                Some(answer) = instance.answer() => instance.answered(answer).await?,
                 () = sleep_until(wake.unwrap_or_else(Instant::now)), if wake.is_some() => instance.timer().await?,
             }
         }

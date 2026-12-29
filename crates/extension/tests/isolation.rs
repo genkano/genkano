@@ -1,35 +1,20 @@
 //! Une extension utile fait son travail, une mauvaise ne touche qu'elle-même.
 #![allow(clippy::unwrap_used)]
 
-use std::path::Path;
-use std::process::Command as Process;
-use std::sync::{Arc, OnceLock};
+mod support;
+
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rusty_home_extension::{
-    Devices, Extension, Failure, Grant, Health, House, LoadError, Manifest, Refusal, Runtime, SeenDevice,
+    Devices, Extension, Failure, Grant, Health, House, LoadError, Refusal, Runtime, SeenDevice,
 };
 use rusty_home_model::{Capability, Celsius, Command, DeviceId, DeviceStates, Event, EventKind, Percent, State};
+use support::{guest, replaced};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 use tokio::time::{Instant, timeout};
-
-/// Compile l'extension d'essai une fois.
-fn guest() -> Vec<u8> {
-    static BUILT: OnceLock<Vec<u8>> = OnceLock::new();
-    let build = || {
-        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guest");
-        let target = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
-        let done = Process::new(env!("CARGO"))
-            .args(["build", "--release", "--locked", "--quiet", "--target", "wasm32-wasip2", "--target-dir"])
-            .arg(&target)
-            .current_dir(source)
-            .status()
-            .unwrap();
-        assert!(done.success(), "installe la cible : rustup target add wasm32-wasip2");
-        std::fs::read(target.join("wasm32-wasip2/release/guest.wasm")).unwrap()
-    };
-    BUILT.get_or_init(build).clone()
-}
 
 fn id(text: &str) -> DeviceId {
     DeviceId::new(text).unwrap()
@@ -82,16 +67,18 @@ struct Trial {
 
 impl Trial {
     async fn start(runtime: &Runtime, refusing: bool) -> Self {
-        let written = r#"{"id":"essai","name":"Essai","version":"0.1.0",
-            "permissions":{"read":["temperature"],"control":["power","brightness","lock"]}}"#;
-        let manifest: Manifest = serde_json::from_str(written).unwrap();
+        Self::start_program(runtime, refusing, guest()).await
+    }
+
+    async fn start_program(runtime: &Runtime, refusing: bool, program: Vec<u8>) -> Self {
+        let program = runtime.load(program).await.unwrap();
+        assert_eq!(program.manifest().name(), "Essai");
         // La serrure n'est pas confiée à l'extension.
         let devices = Devices::Only(["lamp", "sensor", "answer"].map(id).into());
-        let grant = Grant { permissions: manifest.permissions().clone(), devices };
+        let grant = Grant { permissions: program.manifest().permissions().clone(), devices };
         let (sent, received) = mpsc::unbounded_channel();
         let house = Arc::new(SmallHouse { sent, refusing });
-        let program = runtime.load(guest()).await.unwrap();
-        let extension = Extension::spawn(runtime.clone(), &manifest, program, grant, house).unwrap();
+        let extension = Extension::spawn(runtime.clone(), program, grant, house).unwrap();
         Self { extension, received }
     }
 
@@ -100,7 +87,7 @@ impl Trial {
     }
 
     fn notify(&self, device: &str, kind: EventKind) {
-        self.extension.notify(Event { at_ms: 0, device: id(device), kind });
+        self.extension.notify(&Event { at_ms: 0, device: id(device), kind });
     }
 
     async fn received(&mut self) -> (String, Command) {
@@ -228,13 +215,67 @@ async fn commands_are_counted_and_a_refused_start_is_explained() {
     assert_eq!(refused.failure().await, Failure::NotStarted("il manque un réglage".into()));
 }
 
+/// Un petit serveur web. Rend son port et la dernière demande reçue.
+async fn web() -> (u16, Arc<Mutex<String>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let last = Arc::new(Mutex::new(String::new()));
+    let seen = Arc::clone(&last);
+    tokio::spawn(async move {
+        loop {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let seen = Arc::clone(&seen);
+            tokio::spawn(async move {
+                let mut asked = String::new();
+                while !asked.ends_with("bonjour") {
+                    let mut part = [0; 4096];
+                    let read = stream.read(&mut part).await.unwrap();
+                    asked.push_str(std::str::from_utf8(&part[..read]).unwrap());
+                }
+                let path = asked.split(' ').nth(1).unwrap().to_owned();
+                *seen.lock().unwrap() = asked;
+                let response = match path.as_str() {
+                    "/hello" => "HTTP/1.1 200 OK\r\nX-Trial: oui\r\ncontent-length: 4\r\n\r\noui!".to_owned(),
+                    "/moved" => {
+                        "HTTP/1.1 302 Found\r\nlocation: http://127.0.0.1:1/\r\ncontent-length: 0\r\n\r\n".to_owned()
+                    }
+                    "/huge" => format!("HTTP/1.1 200 OK\r\nconnection: close\r\n\r\n{}", "a".repeat(2 * 1024 * 1024)),
+                    "/slow" => std::future::pending().await,
+                    _ => return,
+                };
+                let _ = stream.write_all(response.as_bytes()).await;
+            });
+        }
+    });
+    (port, last)
+}
+
+#[tokio::test]
+#[ignore = "demande la cible wasm32-wasip2"]
+async fn an_extension_reaches_only_accepted_servers() {
+    let (port, last) = web().await;
+    let program = replaced(&guest(), "55555", &format!("{port:05}"));
+    let mut trial = Trial::start_program(&Runtime::new().unwrap(), false, program).await;
+    trial.running().await;
+    assert_eq!(trial.answer("/hello").await, 4);
+    let asked = last.lock().unwrap().clone();
+    assert!(asked.starts_with("POST /hello") && asked.contains("x-asked: oui"), "{asked}");
+    // Une redirection n'est pas suivie : elle mènerait ailleurs.
+    assert_eq!(trial.answer("/moved").await, 30);
+    assert_eq!(trial.answer("/huge").await, 93);
+    assert_eq!(trial.answer("/closed").await, 91);
+    assert_eq!(trial.answer("elsewhere").await, 3);
+    assert_eq!(trial.answer("many").await, 4);
+    assert_eq!(trial.answer("many").await, 0);
+}
+
 #[tokio::test]
 async fn other_programs_are_refused() {
     let runtime = Runtime::new().unwrap();
     for program in [b"ceci n'est pas une extension".to_vec(), b"\0asm\x01\0\0\0".to_vec()] {
-        assert!(matches!(runtime.load(program).await, Err(LoadError::Incompatible(_))));
+        assert!(matches!(runtime.load(program).await, Err(LoadError::Manifest(_))));
     }
-    // Un composant vide n'a pas les fonctions attendues.
-    assert!(matches!(runtime.load(b"\0asm\x0d\0\x01\0".to_vec()).await, Err(LoadError::Incompatible(_))));
+    // Un composant vide n'a pas de fiche.
+    assert!(matches!(runtime.load(b"\0asm\x0d\0\x01\0".to_vec()).await, Err(LoadError::Manifest(_))));
     assert!(matches!(runtime.load(vec![0; 17 * 1024 * 1024]).await, Err(LoadError::TooBig)));
 }

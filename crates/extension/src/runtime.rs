@@ -3,13 +3,15 @@ use std::time::Duration;
 
 use rusty_home_model::{Capability, Command, DeviceId, DeviceStates, Event, EventKind};
 use thiserror::Error;
+use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep, timeout};
 use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
 use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder, UpdateDeadline};
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
-use crate::Grant;
-use bindings::rusty_home::extension::{home, host, types};
+use crate::network::{Prepared, client, public_roots};
+use crate::{Grant, Manifest};
+use bindings::rusty_home::extension::{home, host, network, types};
 
 pub(crate) mod bindings {
     #![allow(missing_docs)]
@@ -17,7 +19,7 @@ pub(crate) mod bindings {
 }
 
 /// Un programme plus gros est refusé avant d'être compilé.
-const MAX_PROGRAM: usize = 16 * 1024 * 1024;
+pub const MAX_PROGRAM: usize = 16 * 1024 * 1024;
 const MAX_MEMORY: usize = 32 * 1024 * 1024;
 const MAX_TABLE: usize = 20_000;
 /// La limite de mémoire vaut pour chacune : une seule est permise.
@@ -35,6 +37,9 @@ const MAX_LINE: usize = 500;
 /// Lignes de journal et commandes permises en une minute.
 const MAX_LINES: u32 = 60;
 const MAX_COMMANDS: u32 = 60;
+/// Demandes au réseau permises en une minute, et à la fois.
+const MAX_REQUESTS: u32 = 60;
+const MAX_WAITING: usize = 4;
 const MINUTE: Duration = Duration::from_secs(60);
 
 /// Un appareil tel que la maison le montre.
@@ -84,6 +89,9 @@ pub enum LoadError {
     /// Le fichier n'est pas une extension pour cette version de Rusty Home.
     #[error("ce programme n'est pas une extension compatible : {0}")]
     Incompatible(String),
+    /// La fiche écrite dans le programme manque ou n'est pas valide.
+    #[error("la fiche de cette extension n'est pas valide : {0}")]
+    Manifest(String),
 }
 
 /// Une extension s'est arrêtée. Elle seule est touchée.
@@ -106,11 +114,22 @@ pub struct Runtime {
     engine: Engine,
     linker: Arc<Linker<Guest>>,
     pulse: Arc<Pulse>,
+    client: reqwest::Client,
 }
 
 /// Une extension compilée, prête à être lancée.
 #[derive(Clone)]
-pub struct Program(bindings::ExtensionPre<Guest>);
+pub struct Program {
+    manifest: Manifest,
+    ready: bindings::ExtensionPre<Guest>,
+}
+
+impl Program {
+    /// Qui elle est, et ce qu'elle demande.
+    pub fn manifest(&self) -> &Manifest {
+        &self.manifest
+    }
+}
 
 impl Runtime {
     /// Prépare le moteur et le fil qui rythme les extensions.
@@ -123,7 +142,8 @@ impl Runtime {
         wasmtime_wasi::p2::add_to_linker_async(&mut linker).map_err(incompatible)?;
         bindings::Extension::add_to_linker::<_, HasSelf<_>>(&mut linker, |guest| guest).map_err(incompatible)?;
         let pulse = Pulse::start(engine.clone());
-        Ok(Self { engine, linker: Arc::new(linker), pulse })
+        let client = client(public_roots()).map_err(LoadError::Incompatible)?;
+        Ok(Self { engine, linker: Arc::new(linker), pulse, client })
     }
 
     /// Vérifie et compile une extension. Le travail peut prendre plusieurs
@@ -134,17 +154,18 @@ impl Runtime {
         }
         let Self { engine, linker, .. } = self.clone();
         let compiled = tokio::task::spawn_blocking(move || {
-            let component = Component::from_binary(&engine, &program)?;
-            bindings::ExtensionPre::new(linker.instantiate_pre(&component)?)
+            let manifest = Manifest::within(&program).map_err(|error| LoadError::Manifest(shortened(&error)))?;
+            let component = Component::from_binary(&engine, &program).map_err(incompatible)?;
+            let ready = linker.instantiate_pre(&component).and_then(bindings::ExtensionPre::new);
+            Ok(Program { manifest, ready: ready.map_err(incompatible)? })
         });
-        let compiled = compiled.await.map_err(|error| LoadError::Incompatible(error.to_string()))?;
-        compiled.map(Program).map_err(incompatible)
+        compiled.await.map_err(|error| LoadError::Incompatible(error.to_string()))?
     }
 
     /// Lance une extension et la laisse se préparer.
     pub(crate) async fn launch(
         &self,
-        Program(program): &Program,
+        program: &Program,
         label: Arc<str>,
         grant: Arc<Grant>,
         house: Arc<dyn House>,
@@ -168,6 +189,10 @@ impl Runtime {
             lines: Budget::new(MAX_LINES),
             commands: Budget::new(MAX_COMMANDS),
             wake: None,
+            client: self.client.clone(),
+            requests: Budget::new(MAX_REQUESTS),
+            asked: 0,
+            waiting: JoinSet::new(),
         };
         let mut store = Store::new(&self.engine, guest);
         store.limiter(|guest| &mut guest.limits);
@@ -178,7 +203,7 @@ impl Runtime {
         store.epoch_deadline_callback(|_| Ok(UpdateDeadline::YieldCustom(1, Box::pin(sleep(BEAT)))));
         let _beating = self.pulse.beat();
         let ready = timeout(START_TIME, async {
-            let extension = program.instantiate_async(&mut store).await?;
+            let extension = program.ready.instantiate_async(&mut store).await?;
             let started = extension.call_start(&mut store).await?;
             Ok((extension, started))
         });
@@ -211,6 +236,15 @@ impl Instance {
     /// Le réveil demandé par l'extension.
     pub(crate) fn wake(&self) -> Option<Instant> {
         self.store.data().wake
+    }
+
+    /// Attend la réponse d'une demande au réseau. Peut être abandonné sans rien perdre.
+    pub(crate) async fn answer(&mut self) -> Option<types::Answer> {
+        self.store.data_mut().waiting.join_next().await?.ok()
+    }
+
+    pub(crate) async fn answered(&mut self, answer: types::Answer) -> Result<(), Failure> {
+        self.handle(types::Event::Answered(answer)).await
     }
 
     pub(crate) async fn timer(&mut self) -> Result<(), Failure> {
@@ -264,6 +298,11 @@ pub(crate) struct Guest {
     lines: Budget,
     commands: Budget,
     wake: Option<Instant>,
+    client: reqwest::Client,
+    requests: Budget,
+    asked: u32,
+    /// Les demandes en cours. Elles s'arrêtent avec l'extension.
+    waiting: JoinSet<types::Answer>,
 }
 
 impl WasiView for Guest {
@@ -308,6 +347,22 @@ impl home::Host for Guest {
             Refusal::Unsupported => home::Refusal::Unsupported,
             Refusal::Busy => home::Refusal::Busy,
         })
+    }
+}
+
+impl network::Host for Guest {
+    fn fetch(&mut self, request: network::Request) -> Result<u32, network::Refusal> {
+        let prepared = Prepared::try_from(request)?;
+        if !self.grant.permissions.network().contains(&prepared.address) {
+            return Err(network::Refusal::NotAllowed);
+        }
+        if self.waiting.len() >= MAX_WAITING || !self.requests.spend() {
+            return Err(network::Refusal::TooMany);
+        }
+        self.asked = self.asked.wrapping_add(1);
+        let (request, client) = (self.asked, self.client.clone());
+        self.waiting.spawn(async move { types::Answer { request, response: prepared.send(client).await } });
+        Ok(request)
     }
 }
 

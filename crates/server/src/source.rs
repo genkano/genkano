@@ -13,6 +13,7 @@ use tokio::time::{MissedTickBehavior, interval};
 
 use crate::Hub;
 use crate::automations::follow_automations;
+use crate::extensions::start_extensions;
 use crate::history::{Measure, Recorder, measured, record};
 use crate::hub::SourceNetwork;
 use crate::store::{Store, StoreError};
@@ -64,6 +65,7 @@ pub fn simulate() -> Result<Arc<Hub>, Box<dyn Error>> {
     let hub = Arc::new(hub);
     tokio::spawn(follow_automations(Arc::downgrade(&hub), orders));
     tokio::spawn(record(Arc::downgrade(&hub)));
+    tokio::spawn(start_extensions(Arc::downgrade(&hub)));
     let shared = Arc::downgrade(&hub);
     tokio::spawn(async move {
         let mut clock = interval(SIMULATION_STEP);
@@ -103,6 +105,7 @@ pub fn real(
     let hub = Arc::new(hub);
     tokio::spawn(follow_automations(Arc::downgrade(&hub), orders));
     tokio::spawn(record(Arc::downgrade(&hub)));
+    tokio::spawn(start_extensions(Arc::downgrade(&hub)));
     if let Some(updates) = zigbee_updates {
         tokio::spawn(follow(Arc::downgrade(&hub), updates));
     }

@@ -20,6 +20,7 @@ getrandom = "0.4"
 jiff = { version = "1.1", default-features = false, features = ["serde", "std", "tz-system", "tzdb-bundle-always", "tzdb-zoneinfo"] }
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+rusty-home-extension = { path = "crates/extension" }
 rusty-home-automation = { path = "crates/automation" }
 rusty-home-link = { path = "crates/link" }
 rusty-home-matter = { path = "crates/matter" }
@@ -27,6 +28,8 @@ rusty-home-model = { path = "crates/model" }
 rusty-home-sim = { path = "crates/sim" }
 rusty-home-zigbee = { path = "crates/zigbee" }
 rusqlite = { version = "0.44", features = ["bundled"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rumqttc = { version = "0.25", default-features = false }
 rustls-pki-types = "1"
 serde = { version = "1", features = ["derive"] }
@@ -39,8 +42,10 @@ tokio-tungstenite = "0.30"
 tower-http = { version = "0.7", features = ["fs"] }
 tracing = "0.1"
 tracing-subscriber = "0.3"
+wasmparser = { version = "0.264", default-features = false, features = ["std", "component-model"] }
 wasmtime = { version = "52", default-features = false, features = ["async", "component-model", "cranelift", "runtime", "std"] }
 wasmtime-wasi = { version = "52", default-features = false, features = ["p2"] }
+webpki-roots = "1"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

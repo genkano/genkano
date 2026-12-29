@@ -1,0 +1,374 @@
+//! Le réseau des extensions : l'hôte fait les demandes à leur place, vers les
+//! seules adresses acceptées.
+
+use std::fmt;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::sync::Arc;
+use std::time::Duration;
+
+use reqwest::dns::{Addrs, Name, Resolve, Resolving};
+use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
+use reqwest::{Client, Method, Url, redirect};
+use rustls::crypto::CryptoProvider;
+use rustls::{ClientConfig, RootCertStore};
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+use crate::runtime::bindings::rusty_home::extension::{network, types};
+
+const TIMEOUT: Duration = Duration::from_secs(10);
+const MAX_URL: usize = 4 * 1024;
+const MAX_HEADERS: usize = 30;
+const MAX_BODY: usize = 64 * 1024;
+const MAX_RESPONSE: usize = 1024 * 1024;
+/// L'hôte règle lui-même la connexion : ces en-têtes pourraient viser un autre
+/// service derrière la même adresse, ou couper la demande en deux.
+const RESERVED: [&str; 9] =
+    ["host", "connection", "content-length", "expect", "keep-alive", "te", "trailer", "transfer-encoding", "upgrade"];
+
+/// Une adresse n'est pas acceptable dans une fiche.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum InvalidAddress {
+    /// Ce n'est pas un serveur web.
+    #[error("une adresse s'écrit « https://nom » ou « https://nom:port », sans chemin")]
+    Form,
+    /// Les demandes passeraient en clair sur Internet.
+    #[error("une adresse d'Internet commence par https ; http est réservé au réseau de la maison")]
+    Plain,
+}
+
+/// Un serveur qu'une extension peut joindre : protocole, nom et port.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct Address(String);
+
+impl Address {
+    /// Le serveur d'une adresse complète.
+    fn of(url: &Url) -> Option<Self> {
+        matches!(url.scheme(), "http" | "https").then(|| Self(url.origin().ascii_serialization()))
+    }
+
+    /// Le texte de l'adresse.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for Address {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl From<Address> for String {
+    fn from(address: Address) -> Self {
+        address.0
+    }
+}
+
+impl TryFrom<String> for Address {
+    type Error = InvalidAddress;
+
+    fn try_from(text: String) -> Result<Self, InvalidAddress> {
+        let url = Url::parse(&text).map_err(|_| InvalidAddress::Form)?;
+        let bare = url.path() == "/" && url.query().is_none() && url.fragment().is_none();
+        if !bare || !url.username().is_empty() || url.password().is_some() {
+            return Err(InvalidAddress::Form);
+        }
+        let host = url.host_str().ok_or(InvalidAddress::Form)?;
+        // « * » ne remplace rien : autant le refuser que de le laisser croire.
+        if !host.chars().all(|c| c.is_ascii_alphanumeric() || "-._[]:".contains(c)) {
+            return Err(InvalidAddress::Form);
+        }
+        let address = Self::of(&url).ok_or(InvalidAddress::Form)?;
+        if url.scheme() == "http" && !local(host) {
+            return Err(InvalidAddress::Plain);
+        }
+        Ok(address)
+    }
+}
+
+/// Le nom ou l'adresse désigne la maison, et non Internet.
+fn local(host: &str) -> bool {
+    let host = host.trim_end_matches('.');
+    match host.trim_matches(['[', ']']).parse() {
+        Ok(ip) => private(ip),
+        Err(_) => {
+            !host.contains('.') || [".local", ".lan", ".home.arpa", ".internal"].iter().any(|end| host.ends_with(end))
+        }
+    }
+}
+
+/// Cette adresse n'existe pas sur Internet.
+fn private(ip: IpAddr) -> bool {
+    let ip = ip.to_canonical();
+    let v4 = |ip: Ipv4Addr| {
+        let [a, b, ..] = ip.octets();
+        ip.is_private()
+            || ip.is_loopback()
+            || ip.is_link_local()
+            || ip.is_multicast()
+            || a == 0
+            || a >= 240
+            || (a == 100 && (64..128).contains(&b))
+    };
+    match ip {
+        IpAddr::V4(ip) => v4(ip),
+        IpAddr::V6(ip) => {
+            let parts = ip.segments();
+            let embedded = |high: u16, low: u16| v4(Ipv4Addr::from((u32::from(high) << 16) | u32::from(low)));
+            ip.is_loopback()
+                || ip.is_unspecified()
+                || ip.is_multicast()
+                || ip.is_unique_local()
+                || ip.is_unicast_link_local()
+                // Une adresse IPv4 de la maison, cachée par une passerelle.
+                || (parts[..6] == [0x64, 0xff9b, 0, 0, 0, 0] && embedded(parts[6], parts[7]))
+                || (parts[0] == 0x2002 && embedded(parts[1], parts[2]))
+        }
+    }
+}
+
+/// Un nom d'Internet ne peut pas mener à la maison.
+fn reachable(host: &str, ip: IpAddr) -> bool {
+    local(host) || !private(ip)
+}
+
+/// Cherche un nom. Un nom d'Internet ne peut pas mener au réseau de la maison,
+/// que la personne n'a pas accepté d'ouvrir.
+struct Resolver;
+
+impl Resolve for Resolver {
+    fn resolve(&self, name: Name) -> Resolving {
+        Box::pin(async move {
+            let host = name.as_str();
+            let found = tokio::net::lookup_host((host, 0)).await?;
+            let allowed: Vec<SocketAddr> = found.filter(|found| reachable(host, found.ip())).collect();
+            Ok(Box::new(allowed.into_iter()) as Addrs)
+        })
+    }
+}
+
+/// Le même chiffrement que l'interface du serveur. L'autre choix de rustls,
+/// aws-lc, demande un compilateur C et CMake à qui compile Rusty Home.
+#[expect(deprecated, reason = "rustls déconseille ring, qui n'a pas d'algorithme post-quantique")]
+fn cryptography() -> Arc<CryptoProvider> {
+    Arc::new(rustls::crypto::ring::default_provider())
+}
+
+/// Fait les demandes de toutes les extensions. Il ne garde rien entre deux.
+pub(crate) fn client(roots: RootCertStore) -> Result<Client, String> {
+    let tls = ClientConfig::builder_with_provider(cryptography())
+        .with_safe_default_protocol_versions()
+        .map_err(|error| error.to_string())?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    let client = Client::builder()
+        .tls_backend_preconfigured(tls)
+        .dns_resolver(Arc::new(Resolver))
+        .redirect(redirect::Policy::none())
+        .no_proxy()
+        .timeout(TIMEOUT)
+        .user_agent("rusty-home");
+    client.build().map_err(|error| error.to_string())
+}
+
+pub(crate) fn public_roots() -> RootCertStore {
+    RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() }
+}
+
+/// Une demande vérifiée, prête à partir.
+#[derive(Debug)]
+pub(crate) struct Prepared {
+    pub(crate) address: Address,
+    request: reqwest::Request,
+}
+
+impl TryFrom<network::Request> for Prepared {
+    type Error = network::Refusal;
+
+    fn try_from(asked: network::Request) -> Result<Self, network::Refusal> {
+        use network::Refusal;
+        if asked.body.len() > MAX_BODY || asked.url.len() > MAX_URL || asked.headers.len() > MAX_HEADERS {
+            return Err(Refusal::TooBig);
+        }
+        let url = Url::parse(&asked.url).map_err(|_| Refusal::Invalid)?;
+        let address = Address::of(&url).ok_or(Refusal::Invalid)?;
+        let mut headers = HeaderMap::new();
+        for types::Header { name, value } in asked.headers {
+            let name = HeaderName::try_from(name).map_err(|_| Refusal::Invalid)?;
+            if RESERVED.contains(&name.as_str()) || name.as_str().starts_with("proxy-") {
+                return Err(Refusal::Invalid);
+            }
+            headers.append(name, HeaderValue::try_from(value).map_err(|_| Refusal::Invalid)?);
+        }
+        if headers.iter().map(|(name, value)| name.as_str().len() + value.len()).sum::<usize>() > MAX_BODY {
+            return Err(Refusal::TooBig);
+        }
+        let method = match asked.method {
+            network::Method::Get => Method::GET,
+            network::Method::Post => Method::POST,
+            network::Method::Put => Method::PUT,
+            network::Method::Patch => Method::PATCH,
+            network::Method::Delete => Method::DELETE,
+        };
+        let mut request = reqwest::Request::new(method, url);
+        *request.headers_mut() = headers;
+        if !asked.body.is_empty() {
+            *request.body_mut() = Some(asked.body.into());
+        }
+        Ok(Self { address, request })
+    }
+}
+
+impl Prepared {
+    pub(crate) async fn send(self, client: Client) -> Result<types::Response, types::RequestFailure> {
+        let mut response = client.execute(self.request).await.map_err(failure)?;
+        let mut body = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(failure)? {
+            if body.len() + chunk.len() > MAX_RESPONSE {
+                return Err(types::RequestFailure::TooBig);
+            }
+            body.extend_from_slice(&chunk);
+        }
+        let text = |(name, value): (&HeaderName, &HeaderValue)| {
+            Some(types::Header { name: name.as_str().into(), value: value.to_str().ok()?.into() })
+        };
+        let headers = response.headers().iter().filter_map(text).collect();
+        Ok(types::Response { status: response.status().as_u16(), headers, body })
+    }
+}
+
+fn failure(error: reqwest::Error) -> types::RequestFailure {
+    tracing::debug!(%error, "demande d'une extension échouée");
+    if error.is_timeout() { types::RequestFailure::TooSlow } else { types::RequestFailure::Unreachable }
+}
+
+#[cfg(test)]
+mod tests {
+    use rustls::ServerConfig;
+    use rustls_pki_types::PrivatePkcs8KeyDer;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    use super::*;
+
+    fn address(text: &str) -> Result<Address, InvalidAddress> {
+        text.to_owned().try_into()
+    }
+
+    fn asked(url: &str, header: &str) -> Result<Prepared, network::Refusal> {
+        let headers = vec![types::Header { name: header.into(), value: "a".into() }];
+        network::Request { method: network::Method::Get, url: url.into(), headers, body: Vec::new() }.try_into()
+    }
+
+    #[test]
+    fn an_address_is_one_server() {
+        for (text, kept) in [
+            ("https://API.example.com", "https://api.example.com"),
+            ("https://api.example.com:443/", "https://api.example.com"),
+            ("https://api.example.com:8443", "https://api.example.com:8443"),
+            ("http://192.168.1.4", "http://192.168.1.4"),
+            ("http://pont.local", "http://pont.local"),
+            ("http://[fd00::1]:80", "http://[fd00::1]"),
+            ("http://localhost:3000", "http://localhost:3000"),
+        ] {
+            assert_eq!(address(text).unwrap().as_str(), kept);
+        }
+        for text in [
+            "api.example.com",
+            "https://a.example/v1",
+            "https://a.example?b",
+            "https://a@b.example",
+            "ftp://a",
+            "file:///etc",
+            "https://*",
+        ] {
+            assert_eq!(address(text), Err(InvalidAddress::Form), "{text}");
+        }
+        for text in ["http://api.example.com", "http://8.8.8.8", "http://local.example.com"] {
+            assert_eq!(address(text), Err(InvalidAddress::Plain), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_request_names_its_real_server() {
+        let server = |url| asked(url, "accept").unwrap().address.0;
+        assert_eq!(server("https://api.example.com@evil.example/"), "https://evil.example");
+        assert_eq!(server("https://api.example.com.evil.example"), "https://api.example.com.evil.example");
+        assert_eq!(server("http://0x7f.1/"), "http://127.0.0.1");
+        for header in ["Host", "transfer-encoding", "Proxy-Authorization", "a b", ""] {
+            assert_eq!(asked("https://a.example", header).unwrap_err(), network::Refusal::Invalid, "{header}");
+        }
+        assert!(asked("file:///etc/passwd", "accept").is_err());
+    }
+
+    #[test]
+    fn home_addresses_are_recognised() {
+        for ip in [
+            "10.0.0.1",
+            "127.0.0.1",
+            "169.254.169.254",
+            "100.64.0.1",
+            "0.0.0.0",
+            "::1",
+            "::",
+            "fd00::1",
+            "fe80::1",
+            "::ffff:192.168.1.1",
+            "64:ff9b::7f00:1",
+            "2002:c0a8:101::1",
+        ] {
+            assert!(private(ip.parse().unwrap()), "{ip}");
+        }
+        for ip in ["8.8.8.8", "100.128.0.1", "2606:4700::1111", "::ffff:8.8.8.8", "64:ff9b::808:808"] {
+            assert!(!private(ip.parse().unwrap()), "{ip}");
+        }
+    }
+
+    /// Répond à une demande chiffrée, avec un certificat fait pour l'essai.
+    async fn server() -> (u16, RootCertStore) {
+        let made = rcgen::generate_simple_self_signed(["localhost".to_owned()]).unwrap();
+        let mut roots = RootCertStore::empty();
+        roots.add(made.cert.der().clone()).unwrap();
+        let key = PrivatePkcs8KeyDer::from(made.signing_key.serialize_der()).into();
+        let config = ServerConfig::builder_with_provider(cryptography())
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(vec![made.cert.der().clone()], key)
+            .unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+            loop {
+                let (stream, _) = listener.accept().await.unwrap();
+                let Ok(mut stream) = acceptor.accept(stream).await else { continue };
+                let _ = stream.read(&mut [0; 4096]).await;
+                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok").await;
+                let _ = stream.shutdown().await;
+            }
+        });
+        (port, roots)
+    }
+
+    #[tokio::test]
+    async fn certificates_are_checked() {
+        let (port, roots) = server().await;
+        let ask = async |roots| {
+            let request = asked(&format!("https://localhost:{port}/"), "accept").unwrap();
+            request.send(client(roots).unwrap()).await
+        };
+        assert_eq!(ask(roots).await.unwrap().body, b"ok");
+        assert!(matches!(ask(public_roots()).await, Err(types::RequestFailure::Unreachable)));
+    }
+
+    #[test]
+    fn an_internet_name_cannot_lead_home() {
+        let [home, internet] = ["192.168.1.1", "8.8.8.8"].map(|ip| ip.parse().unwrap());
+        assert!(!reachable("api.example.com", home));
+        assert!(reachable("api.example.com", internet));
+        assert!(reachable("pont.local", home));
+    }
+}

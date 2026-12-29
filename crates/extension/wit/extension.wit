@@ -2,7 +2,7 @@
 ///
 /// Encore expérimental : cette interface peut changer tant que la version
 /// commence par 0. Une extension compilée pour une autre version est refusée.
-package rusty-home:extension@0.1.0;
+package rusty-home:extension@0.2.0;
 
 interface types {
     /// Ce qu'un appareil sait faire ou mesurer.
@@ -103,12 +103,41 @@ interface types {
         action: string,
     }
 
+    record header {
+        name: string,
+        value: string,
+    }
+
+    /// La réponse d'un serveur, quel que soit son code.
+    record response {
+        status: u16,
+        /// Les noms sont en minuscules.
+        headers: list<header>,
+        body: list<u8>,
+    }
+
+    enum request-failure {
+        /// Le serveur est introuvable, a refusé, ou son certificat n'est pas valable.
+        unreachable,
+        too-slow,
+        /// La réponse dépasse 1 Mo.
+        too-big,
+    }
+
+    record answer {
+        /// Le numéro rendu par `fetch`.
+        request: u32,
+        response: result<response, request-failure>,
+    }
+
     variant event {
         state-changed(state-change),
         /// Un appui sur le bouton d'un appareil visible.
         pressed(press),
         /// Le réveil demandé avec `wake-in`.
         timer,
+        /// La suite d'une demande faite avec `fetch`.
+        answered(answer),
     }
 }
 
@@ -138,6 +167,41 @@ interface home {
     send: func(device: string, command: command) -> result<_, refusal>;
 }
 
+/// Le réseau, limité aux adresses qu'un administrateur a acceptées.
+interface network {
+    use types.{header};
+
+    enum method {
+        get,
+        post,
+        put,
+        patch,
+        delete,
+    }
+
+    record request {
+        method: method,
+        url: string,
+        headers: list<header>,
+        body: list<u8>,
+    }
+
+    enum refusal {
+        /// Cette adresse n'est pas dans les permissions acceptées.
+        not-allowed,
+        /// L'adresse ou un en-tête est mal écrit ou réservé.
+        invalid,
+        /// Trop de demandes en cours, ou en une minute.
+        too-many,
+        /// La demande dépasse 64 Ko.
+        too-big,
+    }
+
+    /// Commence une demande et rend son numéro. La réponse arrive plus tard,
+    /// dans l'évènement `answered`. Une redirection n'est pas suivie.
+    fetch: func(request: request) -> result<u32, refusal>;
+}
+
 interface host {
     enum level {
         info,
@@ -156,6 +220,7 @@ world extension {
 
     import home;
     import host;
+    import network;
 
     /// Prépare l'extension. Une erreur la relance plus tard.
     export start: func() -> result<_, string>;

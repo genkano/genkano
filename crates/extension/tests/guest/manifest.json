@@ -1,0 +1,11 @@
+{
+  "id": "essai",
+  "name": "Essai",
+  "version": "0.1.0",
+  "description": "Se comporte bien ou mal, selon le geste reçu.",
+  "permissions": {
+    "read": ["temperature"],
+    "control": ["power", "brightness", "lock"],
+    "network": ["http://127.0.0.1:55555"]
+  }
+}

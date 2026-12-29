@@ -6,13 +6,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
-use axum::body::Bytes;
+use axum::body::{Body, Bytes, to_bytes};
 use axum::extract::ws::{Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, Path as UrlPath, Query, Request as HttpRequest, State};
 use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, delete, get, post, put};
+use rusty_home_extension::{ExtensionId, MAX_PROGRAM};
 use rusty_home_link::RequestError;
 use rusty_home_matter::{Code, Request as MatterRequest};
 use rusty_home_model::{Capability, Command, DeviceId, Plan};
@@ -27,6 +28,7 @@ use tower_http::services::ServeDir;
 use crate::accounts::{Account, AccountError, Accounts, NewAccount, Role, Token};
 use crate::automations::ChangeRefused;
 use crate::boards::{Asker, BoardRefused};
+use crate::extensions::ExtensionRefused;
 use crate::history::{Period, now_s, recorded};
 use crate::hub::{Hub, PlanRefused, alive, rejected};
 use crate::store::{Store, StoreError};
@@ -92,6 +94,8 @@ pub fn router(api: Api, interface: &Path) -> Router {
         .route("/scenes/{id}/run", post(run_scene))
         .route("/boards", get(list_boards).post(add_board))
         .route("/boards/{id}", put(change_board).delete(remove_board))
+        .route("/extensions", get(list_extensions).post(install_extension))
+        .route("/extensions/{id}", put(choose_extension).delete(remove_extension))
         .route("/place", get(get_place).put(set_place))
         .route("/theme", put(set_theme))
         .route("/presence", get(get_presence).put(set_presence))
@@ -176,6 +180,21 @@ impl From<BoardRefused> for Refused {
             BoardRefused::TooMany => StatusCode::CONFLICT,
             BoardRefused::Store(_) => {
                 tracing::error!(?error, "tableau non enregistré");
+                StatusCode::INTERNAL_SERVER_ERROR
+            }
+        };
+        Self(status, error.to_string())
+    }
+}
+
+impl From<ExtensionRefused> for Refused {
+    fn from(error: ExtensionRefused) -> Self {
+        let status = match &error {
+            ExtensionRefused::Unknown => StatusCode::NOT_FOUND,
+            ExtensionRefused::Outdated | ExtensionRefused::TooMany => StatusCode::CONFLICT,
+            ExtensionRefused::Load(_) => StatusCode::UNPROCESSABLE_ENTITY,
+            ExtensionRefused::Store(_) => {
+                tracing::error!(?error, "extension non enregistrée");
                 StatusCode::INTERNAL_SERVER_ERROR
             }
         };
@@ -541,6 +560,43 @@ async fn remove_board(
 ) -> Result<StatusCode, Refused> {
     let asker = api.visitor(&headers).await?.asker();
     api.boards().remove_board(asker, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn list_extensions(State(api): State<Api>, headers: HeaderMap) -> Result<Response, Refused> {
+    api.visitor(&headers).await?.admin()?;
+    Ok(json(&api.hub.extensions.list()))
+}
+
+/// Le programme n'est lu qu'après la vérification du compte : il peut être gros.
+async fn install_extension(State(api): State<Api>, headers: HeaderMap, body: Body) -> Result<Response, Refused> {
+    api.visitor(&headers).await?.admin()?;
+    let too_big = |_| Refused(StatusCode::PAYLOAD_TOO_LARGE, "Ce fichier est trop gros pour une extension.".into());
+    let program = to_bytes(body, MAX_PROGRAM).await.map_err(too_big)?;
+    Ok((StatusCode::CREATED, json(&api.hub.install(program.into()).await?)).into_response())
+}
+
+fn extension(id: String) -> Result<ExtensionId, Refused> {
+    ExtensionId::try_from(id).map_err(|_| ExtensionRefused::Unknown.into())
+}
+
+async fn choose_extension(
+    State(api): State<Api>,
+    UrlPath(id): UrlPath<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, Refused> {
+    api.visitor(&headers).await?.admin()?;
+    Ok(json(&api.hub.choose(&extension(id)?, read(&body)?).await?))
+}
+
+async fn remove_extension(
+    State(api): State<Api>,
+    UrlPath(id): UrlPath<String>,
+    headers: HeaderMap,
+) -> Result<StatusCode, Refused> {
+    api.visitor(&headers).await?.admin()?;
+    api.hub.uninstall(&extension(id)?).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

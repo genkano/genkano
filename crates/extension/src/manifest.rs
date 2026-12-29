@@ -4,9 +4,15 @@ use rusty_home_model::{Capability, Command, DeviceId};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::Address;
+
 const MAX_ID: usize = 50;
 const MAX_NAME: usize = 100;
 const MAX_VERSION: usize = 30;
+const MAX_DESCRIPTION: usize = 300;
+const MAX_ADDRESSES: usize = 10;
+/// La section du programme qui contient sa fiche, en JSON.
+const SECTION: &str = "rusty-home:manifest";
 
 /// Une fiche d'extension n'est pas valide.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -20,6 +26,12 @@ pub enum InvalidManifest {
     /// La version est vide ou trop longue.
     #[error("une version a de 1 à {MAX_VERSION} lettres, chiffres, points, tirets ou plus")]
     Version,
+    /// La description est trop longue.
+    #[error("une description a {MAX_DESCRIPTION} caractères au plus")]
+    Description,
+    /// Trop d'adresses pour être lues avant d'accepter.
+    #[error("une extension joint {MAX_ADDRESSES} adresses au plus")]
+    TooManyAddresses,
     /// Un capteur ne se commande pas.
     #[error("rien ne se commande avec la capacité {0:?}")]
     NotControllable(Capability),
@@ -61,6 +73,7 @@ impl From<ExtensionId> for String {
 pub struct Permissions {
     read: BTreeSet<Capability>,
     control: BTreeSet<Capability>,
+    network: BTreeSet<Address>,
 }
 
 #[derive(Deserialize)]
@@ -70,15 +83,20 @@ struct RawPermissions {
     read: BTreeSet<Capability>,
     #[serde(default)]
     control: BTreeSet<Capability>,
+    #[serde(default)]
+    network: BTreeSet<Address>,
 }
 
 impl TryFrom<RawPermissions> for Permissions {
     type Error = InvalidManifest;
 
-    fn try_from(RawPermissions { read, control }: RawPermissions) -> Result<Self, InvalidManifest> {
+    fn try_from(RawPermissions { read, control, network }: RawPermissions) -> Result<Self, InvalidManifest> {
+        if network.len() > MAX_ADDRESSES {
+            return Err(InvalidManifest::TooManyAddresses);
+        }
         match control.iter().find(|capability| !controllable(**capability)) {
             Some(&capability) => Err(InvalidManifest::NotControllable(capability)),
-            None => Ok(Self { read, control }),
+            None => Ok(Self { read, control, network }),
         }
     }
 }
@@ -120,9 +138,16 @@ impl Permissions {
         &self.control
     }
 
+    /// Les adresses jointes.
+    pub fn network(&self) -> &BTreeSet<Address> {
+        &self.network
+    }
+
     /// Tout ce qui est demandé ici est déjà permis par `other`.
     pub fn within(&self, other: &Self) -> bool {
-        self.read.is_subset(&other.read) && self.control.is_subset(&other.control)
+        self.read.is_subset(&other.read)
+            && self.control.is_subset(&other.control)
+            && self.network.is_subset(&other.network)
     }
 }
 
@@ -133,6 +158,7 @@ pub struct Manifest {
     id: ExtensionId,
     name: String,
     version: String,
+    description: String,
     permissions: Permissions,
 }
 
@@ -143,13 +169,17 @@ struct RawManifest {
     name: String,
     version: String,
     #[serde(default)]
+    description: String,
+    #[serde(default)]
     permissions: Permissions,
 }
 
 impl TryFrom<RawManifest> for Manifest {
     type Error = InvalidManifest;
 
-    fn try_from(RawManifest { id, name, version, permissions }: RawManifest) -> Result<Self, InvalidManifest> {
+    fn try_from(
+        RawManifest { id, name, version, description, permissions }: RawManifest,
+    ) -> Result<Self, InvalidManifest> {
         let name = name.trim().to_owned();
         if name.is_empty() || name.chars().count() > MAX_NAME || name.chars().any(char::is_control) {
             return Err(InvalidManifest::Name);
@@ -158,11 +188,30 @@ impl TryFrom<RawManifest> for Manifest {
         if version.is_empty() || version.len() > MAX_VERSION || !version.chars().all(known) {
             return Err(InvalidManifest::Version);
         }
-        Ok(Self { id, name, version, permissions })
+        let description = description.trim().to_owned();
+        if description.chars().count() > MAX_DESCRIPTION || description.chars().any(char::is_control) {
+            return Err(InvalidManifest::Description);
+        }
+        Ok(Self { id, name, version, description, permissions })
     }
 }
 
 impl Manifest {
+    /// Lit la fiche écrite dans un programme, sans l'exécuter.
+    pub(crate) fn within(program: &[u8]) -> Result<Self, String> {
+        let mut found = None;
+        for part in wasmparser::Parser::new(0).parse_all(program) {
+            if let wasmparser::Payload::CustomSection(section) = part.map_err(|error| error.to_string())?
+                && section.name() == SECTION
+                && found.replace(section.data()).is_some()
+            {
+                return Err("il contient plusieurs fiches".into());
+            }
+        }
+        let written = found.ok_or("il ne contient pas de fiche")?;
+        serde_json::from_slice(written).map_err(|error| error.to_string())
+    }
+
     /// L'identifiant de l'extension.
     pub fn id(&self) -> &ExtensionId {
         &self.id
@@ -176,6 +225,11 @@ impl Manifest {
     /// La version de l'extension.
     pub fn version(&self) -> &str {
         &self.version
+    }
+
+    /// Ce qu'elle fait, en une phrase, ou rien.
+    pub fn description(&self) -> &str {
+        &self.description
     }
 
     /// Ce que l'extension demande.
@@ -249,7 +303,8 @@ mod tests {
             ("Éco", " "),
             ("1.0.0", "1 0"),
             (r#"["target_temperature"]"#, r#"["temperature"]"#),
-            (r#""read""#, r#""network""#),
+            (r#""read""#, r#""files""#),
+            (r#""read":["temperature"]"#, r#""network":["ftp://a.example"]"#),
             (r#""temperature""#, r#""everything""#),
         ] {
             let written = WRITTEN.replacen(right, wrong, 1);

@@ -122,7 +122,7 @@ cargo run -p rusty-home-zigbee --example listen -- adresse-du-courtier
 | Dossier | Contenu |
 | --- | --- |
 | `crates/automation` | Moteur d'automatisations, sans horloge ni réseau : déclencheurs, conditions, actions, délais, modes, horaires, soleil et scènes |
-| `crates/extension` | Extensions WebAssembly : interface (`wit/extension.wit`), permissions, isolation et relance. Le serveur ne les charge pas encore |
+| `crates/extension` | Extensions WebAssembly : interface (`wit/extension.wit`), permissions, isolation et relance. Sans écran pour l'instant |
 | `crates/link` | Ce que partagent Zigbee et Matter : changements, appareils physiques, santé et suivi des commandes |
 | `crates/matter` | Connexion à matterjs-server : appareils, ponts, valeurs, commandes, ajout et retrait, reconnexion |
 | `crates/model` | Plan, pièces, appareils, capacités, états, commandes et événements |
@@ -133,6 +133,19 @@ cargo run -p rusty-home-zigbee --example listen -- adresse-du-courtier
 | `ui` | Interface SvelteKit et système visuel Plan vivant |
 
 Les distances du plan sont en centimètres et les températures en dixièmes de degré.
+
+## Extensions
+
+Une extension est un seul fichier WebAssembly, avec sa fiche en JSON dans la section `rusty-home:manifest`. L'exemple le plus court est l'extension d'essai, dans `crates/extension/tests/guest`. Un administrateur l'installe avec l'API, lit ce qu'elle demande, puis choisit ses appareils :
+
+| Demande | Effet |
+| --- | --- |
+| `GET /api/v1/extensions` | Liste les extensions et leur état |
+| `POST /api/v1/extensions` | Installe ou met à jour le programme envoyé, sans le démarrer s'il demande une nouvelle permission |
+| `PUT /api/v1/extensions/{id}` | Accepte ses permissions et la démarre ou l'arrête : `{"permissions": …, "devices": "all", "enabled": true}` |
+| `DELETE /api/v1/extensions/{id}` | La retire |
+
+Elle joint seulement les serveurs écrits dans sa fiche. Une adresse d'Internet demande `https`, et son nom ne peut pas mener au réseau de la maison.
 
 ## Vérifier
 

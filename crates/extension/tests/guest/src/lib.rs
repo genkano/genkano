@@ -4,9 +4,18 @@ use std::cell::Cell;
 
 use rusty_home::extension::home::{devices, send, states};
 use rusty_home::extension::host::{Level, log, wake_in};
-use rusty_home::extension::types::{Command, State};
+use rusty_home::extension::network::{Method, Refusal, Request, fetch};
+use rusty_home::extension::types::{Command, Header, RequestFailure, State};
 
 wit_bindgen::generate!({ path: "../../wit" });
+
+/// Sa fiche, lue par l'hôte sans exécuter le programme.
+#[unsafe(link_section = "rusty-home:manifest")]
+#[used]
+static MANIFEST: [u8; include_bytes!("../manifest.json").len()] = *include_bytes!("../manifest.json");
+
+/// L'essai remplace ce port par celui de son serveur.
+const SERVER: &str = "http://127.0.0.1:55555";
 
 struct Trial;
 
@@ -28,6 +37,15 @@ impl Guest for Trial {
     fn handle(event: Event) {
         match event {
             Event::Timer => answer(42),
+            Event::Answered(answered) => match answered.response {
+                Ok(response) => {
+                    let named = response.headers.iter().any(|header| header.name == "x-trial");
+                    answer(if named { response.body.len() } else { usize::from(response.status) / 10 })
+                }
+                Err(RequestFailure::Unreachable) => answer(91),
+                Err(RequestFailure::TooSlow) => answer(92),
+                Err(RequestFailure::TooBig) => answer(93),
+            },
             Event::StateChanged(change) => {
                 if let State::Temperature(value) = change.state {
                     send("lamp", Command::SetPower(value < 200)).unwrap();
@@ -54,6 +72,14 @@ impl Guest for Trial {
                     answer(refused.iter().zip(expected).filter(|(got, wanted)| **got == Err(*wanted)).count());
                 }
                 "flood" => answer((0..200).filter(|_| send("lamp", Command::SetPower(true)).is_ok()).count()),
+                path @ ("/hello" | "/moved" | "/huge" | "/closed") => {
+                    ask(&format!("{SERVER}{path}")).unwrap();
+                }
+                "elsewhere" => {
+                    let urls = ["http://127.0.0.1:1", "https://example.com", "http://localhost"];
+                    answer(urls.iter().filter(|url| ask(url) == Err(Refusal::NotAllowed)).count());
+                }
+                "many" => answer((0..10).filter(|_| ask(&format!("{SERVER}/slow")).is_ok()).count()),
                 "wake" => wake_in(1),
                 "loop" => loop {
                     std::hint::black_box(0);
@@ -83,6 +109,11 @@ impl Guest for Trial {
             },
         }
     }
+}
+
+fn ask(url: &str) -> Result<u32, Refusal> {
+    let headers = vec![Header { name: "x-asked".into(), value: "oui".into() }];
+    fetch(&Request { method: Method::Post, url: url.into(), headers, body: b"bonjour".to_vec() })
 }
 
 #[allow(unconditional_recursion)]

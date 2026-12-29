@@ -17,6 +17,7 @@ use serde::Serialize;
 use tokio::sync::{broadcast, mpsc};
 
 use crate::automations::{Automations, Orders, Shelf};
+use crate::extensions::Extensions;
 use crate::history::{Measure, measured, now_s};
 use crate::store::{Store, StoreError};
 
@@ -194,6 +195,7 @@ pub struct Hub {
     /// En mémoire seulement pour une maison simulée.
     store: Arc<Store>,
     pub(crate) automations: Automations,
+    pub(crate) extensions: Extensions,
     /// Un seul changement du plan ou des automatisations s'enregistre à la fois.
     pub(crate) saving: tokio::sync::Mutex<()>,
 }
@@ -289,7 +291,18 @@ impl Hub {
         automations.follow(Vec::new(), &world.engine);
         let messages = broadcast::channel(BACKLOG).0;
         let saving = tokio::sync::Mutex::new(());
-        Ok((Self { world: Mutex::new(world), messages, links, store, automations, saving }, orders))
+        Ok((
+            Self {
+                world: Mutex::new(world),
+                messages,
+                links,
+                store,
+                automations,
+                extensions: Extensions::default(),
+                saving,
+            },
+            orders,
+        ))
     }
 
     /// Remplace le plan, si `revision` est bien celle du plan actuel.
@@ -376,6 +389,7 @@ impl Hub {
                     }
                     EventKind::CommandUpdated { .. } => {}
                 }
+                self.extensions.notify(&event);
                 effects = world.with_engine(|engine, world| engine.event(&event, self.automations.now(), world));
                 encode(&Message::Event { event: &event })
             }
@@ -471,6 +485,14 @@ impl World {
             Some(known) => known.accepts(command).map_err(|error| error.to_string()),
             None => Err(format!("l'appareil {device} n'existe pas")),
         }
+    }
+
+    pub(crate) fn home(&self) -> &Home {
+        &self.home
+    }
+
+    pub(crate) fn states(&self, device: &DeviceId) -> Option<&DeviceStates> {
+        self.states.get(device)
     }
 
     fn snapshot(&self) -> Utf8Bytes {

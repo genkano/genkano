@@ -65,6 +65,10 @@ async fn accounts_protect_the_home() {
         ("DELETE", "scenes/1", &bob),
         ("PUT", "place", &bob),
         ("PUT", "theme", &bob),
+        ("GET", "extensions", &bob),
+        ("POST", "extensions", &bob),
+        ("PUT", "extensions/essai", &bob),
+        ("DELETE", "extensions/essai", &bob),
     ] {
         assert_eq!(http(&url, method, path, &member, body).await.0, 403, "{method} {path}");
     }
@@ -72,6 +76,10 @@ async fn accounts_protect_the_home() {
     assert_eq!(http(&url, "PUT", "network/0x1", &admin, &json!({"name": "a"})).await.0, 404);
     assert_eq!(http(&url, "POST", "matter", &admin, &json!({"code": "34970112332"})).await.0, 404);
     assert_eq!(http(&url, "POST", "matter", &admin, &json!({"code": "123"})).await.0, 422);
+    assert_eq!(http(&url, "POST", "extensions", "", &bob).await.0, 401);
+    assert_eq!(http(&url, "POST", "extensions", &admin, &json!("pas une extension")).await.0, 422);
+    assert_eq!(http(&url, "DELETE", "extensions/essai", &admin, &json!(null)).await.0, 404);
+    assert_eq!(read(&url, "extensions", &admin).await, json!([]));
     for path in ["automations", "scenes", "place", "presence"] {
         assert_eq!(http(&url, "GET", path, "", &json!(null)).await.0, 401, "{path}");
         assert_eq!(http(&url, "GET", path, &member, &json!(null)).await.0, 200, "{path}");
