@@ -1,0 +1,163 @@
+/// Ce qu'une extension de Rusty Home peut voir et demander.
+///
+/// Encore expérimental : cette interface peut changer tant que la version
+/// commence par 0. Une extension compilée pour une autre version est refusée.
+package rusty-home:extension@0.1.0;
+
+interface types {
+    /// Ce qu'un appareil sait faire ou mesurer.
+    enum capability {
+        power,
+        brightness,
+        color-temperature,
+        cover-position,
+        target-temperature,
+        heating-mode,
+        lock,
+        heating,
+        lock-jammed,
+        temperature,
+        humidity,
+        occupancy,
+        contact,
+        smoke,
+        carbon-monoxide,
+        water-leak,
+        illuminance,
+        consumption,
+        battery,
+    }
+
+    enum heating {
+        off,
+        /// Suit le programme de l'appareil.
+        auto,
+        /// Suit la consigne.
+        heat,
+    }
+
+    /// La valeur d'une capacité.
+    variant state {
+        power(bool),
+        /// De 0 à 100.
+        brightness(u8),
+        /// En mireds, de 153 (froid) à 500 (chaud).
+        color-temperature(u16),
+        /// 0 est fermé, 100 est ouvert.
+        cover-position(u8),
+        /// En dixièmes de degré Celsius : 214 vaut 21,4 °C.
+        target-temperature(s16),
+        heating-mode(heating),
+        /// Vrai si la serrure est verrouillée.
+        lock(bool),
+        /// Vrai si le radiateur chauffe en ce moment.
+        heating(bool),
+        lock-jammed(bool),
+        /// En dixièmes de degré Celsius.
+        temperature(s16),
+        /// De 0 à 100.
+        humidity(u8),
+        occupancy(bool),
+        /// Vrai si la porte ou la fenêtre est ouverte.
+        contact(bool),
+        smoke(bool),
+        carbon-monoxide(bool),
+        water-leak(bool),
+        /// En lux.
+        illuminance(u32),
+        /// En watts.
+        consumption(u16),
+        /// De 0 à 100.
+        battery(u8),
+    }
+
+    /// Un ordre pour un appareil, dans les mêmes unités que son état.
+    variant command {
+        set-power(bool),
+        set-brightness(u8),
+        set-color-temperature(u16),
+        set-cover-position(u8),
+        set-target-temperature(s16),
+        set-heating-mode(heating),
+        /// Verrouille avec vrai, déverrouille avec faux.
+        set-lock(bool),
+    }
+
+    record device {
+        id: string,
+        name: string,
+        /// Le nom de la pièce, si l'appareil est placé sur le plan.
+        room: option<string>,
+        /// Seulement celles que l'extension peut lire ou commander.
+        capabilities: list<capability>,
+    }
+
+    record state-change {
+        device: string,
+        state: state,
+    }
+
+    record press {
+        device: string,
+        /// Le geste, tel que le bouton le nomme.
+        action: string,
+    }
+
+    variant event {
+        state-changed(state-change),
+        /// Un appui sur le bouton d'un appareil visible.
+        pressed(press),
+        /// Le réveil demandé avec `wake-in`.
+        timer,
+    }
+}
+
+/// La maison, limitée à ce qu'un administrateur a accepté.
+interface home {
+    use types.{device, state, command};
+
+    enum refusal {
+        /// L'appareil n'existe pas, ou l'extension n'a pas le droit de le voir.
+        unknown-device,
+        /// L'extension n'a pas le droit de commander cela.
+        not-allowed,
+        /// L'appareil ne sait pas le faire.
+        unsupported,
+        /// La valeur est hors des bornes.
+        invalid-value,
+        /// Trop de commandes en une minute.
+        too-many,
+        /// La maison ne peut pas prendre la commande pour l'instant.
+        busy,
+    }
+
+    devices: func() -> list<device>;
+    /// Les dernières valeurs connues, vides pour un appareil que l'extension ne voit pas.
+    states: func(device: string) -> list<state>;
+    /// Demande une commande. Le changement d'état suit s'il a lieu.
+    send: func(device: string, command: command) -> result<_, refusal>;
+}
+
+interface host {
+    enum level {
+        info,
+        warning,
+        error,
+    }
+
+    /// Écrit dans le journal de Rusty Home. Un long texte est coupé.
+    log: func(level: level, message: string);
+    /// Demande un évènement `timer` dans ce délai. Le dernier demandé remplace le précédent.
+    wake-in: func(seconds: u32);
+}
+
+world extension {
+    use types.{event};
+
+    import home;
+    import host;
+
+    /// Prépare l'extension. Une erreur la relance plus tard.
+    export start: func() -> result<_, string>;
+    export handle: func(event: event);
+}

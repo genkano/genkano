@@ -13,3 +13,4 @@
 - Chaque adresse de l'API vérifie la session, et le rôle quand elle change le plan ou les comptes. Un mot de passe, un jeton ou un code n'apparaît jamais dans le journal.
 - `installer` : shell POSIX, sans bash, vérifié par `shellcheck -s sh`. Une nouvelle option du serveur utile à un service passe par `write_server_script`. Ne jamais lancer `installer/test.sh` hors d'une machine jetable.
 - Une nouvelle couleur de `tokens.css` suit le thème (`oklch(from …)`, comme ses voisines) et entre dans les contrastes de `tokens.test.ts`, vérifiés pour tous les thèmes.
+- Extensions : l'hôte vérifie chaque droit et chaque borne, l'extension n'est jamais crue. Changer `crates/extension/wit/extension.wit` d'une façon incompatible change sa version. Ses tests demandent `rustup target add wasm32-wasip2`, puis `cargo test -p rusty-home-extension -- --include-ignored`.

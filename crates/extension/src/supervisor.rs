@@ -1,0 +1,128 @@
+use std::sync::Arc;
+use std::time::Duration;
+
+use rusty_home_model::Event;
+use tokio::sync::{mpsc, watch};
+use tokio::task::JoinHandle;
+use tokio::time::{Instant, sleep, sleep_until};
+
+use crate::runtime::Instance;
+use crate::{Failure, Grant, House, Manifest, Program, Runtime};
+
+/// Évènements gardés pour une extension lente. Au-delà, elle en perd.
+const BACKLOG: usize = 256;
+const FIRST_RETRY: Duration = Duration::from_secs(1);
+const LONGEST_RETRY: Duration = Duration::from_secs(5 * 60);
+/// Après ce temps sans échec, l'attente repart de zéro.
+const HEALTHY: Duration = Duration::from_secs(10 * 60);
+
+/// L'état d'une extension, à montrer à la personne.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Health {
+    /// Elle se prépare.
+    Starting,
+    /// Elle reçoit les évènements.
+    Running,
+    /// Elle est tombée et sera relancée.
+    Waiting {
+        /// Pourquoi elle est tombée.
+        failure: Failure,
+        /// L'attente avant le prochain essai.
+        delay: Duration,
+    },
+}
+
+/// Une extension surveillée. Elle s'arrête quand cette valeur disparaît.
+pub struct Extension {
+    events: mpsc::Sender<Event>,
+    health: watch::Receiver<Health>,
+    task: JoinHandle<()>,
+}
+
+impl Extension {
+    /// Lance une extension et la relance si elle tombe.
+    ///
+    /// Rend `None` si elle demande plus que ce qui a été accepté.
+    pub fn spawn(
+        runtime: Runtime,
+        manifest: &Manifest,
+        program: Program,
+        grant: Grant,
+        house: Arc<dyn House>,
+    ) -> Option<Self> {
+        if !manifest.permissions().within(&grant.permissions) {
+            return None;
+        }
+        // Une mise à jour qui demande moins perd le reste.
+        let grant = Arc::new(Grant { permissions: manifest.permissions().clone(), devices: grant.devices });
+        let label = Arc::from(manifest.id().as_str());
+        let (events, received) = mpsc::channel(BACKLOG);
+        let (report, health) = watch::channel(Health::Starting);
+        let life = Life { runtime, program, label, grant, house, report };
+        Some(Self { events, health, task: tokio::spawn(life.run(received)) })
+    }
+
+    /// Transmet un évènement sans jamais attendre l'extension.
+    pub fn notify(&self, event: Event) {
+        if self.events.try_send(event).is_err() {
+            tracing::debug!("évènement perdu par une extension trop lente");
+        }
+    }
+
+    /// Suit l'état de l'extension.
+    pub fn health(&self) -> watch::Receiver<Health> {
+        self.health.clone()
+    }
+}
+
+impl Drop for Extension {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+struct Life {
+    runtime: Runtime,
+    program: Program,
+    label: Arc<str>,
+    grant: Arc<Grant>,
+    house: Arc<dyn House>,
+    report: watch::Sender<Health>,
+}
+
+impl Life {
+    async fn run(self, mut events: mpsc::Receiver<Event>) {
+        let mut delay = FIRST_RETRY;
+        loop {
+            self.report.send_replace(Health::Starting);
+            let since = Instant::now();
+            let Err(failure) = self.live(&mut events).await else { return };
+            if since.elapsed() >= HEALTHY {
+                delay = FIRST_RETRY;
+            }
+            tracing::warn!(extension = %self.label, %failure, ?delay, "extension arrêtée, nouvel essai plus tard");
+            self.report.send_replace(Health::Waiting { failure, delay });
+            sleep(delay).await;
+            delay = (delay * 2).min(LONGEST_RETRY);
+            // Elle relira la maison en démarrant : ces évènements sont périmés.
+            while events.try_recv().is_ok() {}
+        }
+    }
+
+    /// Fait vivre l'extension jusqu'à son échec, ou jusqu'à la fin de la maison.
+    async fn live(&self, events: &mut mpsc::Receiver<Event>) -> Result<(), Failure> {
+        let (label, grant, house) = (Arc::clone(&self.label), Arc::clone(&self.grant), Arc::clone(&self.house));
+        let mut instance: Instance = self.runtime.launch(&self.program, label, grant, house).await?;
+        self.report.send_replace(Health::Running);
+        loop {
+            let wake = instance.wake();
+            tokio::select! {
+                event = events.recv() => match event {
+                    Some(event) => instance.event(event).await?,
+                    None => return Ok(()),
+                },
+                () = sleep_until(wake.unwrap_or_else(Instant::now)), if wake.is_some() => instance.timer().await?,
+            }
+        }
+    }
+}

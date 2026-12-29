@@ -122,6 +122,7 @@ cargo run -p rusty-home-zigbee --example listen -- adresse-du-courtier
 | Dossier | Contenu |
 | --- | --- |
 | `crates/automation` | Moteur d'automatisations, sans horloge ni réseau : déclencheurs, conditions, actions, délais, modes, horaires, soleil et scènes |
+| `crates/extension` | Extensions WebAssembly : interface (`wit/extension.wit`), permissions, isolation et relance. Le serveur ne les charge pas encore |
 | `crates/link` | Ce que partagent Zigbee et Matter : changements, appareils physiques, santé et suivi des commandes |
 | `crates/matter` | Connexion à matterjs-server : appareils, ponts, valeurs, commandes, ajout et retrait, reconnexion |
 | `crates/model` | Plan, pièces, appareils, capacités, états, commandes et événements |
@@ -139,7 +140,7 @@ Les distances du plan sont en centimètres et les températures en dixièmes de 
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo test --workspace -- --ignored # avec Mosquitto et les paquets de l'essai Matter
+cargo test --workspace -- --ignored # avec Mosquitto, les paquets de l'essai Matter et la cible wasm32-wasip2
 cd ui && npm run lint && npm run check && npm test && npm run build
 shellcheck -s sh installer/*.sh
 ```
