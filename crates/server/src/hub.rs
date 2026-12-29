@@ -5,11 +5,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use axum::extract::ws::Utf8Bytes;
-use rusty_home_automation::{AutomationId, Calendar, Engine, House, Place, Scene, SceneId};
+use rusty_home_automation::{AutomationId, Calendar, Engine, House, Origin, Place, Scene, SceneId};
 use rusty_home_link::{Node, Update};
 use rusty_home_matter::Matter;
 use rusty_home_model::{
-    Capability, Command, CommandId, Device, DeviceId, DeviceStates, Event, EventKind, Home, Plan, State,
+    Capability, Command, CommandId, CommandStatus, Device, DeviceId, DeviceStates, Event, EventKind, Home, Plan, State,
 };
 use rusty_home_zigbee::Zigbee;
 use serde::Serialize;
@@ -127,6 +127,8 @@ pub(crate) struct World {
     /// Quelqu'un est à la maison, ou `None` sans aucun compte.
     pub(crate) occupied: Option<bool>,
     pub(crate) engine: Engine,
+    /// Les commandes d'automatisations dont le résultat est attendu.
+    asked: BTreeMap<CommandId, (AutomationId, Origin)>,
 }
 
 impl House for World {
@@ -225,6 +227,7 @@ impl Hub {
             place: None,
             occupied: Some(true),
             engine: Engine::default(),
+            asked: BTreeMap::new(),
         };
         Self::new(world, Links::Simulated(commands), store)
     }
@@ -253,6 +256,7 @@ impl Hub {
             place: None,
             occupied: store.occupied()?,
             engine: Engine::default(),
+            asked: BTreeMap::new(),
         };
         world.furnish(Vec::new());
         Self::new(world, Links::Real { zigbee, matter, next: AtomicU64::new(1) }, store)
@@ -343,6 +347,14 @@ impl Hub {
                     EventKind::AvailabilityChanged(false) => {
                         world.unavailable.insert(event.device.clone());
                     }
+                    EventKind::CommandUpdated { id, status: CommandStatus::Failed { reason } } => {
+                        if let Some((automation, origin)) = world.asked.remove(id) {
+                            world.engine.failed(automation, origin, event.device.clone(), reason.clone());
+                        }
+                    }
+                    EventKind::CommandUpdated { id, status: CommandStatus::Confirmed } => {
+                        world.asked.remove(id);
+                    }
                     EventKind::CommandUpdated { .. } => {}
                 }
                 effects = world.with_engine(|engine, world| engine.event(&event, self.automations.now(), world));
@@ -355,7 +367,14 @@ impl Hub {
     }
 
     /// Transmet une commande à l'appareil, ou explique le refus.
-    pub(crate) async fn command(&self, device: DeviceId, command: Command) -> Result<(), String> {
+    ///
+    /// `asker` est l'action d'automatisation qui la demande : un échec s'ajoute à sa trace.
+    pub(crate) async fn command(
+        &self,
+        device: DeviceId,
+        command: Command,
+        asker: Option<(AutomationId, Origin)>,
+    ) -> Result<(), String> {
         let checked = {
             let world = self.world();
             let checked = match world.home.device(&device) {
@@ -365,13 +384,21 @@ impl Hub {
             checked.map(|()| world.sources.get(&device).copied())
         };
         let source = checked?;
+        let numbered = |next| {
+            let id = following(next);
+            // Avant l'envoi : la réponse peut revenir très vite.
+            if let Some(asker) = asker {
+                self.world().asked.insert(id, asker);
+            }
+            id
+        };
         let sent = match (&self.links, source) {
             (Links::Simulated(commands), _) => commands.send((device, command)).await.is_ok(),
             (Links::Real { zigbee: Some(zigbee), next, .. }, Some(Source::Zigbee)) => {
-                zigbee.send(following(next), device, command).await.is_ok()
+                zigbee.send(numbered(next), device, command).await.is_ok()
             }
             (Links::Real { matter: Some(matter), next, .. }, Some(Source::Matter)) => {
-                matter.send(following(next), device, command).await.is_ok()
+                matter.send(numbered(next), device, command).await.is_ok()
             }
             (Links::Real { .. }, _) => false,
         };
@@ -622,10 +649,10 @@ mod tests {
     async fn impossible_commands_are_refused() {
         let (hub, mut commands) = hub();
         let id = |id| DeviceId::new(id).unwrap();
-        hub.command(id("a"), Command::SetPower(true)).await.unwrap();
+        hub.command(id("a"), Command::SetPower(true), None).await.unwrap();
         assert_eq!(commands.try_recv().unwrap(), (id("a"), Command::SetPower(true)));
-        assert!(hub.command(id("a"), Command::SetLock(true)).await.is_err());
-        assert!(hub.command(id("z"), Command::SetPower(true)).await.is_err());
+        assert!(hub.command(id("a"), Command::SetLock(true), None).await.is_err());
+        assert!(hub.command(id("z"), Command::SetPower(true), None).await.is_err());
         assert!(commands.try_recv().is_err());
     }
 

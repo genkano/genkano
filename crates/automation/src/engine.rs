@@ -8,6 +8,7 @@ use crate::calendar::Calendar;
 use crate::definition::{Action, Automation, Condition, Mode, Trigger};
 use crate::pending::{Alarm, Paused, Pending};
 use crate::scene::{Scene, SceneId};
+use crate::trace::{Done, Origin, Outcome, Problem, Trace, Traces, Verdict};
 
 /// Au-delà de `BURST` lancements en `BURST_MS`, deux automatisations se
 /// répondent sans fin.
@@ -67,6 +68,8 @@ pub enum Effect {
     Command {
         /// L'automatisation qui la demande.
         automation: AutomationId,
+        /// L'action qui la donne, à rendre à [`Engine::failed`].
+        origin: Origin,
         /// L'appareil visé.
         device: DeviceId,
         /// L'ordre donné.
@@ -92,21 +95,24 @@ enum Step {
     Jump(usize),
 }
 
-fn flatten(actions: &[Action], steps: &mut Vec<Step>) {
+/// Chaque étape garde le numéro de son action, `count` les compte.
+fn flatten(actions: &[Action], steps: &mut Vec<(usize, Step)>, count: &mut usize) {
     for action in actions {
+        let number = *count;
+        *count += 1;
         match action {
-            Action::Command { device, command } => steps.push(Step::Command(device.clone(), *command)),
-            Action::Scene { scene } => steps.push(Step::Scene(*scene)),
-            Action::Wait { seconds } => steps.push(Step::Wait(seconds.as_ms())),
+            Action::Command { device, command } => steps.push((number, Step::Command(device.clone(), *command))),
+            Action::Scene { scene } => steps.push((number, Step::Scene(*scene))),
+            Action::Wait { seconds } => steps.push((number, Step::Wait(seconds.as_ms()))),
             Action::If { condition, then, otherwise } => {
                 let test = steps.len();
-                steps.push(Step::Jump(0));
-                flatten(then, steps);
+                steps.push((number, Step::Jump(0)));
+                flatten(then, steps, count);
                 let end = steps.len();
-                steps.push(Step::Jump(0));
-                steps[test] = Step::Unless(condition.clone(), steps.len());
-                flatten(otherwise, steps);
-                steps[end] = Step::Jump(steps.len());
+                steps.push((number, Step::Jump(0)));
+                steps[test].1 = Step::Unless(condition.clone(), steps.len());
+                flatten(otherwise, steps, count);
+                steps[end].1 = Step::Jump(steps.len());
             }
         }
     }
@@ -140,6 +146,22 @@ fn decide(conditions: &[Condition], around: &Around<'_, impl House>, decisive: b
         }
     }
     result
+}
+
+/// Le résultat d'une condition, puis de tout ce qu'elle contient.
+fn explain(condition: &Condition, around: &Around<'_, impl House>, out: &mut Vec<Verdict>) {
+    let value = match condition {
+        Condition::State { device, test } => around.house.state(device, test.state().capability()),
+        _ => None,
+    };
+    out.push(Verdict { held: holds(condition, around), value });
+    match condition {
+        Condition::All { conditions } | Condition::Any { conditions } => {
+            conditions.iter().for_each(|condition| explain(condition, around, out));
+        }
+        Condition::Not { condition } => explain(condition, around, out),
+        Condition::State { .. } | Condition::Time { .. } | Condition::Sun { .. } | Condition::Presence { .. } => {}
+    }
 }
 
 /// Un changement que suivent les déclencheurs.
@@ -222,13 +244,14 @@ impl Watch {
 
 /// Une exécution en attente.
 struct Run {
+    trace: u64,
     step: usize,
     wake: Alarm,
 }
 
 struct Loaded {
     automation: Automation,
-    steps: Vec<Step>,
+    steps: Vec<(usize, Step)>,
     watches: Vec<Watch>,
     runs: Vec<Run>,
     /// Déclenchements gardés pour plus tard, en mode `Queued`.
@@ -237,18 +260,34 @@ struct Loaded {
     starts: VecDeque<u64>,
     /// L'excès de lancements est déjà annoncé.
     overrun: bool,
+    traces: Traces,
 }
 
 impl Loaded {
     fn new(automation: Automation, around: &Around<'_, impl House>) -> Self {
         let mut steps = Vec::new();
-        flatten(&automation.actions, &mut steps);
+        flatten(&automation.actions, &mut steps, &mut 0);
         let watches = automation.triggers.iter().map(|trigger| Watch::new(trigger, around)).collect();
-        Self { automation, steps, watches, runs: Vec::new(), waiting: 0, starts: VecDeque::new(), overrun: false }
+        Self {
+            automation,
+            steps,
+            watches,
+            runs: Vec::new(),
+            waiting: 0,
+            starts: VecDeque::new(),
+            overrun: false,
+            traces: Traces::default(),
+        }
     }
 
-    fn trigger(&mut self, id: AutomationId, around: &Around<'_, impl House>, out: &mut Vec<Effect>) {
+    /// `index` est le numéro du déclencheur.
+    fn trigger(&mut self, id: AutomationId, index: usize, around: &Around<'_, impl House>, out: &mut Vec<Effect>) {
+        let mut conditions = Vec::new();
+        self.automation.conditions.iter().for_each(|condition| explain(condition, around, &mut conditions));
+        let mut note =
+            |outcome| self.traces.add(around.now.wall, Some(index), std::mem::take(&mut conditions), outcome);
         if decide(&self.automation.conditions, around, false) != Some(true) {
+            note(Outcome::Blocked);
             return;
         }
         let running = self.runs.len();
@@ -259,6 +298,7 @@ impl Loaded {
             Mode::Queued { max } if running > 0 => {
                 if running + self.waiting < usize::from(max) {
                     self.waiting += 1;
+                    note(Outcome::Queued);
                     return;
                 }
                 false
@@ -266,13 +306,15 @@ impl Loaded {
             Mode::Queued { .. } => true,
         };
         if allowed {
-            self.start(id, around, out);
+            let trace = note(Outcome::Running);
+            self.start(id, trace, around, out);
         } else {
+            note(Outcome::Busy);
             out.push(Effect::Skipped(id, Skip::Busy));
         }
     }
 
-    fn start(&mut self, id: AutomationId, around: &Around<'_, impl House>, out: &mut Vec<Effect>) {
+    fn start(&mut self, id: AutomationId, trace: u64, around: &Around<'_, impl House>, out: &mut Vec<Effect>) {
         let now_ms = around.now.ms;
         while self.starts.front().is_some_and(|&start| start + BURST_MS <= now_ms) {
             self.starts.pop_front();
@@ -280,6 +322,9 @@ impl Loaded {
         if self.starts.len() >= BURST {
             if !self.overrun {
                 out.push(Effect::Skipped(id, Skip::TooOften));
+                self.traces.end(trace, Outcome::TooOften);
+            } else {
+                self.traces.forget(trace);
             }
             self.overrun = true;
             return;
@@ -287,40 +332,64 @@ impl Loaded {
         self.overrun = false;
         self.starts.push_back(now_ms);
         if self.automation.mode == Mode::Restart {
-            self.runs.clear();
+            self.runs.drain(..).for_each(|run| self.traces.end(run.trace, Outcome::Interrupted));
         }
         out.push(Effect::Started(id));
-        self.advance(id, 0, around, out);
+        self.advance(id, trace, 0, around, out);
     }
 
     /// Suit les étapes jusqu'à la prochaine attente ou la fin.
-    fn advance(&mut self, id: AutomationId, mut step: usize, around: &Around<'_, impl House>, out: &mut Vec<Effect>) {
-        while let Some(current) = self.steps.get(step) {
+    fn advance(
+        &mut self,
+        id: AutomationId,
+        trace: u64,
+        mut step: usize,
+        around: &Around<'_, impl House>,
+        out: &mut Vec<Effect>,
+    ) {
+        let at_ms = around.now.wall.as_millisecond();
+        while let Some((action, current)) = self.steps.get(step) {
             step += 1;
+            let origin = Origin { trace, action: *action };
+            let mut done =
+                Done { action: *action, at_ms, until_ms: None, conditions: Vec::new(), problems: Vec::new() };
             match current {
                 Step::Command(device, command) => {
-                    out.push(Effect::Command { automation: id, device: device.clone(), command: *command });
+                    out.push(Effect::Command { automation: id, origin, device: device.clone(), command: *command });
                 }
                 Step::Scene(scene) => match around.house.scene(*scene) {
-                    None => out.push(Effect::MissingScene(id, *scene)),
+                    None => {
+                        done.problems.push(Problem { device: None, reason: "cette scène n'existe plus".into() });
+                        out.push(Effect::MissingScene(id, *scene));
+                    }
                     Some(scene) => out.extend(scene.commands().iter().map(|item| Effect::Command {
                         automation: id,
+                        origin,
                         device: item.device.clone(),
                         command: item.command,
                     })),
                 },
                 Step::Wait(duration) => {
-                    self.runs.push(Run { step, wake: Alarm::new(around.now, *duration) });
+                    let wake = Alarm::new(around.now, *duration);
+                    done.until_ms = Some(wake.until.as_millisecond());
+                    self.traces.step(trace, done);
+                    self.runs.push(Run { trace, step, wake });
                     return;
                 }
                 Step::Unless(condition, target) => {
+                    explain(condition, around, &mut done.conditions);
                     if holds(condition, around) != Some(true) {
                         step = *target;
                     }
                 }
-                Step::Jump(target) => step = *target,
+                Step::Jump(target) => {
+                    step = *target;
+                    continue;
+                }
             }
+            self.traces.step(trace, done);
         }
+        self.traces.end(trace, Outcome::Finished);
     }
 
     fn tick(&mut self, id: AutomationId, around: &Around<'_, impl House>, out: &mut Vec<Effect>) {
@@ -332,18 +401,24 @@ impl Loaded {
                 watch.next = next_passage(&self.automation.triggers[index], around.calendar, wall);
             }
             if passed || watch.due.take_if(|due| due.at <= ms).is_some() {
-                self.trigger(id, around, out);
+                self.trigger(id, index, around, out);
             }
         }
         // La plus ancienne d'abord. Une exécution qui continue attend au moins
         // une seconde de plus : la boucle se termine.
         while let Some(index) = self.runs.iter().position(|run| run.wake.at <= ms) {
             let run = self.runs.remove(index);
-            self.advance(id, run.step, around, out);
+            self.advance(id, run.trace, run.step, around, out);
         }
         while self.waiting > 0 && self.runs.is_empty() {
             self.waiting -= 1;
-            self.start(id, around, out);
+            // Sans trace, l'attente date d'avant un redémarrage.
+            let trace = match self.traces.queued() {
+                Some(trace) => trace,
+                None => self.traces.add(around.now.wall, None, Vec::new(), Outcome::Running),
+            };
+            self.traces.end(trace, Outcome::Running);
+            self.start(id, trace, around, out);
         }
     }
 
@@ -369,10 +444,11 @@ impl Loaded {
         for Paused { index, until } in pending.runs.into_iter().take(max) {
             // Une exécution n'attend jamais ailleurs que juste après cette étape.
             let before = index.checked_sub(1).and_then(|before| self.steps.get(before));
-            if let Some(Step::Wait(duration)) = before
+            if let Some((_, Step::Wait(duration))) = before
                 && let Some(wake) = Alarm::restored(until, *duration, now)
             {
-                self.runs.push(Run { step: index, wake });
+                let trace = self.traces.add(now.wall, None, Vec::new(), Outcome::Running);
+                self.runs.push(Run { trace, step: index, wake });
             }
         }
         if let Mode::Queued { .. } = self.automation.mode {
@@ -436,7 +512,14 @@ impl Engine {
         self.follow_clock(now);
         if self.loaded.get(&id).is_none_or(|known| known.automation != automation) {
             let around = Around { house, calendar: &self.calendar, now };
-            self.loaded.insert(id, Loaded::new(automation, &around));
+            let mut loaded = Loaded::new(automation, &around);
+            // Des traces n'ont de sens qu'avec les phrases qu'elles suivent.
+            if let Some(known) = self.loaded.remove(&id).filter(|known| known.automation.reads_like(&loaded.automation))
+            {
+                loaded.traces = known.traces;
+                loaded.traces.interrupt();
+            }
+            self.loaded.insert(id, loaded);
         }
     }
 
@@ -460,6 +543,19 @@ impl Engine {
     pub fn ready(&mut self, now: Now) {
         self.follow_clock(now);
         self.loaded.values_mut().flat_map(Loaded::alarms).for_each(|alarm| alarm.release(now));
+    }
+
+    /// Les dernières traces d'une automatisation, de la plus ancienne à la plus
+    /// récente, ou `None` si elle n'existe pas. Un redémarrage les oublie.
+    pub fn traces(&self, id: AutomationId) -> Option<impl DoubleEndedIterator<Item = &Trace>> {
+        self.loaded.get(&id).map(|loaded| loaded.traces.iter())
+    }
+
+    /// Note qu'un ordre est resté sans effet.
+    pub fn failed(&mut self, id: AutomationId, origin: Origin, device: DeviceId, reason: String) {
+        if let Some(loaded) = self.loaded.get_mut(&id) {
+            loaded.traces.problem(origin, Problem { device: Some(device), reason });
+        }
     }
 
     /// Retire une automatisation et arrête ses exécutions.
@@ -487,13 +583,15 @@ impl Engine {
         let around = Around { house, calendar: &self.calendar, now };
         let mut out = Vec::new();
         for (&id, loaded) in enabled(&mut self.loaded) {
-            let mut triggered = false;
-            for (watch, trigger) in loaded.watches.iter_mut().zip(&loaded.automation.triggers) {
-                triggered |= watch.observe(trigger, change, now);
+            let mut triggered = None;
+            for (index, (watch, trigger)) in loaded.watches.iter_mut().zip(&loaded.automation.triggers).enumerate() {
+                if watch.observe(trigger, change, now) {
+                    triggered.get_or_insert(index);
+                }
             }
             // Un même changement ne lance qu'une exécution.
-            if triggered {
-                loaded.trigger(id, &around, &mut out);
+            if let Some(index) = triggered {
+                loaded.trigger(id, index, &around, &mut out);
             }
         }
         out
@@ -1014,5 +1112,94 @@ mod tests {
         scene.engine.ready(scene.now());
         scene.state("presence", State::Occupancy(false));
         assert!(scene.wait(600).is_empty());
+    }
+
+    fn traces(scene: &Stage) -> Vec<Trace> {
+        scene.engine.traces(AutomationId(1)).unwrap().cloned().collect()
+    }
+
+    #[test]
+    fn a_trace_explains_what_happened() {
+        let mut scene = Stage::at("2026-01-05T06:00:00Z");
+        scene.state("frigo", State::Power(false));
+        scene.state("porte", State::Contact(true));
+        let any = json!({"if": "any", "conditions": [is("frigo", "power", true), is("absent", "power", true)]});
+        let open = is("porte", "contact", true);
+        let choice = json!({"do": "if", "condition": open, "then": [turn("a", true)], "else": [turn("b", true)]});
+        let wait = json!({"do": "wait", "seconds": 60});
+        scene.add(1, on_press(json!({"type": "single"}), json!([any]), json!([choice, wait, turn("c", true)])));
+
+        scene.press();
+        let blocked = &traces(&scene)[0];
+        assert_eq!((blocked.outcome, blocked.trigger), (Outcome::Blocked, Some(0)));
+        let held: Vec<_> = blocked.conditions.iter().map(|verdict| verdict.held).collect();
+        assert_eq!(held, [None, Some(false), None]);
+        assert_eq!(blocked.conditions[1].value, Some(State::Power(false)));
+
+        scene.state("frigo", State::Power(true));
+        let effects = scene.press();
+        scene.press();
+        let [_, running, busy] = &traces(&scene)[..] else { panic!() };
+        assert_eq!((running.outcome, busy.outcome), (Outcome::Running, Outcome::Busy));
+        // Le « si » est l'action 0, son contenu 1 et 2, l'attente 3.
+        let steps = |trace: &Trace| trace.steps.iter().map(|done| done.action).collect::<Vec<_>>();
+        assert_eq!(steps(running), [0, 1, 3]);
+        assert_eq!(running.steps[0].conditions.len(), 1);
+        assert_eq!(running.steps[2].until_ms, Some(running.at_ms + 60_000));
+
+        let origin = effects.iter().find_map(|effect| match effect {
+            Effect::Command { origin, .. } => Some(*origin),
+            _ => None,
+        });
+        scene.engine.failed(AutomationId(1), origin.unwrap(), id("a"), "pas de réponse".into());
+        scene.wait(60);
+        let finished = &traces(&scene)[1];
+        assert_eq!((finished.outcome, steps(finished)), (Outcome::Finished, vec![0, 1, 3, 4]));
+        assert_eq!(finished.steps[1].problems[0].reason, "pas de réponse");
+    }
+
+    #[test]
+    fn blocked_attempts_do_not_hide_the_real_ones() {
+        let mut scene = Stage::default();
+        scene.state("frigo", State::Power(true));
+        scene
+            .add(1, on_press(json!({"type": "single"}), json!([is("frigo", "power", true)]), json!([turn("a", true)])));
+        scene.press();
+        scene.state("frigo", State::Power(false));
+        (0..50).for_each(|_| drop(scene.press()));
+        let kept = traces(&scene);
+        assert_eq!((kept.len(), kept[0].outcome), (21, Outcome::Finished));
+    }
+
+    #[test]
+    fn traces_follow_the_mode_and_the_changes() {
+        let restarting = timer(json!({"type": "restart"}));
+        let mut scene = Stage::default();
+        scene.add(1, restarting.clone());
+        scene.press();
+        scene.press();
+        let outcomes = |scene: &Stage| traces(scene).iter().map(|trace| trace.outcome).collect::<Vec<_>>();
+        assert_eq!(outcomes(&scene), [Outcome::Interrupted, Outcome::Running]);
+        // Suspendre garde les traces, changer la phrase les efface.
+        let mut paused = restarting;
+        paused["enabled"] = json!(false);
+        scene.add(1, paused);
+        assert_eq!(outcomes(&scene), [Outcome::Interrupted, Outcome::Interrupted]);
+        scene.add(1, on_motion(Value::Null));
+        assert!(outcomes(&scene).is_empty());
+
+        let queued = timer(json!({"type": "queued", "max": 3}));
+        scene.add(1, queued.clone());
+        scene.press();
+        scene.press();
+        assert_eq!(outcomes(&scene), [Outcome::Running, Outcome::Queued]);
+        scene.wait(120);
+        assert_eq!(outcomes(&scene), [Outcome::Finished, Outcome::Running]);
+        scene.press();
+        let mut scene = restart(scene, 0, queued);
+        scene.wait(3600);
+        let resumed = traces(&scene);
+        assert_eq!(outcomes(&scene), [Outcome::Finished, Outcome::Finished]);
+        assert!(resumed.iter().all(|trace| trace.trigger.is_none()));
     }
 }

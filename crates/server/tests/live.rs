@@ -77,6 +77,8 @@ async fn accounts_protect_the_home() {
     }
     assert_eq!(http(&url, "POST", "scenes/1/run", "", &json!(null)).await.0, 401);
     assert_eq!(http(&url, "POST", "scenes/1/run", &member, &json!(null)).await.0, 404);
+    assert_eq!(http(&url, "GET", "automations/1/traces", "", &json!(null)).await.0, 401);
+    assert_eq!(http(&url, "GET", "automations/1/traces", &member, &json!(null)).await.0, 404);
     assert_eq!(http(&url, "PUT", "presence", "", &json!({"home": false})).await.0, 401);
     let history = "history?device=a&capability=temperature&period=day";
     assert_eq!(http(&url, "GET", history, "", &json!(null)).await.0, 401);

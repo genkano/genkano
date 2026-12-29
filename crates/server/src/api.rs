@@ -84,6 +84,7 @@ pub fn router(api: Api, interface: &Path) -> Router {
         .route("/matter/{address}", put(rename_matter).delete(remove_matter))
         .route("/automations", get(list_automations).post(add_automation))
         .route("/automations/{id}", put(change_automation).delete(remove_automation))
+        .route("/automations/{id}/traces", get(list_traces))
         .route("/scenes", get(list_scenes).post(add_scene))
         .route("/scenes/{id}", put(change_scene).delete(remove_scene))
         .route("/scenes/{id}/run", post(run_scene))
@@ -418,6 +419,15 @@ async fn remove_automation(
     api.visitor(&headers).await?.admin()?;
     api.hub.remove_automation(id).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn list_traces(
+    State(api): State<Api>,
+    UrlPath(id): UrlPath<i64>,
+    headers: HeaderMap,
+) -> Result<Response, Refused> {
+    api.visitor(&headers).await?;
+    Ok(json(&api.hub.traces(id).ok_or(ChangeRefused::Unknown)?))
 }
 
 async fn list_scenes(State(api): State<Api>, headers: HeaderMap) -> Result<Response, Refused> {
@@ -766,7 +776,7 @@ async fn send(socket: &mut WebSocket, message: Message) -> Result<(), ()> {
 async fn handle(hub: &Hub, text: &str) -> Result<(), Utf8Bytes> {
     let DeviceCommand { device, command } =
         serde_json::from_str(text).map_err(|error| rejected(&format!("commande illisible : {error}")))?;
-    hub.command(device, command).await.map_err(|reason| rejected(&reason))
+    hub.command(device, command, None).await.map_err(|reason| rejected(&reason))
 }
 
 #[cfg(test)]

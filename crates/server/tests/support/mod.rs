@@ -93,8 +93,8 @@ pub async fn start_broker(port: u16, folder: &Folder) -> Running {
     broker
 }
 
-/// Envoie une requête HTTP simple et rend l'état et le cookie reçus.
-pub async fn http(url: &str, method: &str, path: &str, cookie: &str, body: &Value) -> (u16, String) {
+/// Envoie une requête HTTP simple et rend toute la réponse.
+async fn exchange(url: &str, method: &str, path: &str, cookie: &str, body: &Value) -> String {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let host = url.trim_start_matches("ws://").split('/').next().unwrap();
     let body = body.to_string();
@@ -106,9 +106,21 @@ pub async fn http(url: &str, method: &str, path: &str, cookie: &str, body: &Valu
     stream.write_all(request.as_bytes()).await.unwrap();
     let mut response = String::new();
     stream.read_to_string(&mut response).await.unwrap();
+    response
+}
+
+/// Envoie une requête HTTP simple et rend l'état et le cookie reçus.
+pub async fn http(url: &str, method: &str, path: &str, cookie: &str, body: &Value) -> (u16, String) {
+    let response = exchange(url, method, path, cookie, body).await;
     let status = response.split(' ').nth(1).unwrap().parse().unwrap();
     let cookie = response.lines().find_map(|line| line.strip_prefix("set-cookie: ")).unwrap_or_default();
     (status, cookie.split(';').next().unwrap().to_owned())
+}
+
+/// Lit une réponse JSON.
+pub async fn read(url: &str, path: &str, cookie: &str) -> Value {
+    let response = exchange(url, "GET", path, cookie, &Value::Null).await;
+    serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap()
 }
 
 /// Ouvre la connexion en direct.

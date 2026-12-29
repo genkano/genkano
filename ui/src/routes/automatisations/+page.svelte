@@ -79,6 +79,13 @@
 									{/if}
 								</h2>
 								<p>{sentence(automation, { home: connection.live.home, scenes })}</p>
+								<a
+									class="trace"
+									href="/trace/?id={automation.id}"
+									aria-label="Ce que {automation.name} a fait"
+								>
+									Ce qu’elle a fait
+								</a>
 							</div>
 							<Switch
 								label="{automation.name} active"
@@ -255,11 +262,17 @@
 		opacity: 0.6;
 	}
 
+	.trace,
 	.new {
 		display: inline-grid;
 		min-height: var(--touch);
 		align-items: center;
 		font-weight: var(--strong);
+	}
+
+	.trace {
+		font-size: var(--text-s);
+		font-weight: var(--regular);
 	}
 
 	[role='alert'],

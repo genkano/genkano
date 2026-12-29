@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use futures_util::SinkExt;
 use rumqttc::{AsyncClient, Event, LastWill, MqttOptions, Packet, QoS};
 use serde_json::{Value, json};
-use support::{Folder, Running, Socket, free_port, http, open, start_broker, start_server, wait_for};
+use support::{Folder, Running, Socket, free_port, http, open, read, start_broker, start_server, wait_for};
 use tokio::task::JoinHandle;
 use tokio::time::sleep;
 use tokio_tungstenite::tungstenite::Message;
@@ -222,6 +222,31 @@ async fn no_command_waits_forever() {
     wait_for(&mut screen, |message| message["event"]["data"]["status"]["status"] == "sent").await;
     drop(broker);
     assert!(outcome(&mut screen).await.unwrap_err().contains("confirmé"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "demande mosquitto"]
+async fn a_trace_names_the_silent_lamp() {
+    let folder = Folder::new("trace");
+    let port = free_port();
+    let _broker = start_broker(port, &folder).await;
+    let zigbee = FakeZigbee2mqtt::start(port, false);
+    let (_server, url, code) = start_server(port, &folder, true);
+    let cookie = create_account(&url, &code).await;
+    let mut screen = ready_screen(&url, &cookie).await;
+    let automation = json!({
+        "name": "Éteindre au départ",
+        "triggers": [{"on": "presence", "home": false}],
+        "actions": [{"do": "command", "device": LAMP, "command": "set_power", "value": false}]
+    });
+    assert_eq!(http(&url, "POST", "automations", &cookie, &automation).await.0, 201);
+    zigbee.deaf.store(true, Ordering::Relaxed);
+    assert_eq!(http(&url, "PUT", "presence", &cookie, &json!({"home": false})).await.0, 204);
+    let reason = outcome(&mut screen).await.unwrap_err();
+    let traces = read(&url, "automations/1/traces", &cookie).await;
+    assert_eq!((&traces[0]["outcome"], &traces[0]["trigger"]), (&json!("finished"), &json!(0)));
+    assert_eq!(traces[0]["steps"][0]["problems"], json!([{"device": LAMP, "reason": reason}]));
+    assert_eq!(traces.as_array().unwrap().len(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]

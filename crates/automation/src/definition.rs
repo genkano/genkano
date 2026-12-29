@@ -397,6 +397,11 @@ impl Automation {
         &self.name
     }
 
+    /// Seuls le nom, le mode ou l'activation diffèrent.
+    pub(crate) fn reads_like(&self, other: &Self) -> bool {
+        (&self.triggers, &self.conditions, &self.actions) == (&other.triggers, &other.conditions, &other.actions)
+    }
+
     /// Les scènes qu'elle applique.
     pub fn scenes(&self) -> Vec<SceneId> {
         let mut scenes = Vec::new();

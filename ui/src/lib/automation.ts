@@ -314,7 +314,7 @@ function testText(test: Test, tense: Tense): string {
 	return isNumber(test) ? `${words} ${written(test.capability, test.value)}` : words;
 }
 
-function triggerText(trigger: Trigger, { home }: Names): string {
+export function triggerText(trigger: Trigger, { home }: Names): string {
 	switch (trigger.on) {
 		case 'state':
 			return `${deviceName(home, trigger.device)} ${testText(trigger.test, 'happens')}${held(trigger.held_s)}`;
@@ -343,7 +343,7 @@ function grouped(condition: Condition, names: Names): string {
 	return many ? `(${text})` : text;
 }
 
-function conditionText(condition: Condition, names: Names): string {
+export function conditionText(condition: Condition, names: Names): string {
 	switch (condition.if) {
 		case 'state':
 			return `${deviceName(names.home, condition.device)} ${testText(condition.test, 'holds')}`;
@@ -372,7 +372,7 @@ export function orderText({ device, ...command }: Order, home: Home): string {
 	return `${commandWords(command)} ${deviceName(home, device)}${value}`;
 }
 
-function actionText(action: Action, names: Names): string {
+export function actionText(action: Action, names: Names): string {
 	switch (action.do) {
 		case 'command':
 			return orderText(action, names.home);

@@ -287,3 +287,30 @@ export interface Presence {
 	home: boolean;
 	occupied: boolean | null;
 }
+
+/** Le résultat d'une condition : `null` si une valeur manquait. */
+export interface Verdict {
+	held: boolean | null;
+	value?: State;
+}
+
+/** Réponse de `/api/v1/automations/{id}/traces`, écrite aussi dans `crates/automation/src/trace.rs`. */
+export interface Trace {
+	id: number;
+	at_ms: number;
+	/** Le numéro du déclencheur, ou `null` pour une reprise après un redémarrage. */
+	trigger: number | null;
+	/** Chaque condition, un groupe avant son contenu. */
+	conditions: Verdict[];
+	outcome: 'blocked' | 'busy' | 'too_often' | 'queued' | 'running' | 'finished' | 'interrupted';
+	steps: Done[];
+}
+
+/** Une action faite. Les actions se comptent dans l'ordre, un « si » avant son contenu. */
+export interface Done {
+	action: number;
+	at_ms: number;
+	until_ms?: number;
+	conditions?: Verdict[];
+	problems?: { device: string | null; reason: string }[];
+}

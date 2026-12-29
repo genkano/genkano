@@ -7,7 +7,8 @@ use std::time::Duration;
 use jiff::Timestamp;
 use rusqlite::OptionalExtension;
 use rusty_home_automation::{
-    Automation, AutomationId, Calendar, Effect, Engine, Now, Pending, Place, Scene, SceneCommand, SceneId, Skip,
+    Automation, AutomationId, Calendar, Effect, Engine, Now, Origin, Pending, Place, Scene, SceneCommand, SceneId,
+    Skip, Trace,
 };
 use rusty_home_model::{Command, DeviceId};
 use serde::Serialize;
@@ -29,6 +30,7 @@ type AllPending = BTreeMap<AutomationId, Pending>;
 
 /// Une commande demandée par une automatisation.
 struct Order {
+    origin: Origin,
     automation: AutomationId,
     device: DeviceId,
     command: Command,
@@ -80,8 +82,8 @@ impl Automations {
                 Effect::MissingScene(id, scene) => {
                     tracing::warn!(automation = id.0, scene = scene.0, "scène introuvable");
                 }
-                Effect::Command { automation, device, command } => {
-                    if self.orders.try_send(Order { automation, device, command }).is_err() {
+                Effect::Command { automation, origin, device, command } => {
+                    if self.orders.try_send(Order { origin, automation, device, command }).is_err() {
                         tracing::error!(automation = automation.0, "commande perdue, trop d'autres attendent");
                     }
                 }
@@ -119,9 +121,10 @@ pub(crate) async fn follow_automations(hub: Weak<Hub>, Orders { mut orders, mut 
         let Some(hub) = hub.upgrade() else { return };
         match order {
             None => hub.resume_automations(),
-            Some(Order { automation, device, command }) => {
-                if let Err(reason) = hub.command(device, command).await {
+            Some(Order { origin, automation, device, command }) => {
+                if let Err(reason) = hub.command(device.clone(), command, Some((automation, origin))).await {
                     tracing::warn!(automation = automation.0, reason, "commande d'une automatisation refusée");
+                    hub.world().engine.failed(automation, origin, device, reason);
                 }
             }
         }
@@ -306,6 +309,11 @@ impl Hub {
         self.world().engine.automations().map(|(id, automation)| read(id.0, automation)).collect()
     }
 
+    /// Lit les dernières traces d'une automatisation, la plus récente d'abord.
+    pub(crate) fn traces(&self, id: i64) -> Option<Vec<Trace>> {
+        Some(self.world().engine.traces(AutomationId(id))?.rev().cloned().collect())
+    }
+
     /// Enregistre une scène. Sans numéro, elle est nouvelle.
     pub(crate) async fn save_scene(&self, id: Option<i64>, scene: Scene) -> Result<i64, ChangeRefused> {
         let _saving = self.saving.lock().await;
@@ -342,7 +350,7 @@ impl Hub {
         let scene = self.world().scenes.get(&SceneId(id)).cloned().ok_or(ChangeRefused::Unknown)?;
         let mut refused = 0;
         for SceneCommand { device, command } in scene.commands() {
-            if let Err(reason) = self.command(device.clone(), *command).await {
+            if let Err(reason) = self.command(device.clone(), *command, None).await {
                 tracing::warn!(scene = id, reason, "réglage d'une scène refusé");
                 refused += 1;
             }
