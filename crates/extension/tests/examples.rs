@@ -13,7 +13,7 @@ use support::{built, replaced};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
-use tokio::time::{advance, pause, resume, timeout};
+use tokio::time::{advance, pause, resume, sleep, timeout};
 
 type Sent = mpsc::UnboundedReceiver<(DeviceId, Command)>;
 
@@ -114,6 +114,11 @@ async fn an_open_window_lowers_only_its_room() {
     ]);
     let extension = start(&runtime, &program, &house).await;
     house.change(&extension, "fenetre", State::Contact(true));
+    // Une fenêtre qui bat ailleurs ne retarde rien, et ne baisse rien.
+    for open in [true, false, true, false, true, false] {
+        sleep(Duration::from_secs(20)).await;
+        house.change(&extension, "autre-fenetre", State::Contact(open));
+    }
     ordered(&mut sent, "radiateur", Command::SetTargetTemperature(target(70))).await;
     house.change(&extension, "radiateur", State::TargetTemperature(target(70)));
     assert!(timeout(Duration::from_secs(600), sent.recv()).await.is_err());

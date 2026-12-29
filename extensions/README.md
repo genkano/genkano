@@ -6,7 +6,7 @@ Une extension est un crate Rust compilé en WebAssembly. Elle voit la maison à 
 
 | Dossier | Ce qu'elle fait |
 | --- | --- |
-| `window-heating` | Baisse le chauffage d'une pièce à 7 °C quand sa fenêtre reste ouverte une minute, puis remet la température d'avant. La fenêtre et le radiateur doivent être placés dans la même pièce du plan. |
+| `window-heating` | Baisse le chauffage d'une pièce à 7 °C quand sa fenêtre reste ouverte plus d'une minute, puis remet la température d'avant. La fenêtre et le radiateur doivent être placés dans la même pièce du plan. |
 | `heat-shield` | Ferme les volets à 10 % une fois par jour, quand il fait déjà 24 °C et que la météo annonce 28 °C ou plus. Elle ne les rouvre pas. L'endroit de la maison doit être réglé. |
 
 Une personne garde le dernier mot : un chauffage réglé à la main ou un volet rouvert n'est pas changé de nouveau.
