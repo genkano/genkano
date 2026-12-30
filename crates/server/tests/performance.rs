@@ -28,7 +28,8 @@ const SCREENS: usize = 5;
 const PRIVATE_MAX_MB: f64 = 20.0;
 /// Avec la copie du programme, que certains noyaux chargent en entier et
 /// reprennent quand une autre application a besoin de place.
-const MEMORY_MAX_MB: f64 = 50.0;
+/// La version de développement, non optimisée, en prend plus.
+const MEMORY_MAX_MB: f64 = if cfg!(debug_assertions) { 70.0 } else { 50.0 };
 const START_MAX: Duration = Duration::from_millis(500);
 const LATENCY_MAX: Duration = Duration::from_millis(5);
 
@@ -109,6 +110,8 @@ async fn the_home_stays_light_and_fast() {
     let snapshot = wait_for(&mut open(&url, &cookie).await.unwrap(), is_full).await;
     let devices = snapshot["home"]["devices"].as_array().unwrap();
     let entities: usize = devices.iter().map(|device| device["capabilities"].as_array().unwrap().len()).sum();
+    // L'extension Zigbee vient d'être compilée, à part.
+    let first = server.memory_mb();
     drop(server);
 
     // Du lancement à l'écran complet, comme après une coupure de courant.
@@ -164,6 +167,7 @@ async fn the_home_stays_light_and_fast() {
     let (sent, confirmed) = (p95(sent), p95(confirmed));
     println!("Entités                     {entities}");
     println!("Démarrage, écran complet    {start:.0?}");
+    println!("Mémoire, premier lancement  {first:.1} Mo");
     println!("Mémoire au repos            {idle:.1} Mo");
     println!("Mémoire sous charge         {busy:.1} Mo");
     println!("Mémoire après 8 connexions  {signed_in:.1} Mo");
@@ -173,6 +177,6 @@ async fn the_home_stays_light_and_fast() {
     assert!(entities >= 500);
     assert!(start < START_MAX, "démarrage trop lent");
     assert!(private < PRIVATE_MAX_MB, "trop de mémoire propre");
-    assert!(idle.max(busy).max(signed_in) < MEMORY_MAX_MB, "trop de mémoire");
+    assert!(first.max(idle).max(busy).max(signed_in) < MEMORY_MAX_MB, "trop de mémoire");
     assert!(sent < LATENCY_MAX && confirmed < 2 * LATENCY_MAX, "commandes trop lentes");
 }

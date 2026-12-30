@@ -6,6 +6,7 @@
 
 mod cards;
 mod convert;
+mod kept;
 mod manifest;
 mod mqtt;
 mod network;
@@ -20,6 +21,7 @@ mod interface {
 }
 
 pub use cards::{Card, CardId};
+pub use kept::{Kept, compile};
 pub use manifest::{Devices, ExtensionId, Grant, InvalidManifest, Manifest, Permissions};
 pub use mqtt::{Broker, Filter, InvalidFilter};
 pub use network::{Address, InvalidAddress};

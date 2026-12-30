@@ -158,7 +158,12 @@ export function membersOf({ network, matter }: LiveHome): Member[] {
 
 /** Au moins une partie de la maison répond. */
 export function reachable({ simulated, offline, network, matter }: LiveHome): boolean {
-	return simulated || (network ? 1 : 0) + (matter ? 1 : 0) > offline.length;
+	return (
+		simulated ||
+		// Sans réseau, les appareils peuvent venir d’extensions.
+		offline.length === 0 ||
+		(network ? 1 : 0) + (matter ? 1 : 0) > offline.length
+	);
 }
 
 export function isOn(live: Snapshot, device: string): boolean {

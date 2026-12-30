@@ -580,7 +580,10 @@ check_dependencies() {
     # Un autre compte que root n'a pas forcément les mêmes programmes.
     builder=$(owner_of "$CHECKOUT/Cargo.toml")
     rust=$(user_shell "$builder" 'cargo --version' | awk '{ print $2 }')
-    if [ -n "$rust" ] && version_at_least "$rust" "$RUST_MINIMUM"; then
+    # Les extensions livrées demandent une cible que rustup sait ajouter.
+    # shellcheck disable=SC2016
+    wasm=$(user_shell "$builder" '[ ! -d "$(rustc --print sysroot)/lib/rustlib/wasm32-wasip2" ] && ! command -v rustup || echo oui')
+    if [ -n "$rust" ] && [ -n "$wasm" ] && version_at_least "$rust" "$RUST_MINIMUM"; then
         ok "Rust $rust"
         BUILD_RUST=
     else
@@ -883,7 +886,7 @@ write_configuration() {
 }
 
 write_server_script() {
-    set -- --address "$ADDRESS" --interface "$OPT/current/ui"
+    set -- --address "$ADDRESS" --interface "$OPT/current/ui" --extensions "$OPT/current/extensions"
     username=
     password=
     case $MODE in

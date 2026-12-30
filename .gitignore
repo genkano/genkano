@@ -3,3 +3,4 @@ target/
 *.db-journal
 rusty-home.pem
 *.key
+*.cache/

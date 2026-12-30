@@ -51,7 +51,7 @@ export interface Rights {
 /** Les permissions demandées, en clair, sans les groupes vides. */
 export function rightsOf({ permissions, granted }: Extension): Rights[] {
 	const known = granted?.permissions;
-	const group = <K extends 'read' | 'control' | 'network'>(
+	const group = <K extends 'read' | 'control' | 'network' | 'mqtt'>(
 		title: string,
 		kind: K,
 		text: (one: Permissions[K][number]) => string,
@@ -92,13 +92,32 @@ export function rightsOf({ permissions, granted }: Extension): Rights[] {
 			'network',
 			(one) => one.replace(/^https:\/\//, ''),
 			(one) => one.startsWith('http:')
-		)
+		),
+		group(
+			'Lire et écrire sur le courtier MQTT',
+			'mqtt',
+			(one) => one,
+			() => true
+		),
+		{
+			title: 'Apporter',
+			rights: permissions.provide
+				? [
+						{
+							key: 'provide',
+							text: 'ses propres appareils',
+							fresh: known !== undefined && !known.provide,
+							serious: false
+						}
+					]
+				: []
+		}
 	].filter(({ rights }) => rights.length > 0);
 }
 
 /** Ce qu'elle voit peut sortir de la maison. */
-export function leaks({ read, network, place }: Permissions): boolean {
-	return (read.length > 0 || place) && network.length > 0;
+export function leaks({ read, network, mqtt, place }: Permissions): boolean {
+	return (read.length > 0 || mqtt.length > 0 || place) && network.length > 0;
 }
 
 /** Les appareils que ces permissions concernent. */

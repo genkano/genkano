@@ -6,7 +6,9 @@ const permissions: Permissions = {
 	read: ['temperature', 'occupancy'],
 	control: ['lock'],
 	network: ['https://api.example.com', 'http://192.168.1.4'],
-	place: false
+	place: false,
+	mqtt: [],
+	provide: false
 };
 
 function extension(part: object = {}): Extension {
@@ -18,6 +20,7 @@ function extension(part: object = {}): Extension {
 		permissions,
 		granted: null,
 		enabled: false,
+		shipped: false,
 		status: 'to_accept',
 		...part
 	} as Extension;
@@ -41,7 +44,11 @@ describe('permissions d’une extension', () => {
 			'http://192.168.1.4'
 		]);
 		expect(
-			rightsOf(extension({ permissions: { read: [], control: [], network: [], place: false } }))
+			rightsOf(
+				extension({
+					permissions: { ...permissions, read: [], control: [], network: [] }
+				})
+			)
 		).toEqual([]);
 	});
 
@@ -64,11 +71,26 @@ describe('permissions d’une extension', () => {
 		).not.toContain(true);
 	});
 
+	it('disent d’où viennent les appareils qu’elle apporte', () => {
+		const bridge = { ...permissions, read: [], control: [], network: [], mqtt: ['z/#'] };
+		const groups = rightsOf(
+			extension({
+				permissions: { ...bridge, provide: true },
+				granted: { permissions: bridge, devices: 'all' }
+			})
+		);
+		expect(groups.map(({ rights }) => rights)).toEqual([
+			[{ key: 'z/#', text: 'z/#', fresh: false, serious: true }],
+			[{ key: 'provide', text: 'ses propres appareils', fresh: true, serious: false }]
+		]);
+	});
+
 	it('préviennent quand une valeur peut sortir de la maison', () => {
 		expect(leaks(permissions)).toBe(true);
 		expect(leaks({ ...permissions, network: [] })).toBe(false);
 		expect(leaks({ ...permissions, read: [] })).toBe(false);
 		expect(leaks({ ...permissions, read: [], place: true })).toBe(true);
+		expect(leaks({ ...permissions, read: [], mqtt: ['z/#'] })).toBe(true);
 	});
 
 	it('ne concernent que certains appareils', () => {

@@ -1,7 +1,7 @@
 //! Lance Rusty Home.
 
 use std::error::Error;
-use std::io::Write as _;
+use std::io::{Read as _, Write as _};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -11,11 +11,13 @@ use axum::serve::ListenerExt;
 use axum_server::accept::NoDelayAcceptor;
 use axum_server::tls_rustls::{RustlsAcceptor, RustlsConfig};
 use rusty_home_server::{
-    Accounts, Api, Backups, Broker, Certificate, Site, Store, back_up_nightly, finish_restore, own_certificate,
-    private_file, real, router, simulate,
+    Accounts, Api, Backups, Broker, Certificate, Kept, Site, Store, back_up_nightly, compile, finish_restore,
+    own_certificate, private_file, real, router, simulate,
 };
 use tokio::net::{TcpListener, TcpStream};
 
+/// Réservé au serveur, qui se lance ainsi pour compiler une extension.
+const COMPILE: &str = "--compile-extension";
 const USAGE: &str = "Usage : rusty-home [options]
 
   --zigbee2mqtt COURTIER   relie les appareils de ce courtier MQTT, « hôte » ou « hôte:port »
@@ -62,6 +64,11 @@ async fn main() -> ExitCode {
         println!("rusty-home {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
+    if let [name, folder] = &args[..]
+        && name == COMPILE
+    {
+        return compile_extension(folder.into());
+    }
     let options = match parse(&args) {
         Ok(options) => options,
         Err(error) => {
@@ -72,6 +79,19 @@ async fn main() -> ExitCode {
     match run(options).await {
         Ok(End::Stopped) => ExitCode::SUCCESS,
         Ok(End::Restored) => restart(),
+        Err(error) => {
+            eprintln!("Erreur : {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Compile l'extension lue sur l'entrée, pour le serveur qui a lancé ce programme.
+fn compile_extension(folder: PathBuf) -> ExitCode {
+    let mut program = Vec::new();
+    let read = std::io::stdin().lock().read_to_end(&mut program);
+    match read.map_err(|error| error.to_string()).and_then(|_| compile(folder, &program).map_err(|e| e.to_string())) {
+        Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("Erreur : {error}");
             ExitCode::FAILURE
@@ -189,8 +209,10 @@ async fn run(options: Options) -> Result<End, Box<dyn Error>> {
         let folder = options.backups.clone().unwrap_or_else(|| options.data.with_extension("backups"));
         let backups = Arc::new(Backups::new(options.data.clone(), folder));
         tokio::spawn(back_up_nightly(Arc::downgrade(&backups)));
-        let cache = Some(private_folder(&options.data.with_extension("cache"))?);
-        let site = Site { broker, shipped: options.extensions.clone(), cache };
+        let folder = private_folder(&options.data.with_extension("cache"))?;
+        let compiler = std::env::current_exe().ok().map(|program| (program, COMPILE.to_owned()));
+        let kept = Some(Kept { folder, compiler });
+        let site = Site { broker, shipped: options.extensions.clone(), kept };
         (real(matter, Arc::clone(&store), site)?, Some(Arc::new(Accounts::new(store)?)), Some(backups))
     };
     let certificate = certificate(&options, accounts.is_some())?;

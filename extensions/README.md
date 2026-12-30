@@ -7,6 +7,7 @@ Une extension est un crate Rust compilé en WebAssembly. Elle voit la maison à 
 | Dossier | Ce qu'elle fait |
 | --- | --- |
 | `window-heating` | Baisse le chauffage d'une pièce à 7 °C quand sa fenêtre reste ouverte plus d'une minute, puis remet la température d'avant. La fenêtre et le radiateur doivent être placés dans la même pièce du plan. |
+| `zigbee` | Livrée avec Rusty Home : relie les appareils de Zigbee2MQTT. Elle montre comment apporter des appareils. |
 | `heat-shield` | Ferme les volets à 10 % une fois par jour, quand il fait déjà 24 °C et que la météo annonce 28 °C ou plus. Elle ne les rouvre pas. L'endroit de la maison doit être réglé. |
 
 Une personne garde le dernier mot : un chauffage réglé à la main ou un volet rouvert n'est pas changé de nouveau.
@@ -50,6 +51,8 @@ Copier `window-heating`, l'ajouter aux `members` de `Cargo.toml`, puis changer t
 | `control` | Les réglages qu'elle peut changer |
 | `network` | Les serveurs qu'elle peut joindre, comme `https://api.example.com` |
 | `place` | L'endroit de la maison, arrondi à 0,1 degré |
+| `mqtt` | Les sujets du courtier MQTT qu'elle peut suivre et écrire, comme `zigbee2mqtt/#`, 10 au plus |
+| `provide` | Avec `true`, elle peut apporter ses propres appareils |
 
 `src/lib.rs` : le programme.
 
@@ -94,6 +97,16 @@ if let Err(refusal) = cards::show(&[card]) {
 ```
 
 Un appui arrive dans `Event::Tapped`, avec l'identifiant de la carte et celui du bouton. `show` remplace toutes les cartes : 6 au plus, avec 8 lignes et 3 boutons chacune. Une ligne `important` est mise en couleur. Tous les membres de la maison voient les cartes et peuvent appuyer : ne pas y écrire un secret.
+
+## Apporter des appareils
+
+Avec la permission `provide`, une extension relie des appareils que Rusty Home ne connaît pas. `extensions/zigbee` est un exemple complet.
+
+- `provider::offer` donne la liste complète des appareils, 2 000 au plus. Leur identifiant ne doit jamais changer : le plan et les automatisations le gardent. Rusty Home ajoute devant celui de l'extension.
+- `provider::tell` annonce une valeur, un geste ou la présence d'un appareil.
+- `Event::Ordered` apporte une commande. Répondre par `provider::sent` avec la valeur attendue, ou par `provider::failed`, dans les 10 secondes. Rusty Home attend ensuite cette valeur, et fait échouer la commande si elle n'arrive pas ou si l'extension tombe.
+
+Avec la permission `mqtt`, l'extension parle au courtier de la maison sans en connaître le mot de passe. `Event::Broker(true)` annonce qu'il est joint : c'est le moment d'appeler `mqtt::subscribe`, à chaque fois. Les messages arrivent dans `Event::Message`.
 
 `crates/extension/wit/extension.wit` décrit toute l'interface. Les températures sont en dixièmes de degré.
 

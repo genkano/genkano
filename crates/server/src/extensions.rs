@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
 use rusty_home_extension::{
-    Author, Broker, Card, CardId, Courier, Devices, Extension, ExtensionId, Failure, Grant, Health, House, LoadError,
-    Manifest, Permissions, Program, Refusal, Runtime, SeenDevice, SeenRoom, Setup,
+    Author, Broker, Card, CardId, Courier, Devices, Extension, ExtensionId, Failure, Grant, Health, House, Kept,
+    LoadError, Manifest, Permissions, Program, Refusal, Runtime, SeenDevice, SeenRoom, Setup,
 };
 use rusty_home_link::{Network, Update};
 use rusty_home_model::{Command, Device, DeviceId, DeviceStates, Event};
@@ -37,9 +37,8 @@ pub struct Site {
     pub broker: Option<Broker>,
     /// Le dossier des extensions livrées avec Rusty Home.
     pub shipped: PathBuf,
-    /// Le dossier des extensions compilées, un chemin absolu où seul le serveur
-    /// peut écrire.
-    pub cache: Option<PathBuf>,
+    /// Où garder les extensions compilées.
+    pub kept: Option<Kept>,
 }
 
 /// Ce qu'une extension garde d'un démarrage à l'autre.
@@ -247,7 +246,7 @@ impl Extensions {
         if let Some(runtime) = &*runtime {
             return Ok(runtime.clone());
         }
-        Ok(runtime.insert(Runtime::new(self.site.cache.clone())?).clone())
+        Ok(runtime.insert(Runtime::new(self.site.kept.clone())?).clone())
     }
 
     fn all(&self) -> MutexGuard<'_, BTreeMap<ExtensionId, Installed>> {

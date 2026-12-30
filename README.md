@@ -50,6 +50,8 @@ cargo run --release -p rusty-home-server
 La maison simulée s'ouvre sur http://127.0.0.1:8420. Pour relier de vrais appareils Zigbee :
 
 ```sh
+rustup target add wasm32-wasip2
+cargo build --release -p zigbee --target wasm32-wasip2 --manifest-path extensions/Cargo.toml
 cargo run --release -p rusty-home-server -- --zigbee2mqtt adresse-du-courtier
 ```
 
@@ -118,11 +120,10 @@ Une attente survit à un redémarrage du serveur ou à une coupure de courant. E
 
 Un assistant IA peut lire et piloter l'interface ouverte dans un navigateur, avec les droits de la personne connectée. L'agent d'un navigateur compatible trouve seul les outils de la page (WebMCP) ; un agent qui exécute du code dans la page appelle `await agent.snapshot()`, puis `agent.act(…)`. Déverrouiller, effacer, enregistrer une automatisation ou toucher au réseau et aux extensions demande l'accord d'une personne à l'écran, et les comptes lui sont cachés. C'est une protection contre les gestes involontaires, pas contre un programme hostile déjà présent dans le navigateur.
 
-Pour travailler sur l'interface, laisser le serveur ouvert et lancer `npm run dev` dans `ui`. Deux autres commandes aident à chercher un problème :
+Pour travailler sur l'interface, laisser le serveur ouvert et lancer `npm run dev` dans `ui`. Une autre commande aide à chercher un problème :
 
 ```sh
 cargo run -p rusty-home-sim -- events 50
-cargo run -p rusty-home-zigbee --example listen -- adresse-du-courtier
 ```
 
 ## Organisation
@@ -130,14 +131,14 @@ cargo run -p rusty-home-zigbee --example listen -- adresse-du-courtier
 | Dossier | Contenu |
 | --- | --- |
 | `crates/automation` | Moteur d'automatisations, sans horloge ni réseau : déclencheurs, conditions, actions, délais, modes, horaires, soleil et scènes |
-| `crates/extension` | Extensions WebAssembly : interface (`wit/extension.wit`), permissions, isolation et relance. |
+| `crates/extension` | Extensions WebAssembly : interface (`wit/extension.wit`), permissions, isolation et relance, connexion MQTT et appareils qu'elles apportent |
 | `crates/link` | Ce que partagent Zigbee et Matter : changements, appareils physiques, santé et suivi des commandes |
 | `crates/matter` | Connexion à matterjs-server : appareils, ponts, valeurs, commandes, ajout et retrait, reconnexion |
 | `crates/model` | Plan, pièces, appareils, capacités, états, commandes et événements |
 | `crates/server` | Programme `rusty-home` : état de la maison, comptes, sauvegarde SQLite, historique, connexion chiffrée, API `/api/v1` et interface |
 | `crates/sim` | Maison simulée de 20 pièces et 549 entités, toujours identique pour une même graine |
-| `crates/zigbee` | Connexion à Zigbee2MQTT par MQTT : appareils, valeurs, commandes, ajout et retrait, santé du réseau, reconnexion |
-| `extensions` | Kit Rust pour écrire une extension, et deux exemples : chauffage et fenêtres, volets et chaleur |
+| `crates/zigbee` | Ce que dit Zigbee2MQTT : appareils, valeurs, commandes, ajout et retrait, santé du réseau. L'extension `extensions/zigbee` le relie à la maison |
+| `extensions` | Kit Rust pour écrire une extension, l'extension Zigbee livrée, et deux exemples : chauffage et fenêtres, volets et chaleur |
 | `installer` | Installateur, commande `rusty-homectl`, création des archives et version de Zigbee2MQTT |
 | `ui` | Interface SvelteKit, composants UI SDK et système visuel Plan vivant |
 
@@ -156,6 +157,10 @@ Une extension est un seul fichier WebAssembly, avec sa fiche en JSON dans la sec
 | `POST /api/v1/extensions/{id}/cards/{carte}/{bouton}` | Appuie sur le bouton d'une de ses cartes, ouvert aux membres |
 
 Une extension peut montrer des cartes, à ajouter aux tableaux de bord. Elle n'en donne que les textes et les boutons : Rusty Home les dessine, et écrit toujours son nom dessus. Tous les membres de la maison les voient.
+
+Zigbee est une extension livrée avec Rusty Home. Elle démarre seule quand un courtier est donné, et se met à jour avec lui. Un administrateur peut l'arrêter : ses appareils quittent la maison et gardent leur place sur le plan. Son programme `zigbee.wasm` est lu dans le dossier de `--extensions`, par défaut `extensions/target/wasm32-wasip2/release`.
+
+Les extensions compilées sont gardées dans `rusty-home.cache`, à côté de la base : elles redémarrent en quelques millisecondes. Ce dossier peut être effacé quand le serveur est arrêté. Seul le compte du serveur doit pouvoir y écrire, car son contenu est exécuté.
 
 Une extension signée ne se met à jour qu'avec un programme signé par la même clé. Une extension sans signature reste acceptée, et l'écran le dit.
 
@@ -193,13 +198,13 @@ GitHub vérifie à chaque envoi que le programme réel reste sous ces limites, a
 
 | Mesure | Objectif de la v1 | Limite vérifiée | Mesuré |
 | --- | --- | --- | --- |
-| Mémoire, au plus | 100 Mo | 50 Mo | 19 Mo, 44 Mo sur GitHub |
-| dont mémoire propre | aucun | 20 Mo | 9 Mo, 11 Mo sur GitHub |
-| Du lancement à l'écran complet | 2 s | 500 ms | 8 ms |
-| De l'appui à l'envoi de la commande, p95 | 20 ms | 5 ms | 0,2 ms |
-| De l'appui à la confirmation affichée, p95 | aucun | 10 ms | 0,3 ms |
+| Mémoire, au plus | 100 Mo | 50 Mo | 26 Mo |
+| dont mémoire propre | aucun | 20 Mo | 8 Mo |
+| Du lancement à l'écran complet | 2 s | 500 ms | 20 ms |
+| De l'appui à l'envoi de la commande, p95 | 20 ms | 5 ms | 0,3 à 0,7 ms |
+| De l'appui à la confirmation affichée, p95 | aucun | 10 ms | 0,6 à 1,4 ms |
 
-La mémoire propre est celle que le système ne peut pas reprendre. Le reste est surtout une copie du programme, que certains noyaux chargent en entier. Une extension en marche s'ajoute à ces mesures.
+La mémoire propre est celle que le système ne peut pas reprendre. Le reste est surtout une copie du programme, que certains noyaux chargent en entier. L'extension Zigbee est comprise, les autres s'ajoutent. La version de développement, non optimisée, a une limite de 70 Mo.
 
 Vérifier un mot de passe prend 46 Mo de plus pendant un court instant.
 

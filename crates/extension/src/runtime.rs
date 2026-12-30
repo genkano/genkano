@@ -1,4 +1,3 @@
-use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
@@ -8,9 +7,10 @@ use thiserror::Error;
 use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep, timeout};
 use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
-use wasmtime::{Cache, CacheConfig, Config, Engine, Store, StoreLimits, StoreLimitsBuilder, UpdateDeadline};
+use wasmtime::{Engine, Store, StoreLimits, StoreLimitsBuilder, UpdateDeadline};
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
+use crate::kept::{self, Kept};
 use crate::mqtt::{Connection, Filter};
 use crate::network::{Prepared, client, public_roots};
 use crate::provider::Provider;
@@ -38,8 +38,6 @@ const START_TIME: Duration = Duration::from_secs(10);
 const EVENT_TIME: Duration = Duration::from_secs(2);
 /// Une extension qui calcule laisse la place aux autres à chaque battement.
 const BEAT: Duration = Duration::from_millis(10);
-/// Les extensions compilées gardées sur le disque. Les plus anciennes partent d'abord.
-const MAX_CACHE: u64 = 64 * 1024 * 1024;
 const MAX_LINE: usize = 500;
 /// Lignes de journal et commandes permises en une minute.
 const MAX_LINES: u32 = 60;
@@ -144,6 +142,7 @@ pub enum Failure {
 /// Compile et prépare les extensions. Un seul suffit pour toute la maison.
 #[derive(Clone)]
 pub struct Runtime {
+    kept: Option<Kept>,
     engine: Engine,
     linker: Arc<Linker<Guest>>,
     pulse: Arc<Pulse>,
@@ -172,26 +171,15 @@ impl Program {
 
 impl Runtime {
     /// Prépare le moteur et le fil qui rythme les extensions.
-    ///
-    /// Les extensions compilées sont gardées dans `cache`, un chemin absolu :
-    /// elles redémarrent en quelques millisecondes. Ce dossier contient du code
-    /// exécuté sans autre contrôle, seul le serveur doit pouvoir y écrire.
-    pub fn new(cache: Option<PathBuf>) -> Result<Self, LoadError> {
-        let mut config = Config::new();
-        config.epoch_interruption(true);
-        if let Some(folder) = cache {
-            let mut kept = CacheConfig::new();
-            kept.with_directory(folder).with_files_total_size_soft_limit(MAX_CACHE);
-            config.cache(Some(Cache::new(kept).map_err(incompatible)?));
-        }
-        let engine = Engine::new(&config).map_err(incompatible)?;
+    pub fn new(kept: Option<Kept>) -> Result<Self, LoadError> {
+        let engine = kept::engine(kept.as_ref())?;
         let mut linker = Linker::new(&engine);
         // Les bibliothèques standard en ont besoin. Le contexte donné reste vide.
         wasmtime_wasi::p2::add_to_linker_async(&mut linker).map_err(incompatible)?;
         bindings::Extension::add_to_linker::<_, HasSelf<_>>(&mut linker, |guest| guest).map_err(incompatible)?;
         let pulse = Pulse::start(engine.clone());
         let client = client(public_roots()).map_err(LoadError::Incompatible)?;
-        Ok(Self { engine, linker: Arc::new(linker), pulse, client })
+        Ok(Self { engine, linker: Arc::new(linker), pulse, client, kept })
     }
 
     /// Vérifie et compile une extension. Le travail peut prendre plusieurs
@@ -200,10 +188,13 @@ impl Runtime {
         if program.len() > MAX_PROGRAM {
             return Err(LoadError::TooBig);
         }
-        let Self { engine, linker, .. } = self.clone();
+        let Self { engine, linker, kept, .. } = self.clone();
         let compiled = tokio::task::spawn_blocking(move || {
             let manifest = Manifest::within(&program).map_err(|error| LoadError::Manifest(shortened(&error)))?;
             let author = signature::author(&program).map_err(|_| LoadError::Altered)?;
+            if let Some(kept) = kept {
+                kept.prepare(&program);
+            }
             let component = Component::from_binary(&engine, &program).map_err(incompatible)?;
             let ready = linker.instantiate_pre(&component).and_then(bindings::ExtensionPre::new);
             Ok(Program { manifest, author, ready: ready.map_err(incompatible)? })
@@ -267,7 +258,7 @@ impl Runtime {
     }
 }
 
-fn incompatible(error: wasmtime::Error) -> LoadError {
+pub(crate) fn incompatible(error: wasmtime::Error) -> LoadError {
     LoadError::Incompatible(shortened(&format!("{error:#}")))
 }
 

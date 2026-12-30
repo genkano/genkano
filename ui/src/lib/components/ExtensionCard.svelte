@@ -92,7 +92,9 @@
 		{#if !waiting && given}
 			<Switch
 				label="Activer {extension.name}"
-				confirm="Changer l’état de l’extension {extension.name}."
+				confirm={extension.permissions.provide && extension.enabled
+					? `Arrêter l’extension ${extension.name}. Ses appareils quittent la maison jusqu’à son retour.`
+					: `Changer l’état de l’extension ${extension.name}.`}
 				checked={extension.enabled}
 				disabled={busy}
 				onchange={(enabled) => choose(given, enabled)}
@@ -100,6 +102,9 @@
 		{/if}
 	</div>
 	{#if extension.description}<p>{extension.description}</p>{/if}
+	{#if extension.permissions.provide && extension.status === 'stopped'}
+		<p>Ses appareils ne sont plus dans la maison. Leur place sur le plan est gardée.</p>
+	{/if}
 	{#if problem}<p role="alert">{problem}</p>{/if}
 
 	{#if own.length > 0}
@@ -212,7 +217,9 @@
 						Enregistrer
 					</Button>
 				{/if}
-				<Button variant="outlined" onclick={() => (removing = true)}>Retirer</Button>
+				{#if !extension.shipped}
+					<Button variant="outlined" onclick={() => (removing = true)}>Retirer</Button>
+				{/if}
 				{#if !waiting}
 					<Button
 						variant="outlined"
@@ -228,7 +235,9 @@
 		{/if}
 		<p class="version">
 			Version {extension.version}.
-			{#if extension.author}
+			{#if extension.shipped}
+				Livrée avec Rusty Home, elle se met à jour avec lui.
+			{:else if extension.author}
 				Signée, empreinte de l’auteur : {extension.author}. Les mises à jour d’un autre auteur sont
 				refusées.
 			{:else}

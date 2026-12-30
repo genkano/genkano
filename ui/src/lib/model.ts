@@ -393,6 +393,10 @@ export interface Permissions {
 	network: string[];
 	/** L’endroit approximatif de la maison. */
 	place: boolean;
+	/** Des sujets du courtier MQTT, par exemple `zigbee2mqtt/#`. */
+	mqtt: string[];
+	/** Apporter ses propres appareils à la maison. */
+	provide: boolean;
 }
 
 /** Les appareils confiés à une extension : tous, ou seulement ceux-ci. */
@@ -410,6 +414,8 @@ export type Extension = {
 	/** Le dernier accord donné, peut-être à une version plus ancienne. */
 	granted: { permissions: Permissions; devices: Entrusted } | null;
 	enabled: boolean;
+	/** Livrée avec Rusty Home : elle ne se retire pas et se met à jour avec lui. */
+	shipped: boolean;
 } & (
 	| { status: 'to_accept' | 'stopped' | 'starting' | 'running' }
 	| { status: 'fallen'; reason: string; retry_s: number }

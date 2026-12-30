@@ -251,6 +251,39 @@ async fn a_trace_names_the_silent_lamp() {
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "demande mosquitto"]
+async fn the_zigbee_extension_can_be_stopped_but_not_removed() {
+    let folder = Folder::new("extension");
+    let port = free_port();
+    let _broker = start_broker(port, &folder).await;
+    let _zigbee = FakeZigbee2mqtt::start(port, false);
+    let (server, url, code) = start_server(port, &folder, true);
+    let cookie = create_account(&url, &code).await;
+    let mut screen = ready_screen(&url, &cookie).await;
+    let listed = read(&url, "extensions", &cookie).await;
+    assert_eq!((&listed[0]["id"], &listed[0]["shipped"]), (&json!("zigbee"), &json!(true)));
+    assert_eq!(listed.as_array().unwrap().len(), 1);
+    let none = json!(null);
+    assert_eq!(http(&url, "DELETE", "extensions/zigbee", &cookie, &none).await.0, 409);
+
+    let mut choice = json!({"permissions": listed[0]["permissions"], "devices": "all", "enabled": false});
+    assert!(http(&url, "PUT", "extensions/zigbee", &cookie, &choice).await.0 < 300);
+    let gone = |message: &Value| message["home"]["devices"] == json!([]) && message["network"].is_null();
+    // Rien ne manque : la personne l'a voulu.
+    assert_eq!(wait_for(&mut screen, gone).await["offline"], json!([]));
+    assert_eq!(http(&url, "PUT", "network", &cookie, &json!({"open": true})).await.0, 404);
+    drop(server);
+
+    // Le choix reste après un redémarrage, jusqu'au prochain.
+    let (_server, url, _) = start_server(port, &folder, false);
+    let mut screen = open(&url, &cookie).await.unwrap();
+    wait_for(&mut screen, |message| gone(message) && message["offline"] == json!([])).await;
+    choice["enabled"] = json!(true);
+    assert!(http(&url, "PUT", "extensions/zigbee", &cookie, &choice).await.0 < 300);
+    set_lamp(&mut screen, true).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "demande mosquitto"]
 async fn a_power_cut_loses_nothing() {
     let folder = Folder::new("courant");
     let port = free_port();

@@ -57,7 +57,8 @@ describe('état en direct', () => {
 
 	it('réunit les appareils des deux réseaux', () => {
 		const live = lampHome();
-		expect(reachable(live)).toBe(false);
+		// Ses appareils viennent d’une extension.
+		expect(reachable(live)).toBe(true);
 		const health = {
 			silent: false,
 			last_heard_ms: null,

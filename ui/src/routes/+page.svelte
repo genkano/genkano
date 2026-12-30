@@ -88,7 +88,11 @@
 	{:else if ready && live.home.devices.length === 0}
 		<p>
 			Aucun appareil trouvé.
-			{#if connection.admin}<a href="/appareils/">Ajouter un appareil</a>{/if}
+			{#if connection.admin && (live.network || live.matter)}
+				<a href="/appareils/">Ajouter un appareil</a>
+			{:else if connection.admin}
+				<a href="/extensions/">Voir les extensions qui relient des appareils</a>
+			{/if}
 		</p>
 	{/if}
 </main>
