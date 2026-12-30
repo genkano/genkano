@@ -1282,6 +1282,11 @@ cmd_check() {
     check_machine
     check_dependencies
     describe_plan
+    # Sans être root, la clé montrée est celle qui est branchée, pas celle des réglages.
+    if [ "$MODE" = zigbee ] && [ -n "$COORDINATOR" ] &&
+        service_known rusty-home-zigbee && ! service_active rusty-home-zigbee; then
+        note "Zigbee2MQTT est arrêté. Pour mettre cette clé en service : rusty-homectl coordinator"
+    fi
 }
 
 cmd_update() {
@@ -1357,7 +1362,13 @@ cmd_status() {
         if service_active "$service"; then ok "$service en marche"; else note "$service arrêté"; fi
     done
     if healthy; then ok "le serveur répond"; else note "le serveur ne répond pas"; fi
-    [ "$MODE" != zigbee ] || ok "clé Zigbee : ${COORDINATOR:-aucune}"
+    if [ "$MODE" = zigbee ]; then
+        if [ -n "$COORDINATOR" ]; then
+            ok "clé Zigbee : $COORDINATOR"
+        else
+            note "aucune clé Zigbee enregistrée : la brancher, puis lancer « rusty-homectl coordinator »"
+        fi
+    fi
     show_access
 }
 
