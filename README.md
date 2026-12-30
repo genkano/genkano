@@ -36,7 +36,19 @@ L'installateur ajoute les dépendances absentes, compile Rusty Home, trouve la c
 - Une clé à puce EFR32MG21 et CH9102F, comme la Sonoff ZBDongle-E et ses copies, est reconnue à sa puce USB et réglée en `ember`. Son micrologiciel doit être EmberZNet 7.4 ou plus : l'installateur le dit s'il est trop ancien.
 - Le port n'est pas ouvert dans le pare-feu : l'installateur donne la commande.
 
-Une étiquette `v1.2.3`, égale à la version de `Cargo.toml`, publie sur GitHub des archives prêtes à l'emploi. `install.sh`, copié seul sur une machine, les télécharge au lieu de compiler. Tant que le dépôt est privé, il lui faut `gh auth login` ou `GITHUB_TOKEN`.
+Une étiquette `v1.2.3`, égale à la version de `Cargo.toml`, publie sur GitHub des archives prêtes à l'emploi. Une seule ligne installe alors la dernière version, sans rien compiler :
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/vtalbot/rusty-home/main/installer/install.sh | bash
+```
+
+Les options vont à la fin : `| bash -s -- --address 127.0.0.1:8420`. Tant que le dépôt est privé, GitHub demande un jeton qui peut lire son contenu :
+
+```sh
+export GITHUB_TOKEN=...
+curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github.raw+json" \
+  https://api.github.com/repos/vtalbot/rusty-home/contents/installer/install.sh | bash
+```
 
 ## Essayer
 

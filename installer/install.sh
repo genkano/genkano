@@ -151,7 +151,6 @@ detect_macos() {
 
 need_root() {
     [ "$(id -u)" -ne 0 ] || return 0
-    [ -f "$0" ] || die "enregistrer d'abord ce script dans un fichier, puis le lancer avec « sh »"
     has sudo || die "relancer cette commande en tant que root"
     kept=
     for name in GITHUB_TOKEN MQTT_USERNAME MQTT_PASSWORD RUSTY_HOME_API; do
@@ -408,6 +407,7 @@ parse_options() {
             # Options internes : la mise à jour confie la suite à la nouvelle version.
             # Leurs noms français viennent de la première version de rusty-homectl.
             --package | --paquet) PACKAGE=$2; shift ;;
+            --published) CHECKOUT= ;;
             --if-newer | --si-nouveau) ONLY_IF_NEWER=1 ;;
             --purge) PURGE=1 ;;
             --yes | --oui) YES=1 ;;
@@ -795,8 +795,6 @@ obtain_package() {
             ;;
     esac
     VERSION=$(cat "$PACKAGE/VERSION")
-    # Mieux vaut échouer ici que devant une maison arrêtée.
-    "$PACKAGE/rusty-home" --version >/dev/null || die "le programme ne fonctionne pas sur cette machine"
 }
 
 # --- Mise en place ------------------------------------------------------------
@@ -825,6 +823,11 @@ place_version() {
     mkdir -p "$OPT/versions"
     cp -R "$PACKAGE/." "$NEW"
     chown -R 0:0 "$NEW"
+    # Mieux vaut échouer ici que devant une maison arrêtée.
+    if ! "$NEW/rusty-home" --version >/dev/null; then
+        rm -rf "$NEW"
+        die "le programme ne fonctionne pas sur cette machine"
+    fi
     [ "$MODE" = zigbee ] || return 0
 
     if [ "$MANAGER" = apk ]; then
@@ -1253,6 +1256,20 @@ cmd_install() {
     say "  Pour la suite : rusty-homectl help"
 }
 
+# Télécharge la version publiée, puis lui confie l'installation : un script lu
+# dans un tube ne peut pas se relancer avec sudo.
+install_from_pipe() {
+    PACKAGE=
+    for name in tar gzip; do has "$name" || die "$name est nécessaire : l'installer, puis recommencer"; done
+    detect_system
+    WORK=$(mktemp -d)
+    trap 'rm -rf "$WORK"' EXIT
+    trap 'exit 130' INT TERM
+    find_release
+    fetch_release
+    sh "$PACKAGE/install.sh" install --package "$PACKAGE" --published "$@" </dev/null
+}
+
 cmd_check() {
     load_settings
     parse_options "$@"
@@ -1422,8 +1439,20 @@ cmd_uninstall() {
 }
 
 main() {
+    # Avec « curl ... | bash », le script n'est pas un fichier, et il vient pour installer.
+    piped=
+    if [ ! -f "$0" ]; then
+        piped=1
+        case ${1:-} in '' | --[!h]*) set -- install "$@" ;; esac
+    fi
     command=${1:-help}
     [ $# -eq 0 ] || shift
+    if [ -z "$piped" ]; then :; elif [ "$command" = install ]; then
+        install_from_pipe "$@"
+        return
+    elif [ "$command" != check ] && [ "$command" != help ] && [ "$command" != --help ]; then
+        die "par un tube, seules « install » et « check » sont possibles"
+    fi
     # La première version de rusty-homectl lance celle-ci sous ce nom pour se mettre à jour.
     [ "$command" != installer ] || command=install
     case $command in

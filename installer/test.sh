@@ -35,6 +35,10 @@ title "Vérification sans rien changer"
 sh "$install" check --archive "$archive"
 [ ! -e /opt/rusty-home ] || fail "« check » a changé la machine"
 
+title "Script lu dans un tube"
+expect "Usage : rusty-homectl" "$(sh -s -- --help <"$install")"
+expect "par un tube" "$(sh -s -- stop <"$install" 2>&1 || true)"
+
 title "Installation"
 sh "$install" install --archive "$archive" --yes
 [ -x "$control" ] || fail "commande rusty-homectl absente"
