@@ -120,6 +120,11 @@
 		background: var(--paper);
 	}
 
+	/* Jusqu'à ce que la page reconnaisse une tablette murale. */
+	:global(:root[data-wall]) nav {
+		visibility: hidden;
+	}
+
 	.page {
 		padding-bottom: calc(var(--bar) + env(safe-area-inset-bottom));
 	}

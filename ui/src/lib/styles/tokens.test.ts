@@ -42,7 +42,8 @@ function read(name: string): Token {
 
 const NAMES = [
 	...['ground', 'paper', 'ink', 'floor', 'on-floor', 'light', 'on-light', 'glow', 'lamp-off'],
-	...['lamp-on', 'panel', 'on-panel', 'on-panel-quiet', 'track', 'alarm', 'on-alarm']
+	...['lamp-on', 'panel', 'on-panel', 'on-panel-quiet', 'track', 'alarm', 'on-alarm'],
+	...['rest', 'on-rest']
 ];
 const tokens = new Map(NAMES.map((name) => [name, read(name)]));
 
@@ -91,6 +92,7 @@ const PAIRS: [string, string, number][] = [
 	['on-panel-quiet', 'panel', 4.5],
 	['on-panel', 'on-light', 4.5],
 	['on-alarm', 'alarm', 4.5],
+	['on-rest', 'rest', 4.5],
 	['on-floor', 'lamp-off', 3],
 	['light', 'panel', 3],
 	['light', 'track', 3]

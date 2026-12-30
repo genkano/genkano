@@ -4,10 +4,13 @@
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import Notices from '#lib/components/Notices.svelte';
 	import ThemeEditor from '#lib/components/ThemeEditor.svelte';
+	import WallForm from '#lib/components/WallForm.svelte';
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import { chooseScheme, currentScheme, SCHEMES, type Scheme } from '#lib/theme.ts';
+	import { getWall } from '#lib/wall.svelte.ts';
 
 	const connection = getConnection();
+	const wall = getWall();
 	const theme = $derived(connection.live.theme);
 
 	let scheme = $state<Scheme>();
@@ -20,7 +23,10 @@
 
 <main>
 	<div>
-		<PageHeader title="Apparence" />
+		<PageHeader
+			title="Apparence"
+			back={wall.settings.on ? { href: '/', label: 'Retour à la maison' } : undefined}
+		/>
 		<Notices />
 	</div>
 
@@ -35,6 +41,7 @@
 				chooseScheme(chosen);
 			}}
 		/>
+		<WallForm />
 	</section>
 
 	{#if theme && connection.admin}

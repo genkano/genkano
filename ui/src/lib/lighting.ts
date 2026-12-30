@@ -41,6 +41,15 @@ export function roomLight(lamps: Lamp[]): number {
 	return Math.round(on.reduce((sum, lamp) => sum + lamp.brightness, 0) / on.length);
 }
 
+/** Le nombre de pièces où au moins une lampe est allumée. */
+export function litRooms(live: LiveHome): number {
+	return new Set(
+		lampsOf(live)
+			.filter((lamp) => lamp.on && lamp.brightness > 0)
+			.map((lamp) => lamp.room)
+	).size;
+}
+
 /** Part minimale de lumière dans une pièce allumée, pour garder son nom lisible. */
 export const MIN_LIGHT_SHARE = 75;
 

@@ -6,10 +6,13 @@
 	import FloorPlan from '#lib/components/FloorPlan.svelte';
 	import Notices from '#lib/components/Notices.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
+	import WallHome from '#lib/components/WallHome.svelte';
 	import { getConnection } from '#lib/connection.svelte.ts';
-	import { lampsOf, roomLight, summary } from '#lib/lighting.ts';
+	import { lampsOf, litRooms, summary } from '#lib/lighting.ts';
+	import { getWall } from '#lib/wall.svelte.ts';
 
 	const connection = getConnection();
+	const wall = getWall();
 
 	const { live, status, ready } = $derived(connection);
 	const floors = $derived(live.home.floors);
@@ -19,11 +22,7 @@
 	let chosen = $state<string>();
 	const shown = $derived(floors.some((floor) => floor.id === chosen) ? chosen : floors[0]?.id);
 
-	const litRooms = $derived(
-		floors
-			.flatMap((floor) => floor.rooms)
-			.filter((room) => roomLight(lamps.filter((lamp) => lamp.room === room.id)) > 0).length
-	);
+	const lit = $derived(litRooms(live));
 
 	function turnOff() {
 		for (const lamp of lamps) if (lamp.available && lamp.on) connection.power(lamp.id, false);
@@ -32,70 +31,74 @@
 
 <svelte:head><title>Maison · Rusty Home</title></svelte:head>
 
-<main>
-	<PageHeader
-		title="Maison"
-		text={status === 'connecting'
-			? 'Connexion à la maison'
-			: floors.length > 0
-				? summary(litRooms)
-				: undefined}
-	>
-		{#if floors.length > 0}
-			<Button variant="outlined" disabled={!ready || litRooms === 0} onclick={turnOff}>
-				Tout éteindre
-			</Button>
-		{/if}
-	</PageHeader>
-	<BoardTabs />
-	<Notices />
-	{#if floors.length > 1}
-		<div class="chooser">
-			<Choice
-				label="Étage affiché"
-				quiet
-				options={floors.map(({ id, name }) => ({ value: id, name }))}
-				value={shown}
-				onchange={(id) => (chosen = id)}
-			/>
-		</div>
-	{/if}
-	{#if floors.length > 0}
-		<div class="floors">
-			{#each floors as floor (floor.id)}
-				<div class={['floor', { hidden: floor.id !== shown }]}>
-					<p class="name">{floor.name}</p>
-					<FloorPlan
-						{floor}
-						{lamps}
-						{ready}
-						ontoggle={(room, on) => connection.light(room.id, on)}
-					/>
-				</div>
-			{/each}
-		</div>
-	{/if}
-	{#if unplaced.length > 0}
-		<section>
-			<h2>Appareils sans place sur le plan</h2>
-			<DeviceList
-				devices={unplaced}
-				{live}
-				{ready}
-				onpower={(device, on) => connection.power(device.id, on)}
-			/>
-		</section>
-	{:else if ready && live.home.devices.length === 0}
-		<p>
-			Aucun appareil trouvé.
-			{#if connection.admin && (live.network || live.matter)}
-				<a href="/appareils/">Ajouter un appareil</a>
-			{:else if connection.admin}
-				<a href="/extensions/">Voir les extensions qui relient des appareils</a>
+{#if wall.settings.on}
+	<WallHome />
+{:else}
+	<main>
+		<PageHeader
+			title="Maison"
+			text={status === 'connecting'
+				? 'Connexion à la maison'
+				: floors.length > 0
+					? summary(lit)
+					: undefined}
+		>
+			{#if floors.length > 0}
+				<Button variant="outlined" disabled={!ready || lit === 0} onclick={turnOff}>
+					Tout éteindre
+				</Button>
 			{/if}
-		</p>
-	{/if}
-</main>
+		</PageHeader>
+		<BoardTabs />
+		<Notices />
+		{#if floors.length > 1}
+			<div class="chooser">
+				<Choice
+					label="Étage affiché"
+					quiet
+					options={floors.map(({ id, name }) => ({ value: id, name }))}
+					value={shown}
+					onchange={(id) => (chosen = id)}
+				/>
+			</div>
+		{/if}
+		{#if floors.length > 0}
+			<div class="floors">
+				{#each floors as floor (floor.id)}
+					<div class={['floor', { hidden: floor.id !== shown }]}>
+						<p class="name">{floor.name}</p>
+						<FloorPlan
+							{floor}
+							{lamps}
+							{ready}
+							ontoggle={(room, on) => connection.light(room.id, on)}
+						/>
+					</div>
+				{/each}
+			</div>
+		{/if}
+		{#if unplaced.length > 0}
+			<section>
+				<h2>Appareils sans place sur le plan</h2>
+				<DeviceList
+					devices={unplaced}
+					{live}
+					{ready}
+					onpower={(device, on) => connection.power(device.id, on)}
+				/>
+			</section>
+		{:else if ready && live.home.devices.length === 0}
+			<p>
+				Aucun appareil trouvé.
+				{#if connection.admin && (live.network || live.matter)}
+					<a href="/appareils/">Ajouter un appareil</a>
+				{:else if connection.admin}
+					<a href="/extensions/">Voir les extensions qui relient des appareils</a>
+				{/if}
+			</p>
+		{/if}
+	</main>
+{/if}
 
 <style>
 	main {

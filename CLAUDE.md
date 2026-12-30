@@ -18,3 +18,4 @@
 - Composants d'interface : ceux de UI SDK (`@ui-sdk/svelte`, version bêta fixée), habillés dans `ui/src/lib/components`. Leur documentation est dans `ui/node_modules/@ui-sdk/svelte/docs`. Ne pas refaire à la main une liste, un curseur ou un dialogue.
 - Un assistant IA pilote l'interface par le pont `ui/src/lib/agent.svelte.ts` : chaque commande a un nom visible ou un `aria-label` unique dans la page. Un geste qui déverrouille, efface, change le réseau ou s'exécute plus tard porte `confirm` et attend l'accord d'une personne. Les comptes, mots de passe et codes portent `data-agent-hidden`.
 - Une couleur presque blanche de `tokens.css` perd sa teinte dans Chrome (`oklch(from …)`, intensité sous 0,02) : prendre du blanc ou une couleur plus vive.
+- Tablette murale (`ui/src/lib/wall.svelte.ts`) : réglage gardé par l'écran, jamais par le serveur. Le geste qui réveille ne commande rien, et un danger empêche le repos.

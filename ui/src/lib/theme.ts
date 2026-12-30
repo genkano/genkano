@@ -124,7 +124,8 @@ export function chooseScheme(scheme: Scheme) {
 	remember('scheme', scheme);
 }
 
-function remember(key: string, value: string) {
+/** Garde un réglage de cet écran. */
+export function remember(key: string, value: string) {
 	try {
 		localStorage.setItem(key, value);
 	} catch {

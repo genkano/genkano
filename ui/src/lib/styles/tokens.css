@@ -70,6 +70,10 @@
 	--action: light-dark(var(--on-light), var(--light));
 	--on-action: light-dark(#ffffff, var(--on-light));
 
+	/* Le repos d'une tablette murale : le noir éteint l'écran là où il le peut */
+	--rest: #000000;
+	--on-rest: oklch(from #8f86b5 l calc(c * var(--vivid)) calc(h + var(--turn)));
+
 	/* Un danger : fumée, gaz ou eau */
 	--alarm: #b3261e;
 	--on-alarm: #ffffff;
@@ -85,6 +89,7 @@
 	--text-heading: 1.5rem;
 	--text-xl: 2rem;
 	--text-display: 3rem;
+	--text-clock: clamp(3.5rem, 9vmin, 6rem);
 	--regular: 400;
 	--strong: 600;
 	--bold: 700;
