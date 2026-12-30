@@ -1,9 +1,14 @@
 name: Publier
 
 # Une étiquette v1.2.3 publie les archives que l'installateur télécharge.
+# Lancé à la main sur main, il publie la version de Cargo.toml.
+# Sur une branche, il vérifie seulement que les archives se construisent.
 on:
+  workflow_dispatch:
   push:
     tags: ['v*']
+    branches: ['**']
+    paths: ['.github/workflows/publier.yml', 'installer/package.sh']
 
 permissions:
   contents: read
@@ -23,6 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Comparer l'étiquette à la version
+        if: github.ref_type == 'tag'
         run: test "$GITHUB_REF_NAME" = "v$(sh installer/package.sh --release --version-only)"
       - run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }} && rustup default stable
       - uses: actions/setup-node@v7
@@ -33,7 +39,9 @@ jobs:
           pipx install cargo-zigbuild==0.25.1
           pipx inject cargo-zigbuild ziglang
           echo "$(pipx environment --value PIPX_LOCAL_VENVS)/cargo-zigbuild/bin" >>"$GITHUB_PATH"
-          sh installer/package.sh --release --target ${{ matrix.target }}
+      # À part : GITHUB_PATH ne vaut que pour les étapes suivantes.
+      - if: runner.os == 'Linux'
+        run: sh installer/package.sh --release --target ${{ matrix.target }}
       - if: runner.os == 'macOS'
         run: sh installer/package.sh --release
       - uses: actions/upload-artifact@v7
@@ -45,16 +53,23 @@ jobs:
   publier:
     name: Publication
     needs: compiler
+    if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
+          path: archives
           merge-multiple: true
-      - run: sha256sum rusty-home-*.tar.gz >SHA256SUMS
-      - run: gh release create "$GITHUB_REF_NAME" rusty-home-*.tar.gz SHA256SUMS --verify-tag --generate-notes
+      - name: Publier les archives
+        run: |
+          tag=v$(sh installer/package.sh --release --version-only)
+          cd archives
+          sha256sum rusty-home-*.tar.gz >SHA256SUMS
+          gh release create "$tag" rusty-home-*.tar.gz SHA256SUMS --target "$GITHUB_SHA" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
