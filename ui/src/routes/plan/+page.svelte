@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import { Toggle } from '@ui-sdk/svelte/toggle';
 	import { beforeNavigate, goto } from '$app/navigation';
 	import Button from '#lib/components/Button.svelte';
@@ -73,7 +74,7 @@
 
 	beforeNavigate((navigation) => {
 		if (saving || !changed()) return;
-		if (navigation.willUnload || !confirm('Quitter sans enregistrer le plan ?')) {
+		if (navigation.willUnload || !confirm(t('Quitter sans enregistrer le plan ?'))) {
 			navigation.cancel();
 		}
 	});
@@ -84,7 +85,7 @@
 			.flatMap((floor) => [floor, ...floor.rooms])
 			.some(({ name }) => name.trim() === '');
 		if (unnamed) {
-			problem = 'Donne un nom à chaque étage et à chaque pièce.';
+			problem = t('Donne un nom à chaque étage et à chaque pièce.');
 			return;
 		}
 		saving = true;
@@ -107,7 +108,7 @@
 	function newRoom() {
 		if (!plan || !floor) return;
 		const added = addRoom(plan, floor);
-		problem = added ? null : 'Il n’y a plus de place. Agrandis l’étage ou réduis une pièce.';
+		problem = added ? null : t('Il n’y a plus de place. Agrandis l’étage ou réduis une pièce.');
 		if (added) selected = added.id;
 	}
 
@@ -124,25 +125,25 @@
 	}
 </script>
 
-<svelte:head><title>Dessiner le plan · Rusty Home</title></svelte:head>
+<svelte:head><title>{t('Dessiner le plan')} · Rusty Home</title></svelte:head>
 
 <div class="top">
 	<PageHeader
-		title="Dessiner le plan"
+		title={t('Dessiner le plan')}
 		text={floor
 			? `${floor.name}, ${planSummary(floor)}`
 			: connection.account && !connection.admin
-				? 'Seul un administrateur peut dessiner le plan.'
-				: 'Connexion à la maison'}
+				? t('Seul un administrateur peut dessiner le plan.')
+				: t('Connexion à la maison')}
 	>
-		<Link class="button plain" href="/">Annuler</Link>
+		<Link class="button plain" href="/">{t('Annuler')}</Link>
 		<Button
-			confirm="Remplacer le plan de la maison par ce dessin."
+			confirm={t('Remplacer le plan de la maison par ce dessin.')}
 			disabled={!plan || saving}
 			aria-busy={saving}
 			onclick={save}
 		>
-			Enregistrer
+			{t('Enregistrer')}
 		</Button>
 	</PageHeader>
 </div>
@@ -154,7 +155,7 @@
 		<div class="drawing">
 			<div class="floors">
 				<Choice
-					label="Étage à dessiner"
+					label={t('Étage à dessiner')}
 					quiet
 					options={plan.floors.map(({ id, name }) => ({ value: id, name }))}
 					value={floor.id}
@@ -163,7 +164,9 @@
 						if (mode === 'rooms') selected = undefined;
 					}}
 				/>
-				<Button variant="plain" onclick={newFloor}><Icon name="plus" />Ajouter un étage</Button>
+				<Button variant="plain" onclick={newFloor}>
+					<Icon name="plus" />{t('Ajouter un étage')}
+				</Button>
 			</div>
 			<!-- La hauteur reste dans l'écran : la largeur suit les proportions de l'étage. -->
 			<div class="sheet" style:--ratio={floor.width / floor.length}>
@@ -171,22 +174,22 @@
 			</div>
 		</div>
 
-		<section aria-label="Réglages">
+		<section aria-label={t('Réglages')}>
 			<Choice
-				label="À dessiner"
+				label={t('À dessiner')}
 				quiet
 				options={[
-					{ value: 'rooms', name: 'Pièces' },
-					{ value: 'devices', name: 'Appareils' }
+					{ value: 'rooms', name: t('Pièces') },
+					{ value: 'devices', name: t('Appareils') }
 				]}
 				value={mode}
 				onchange={choose}
 			/>
 			{#if mode === 'rooms'}
 				{#if room}
-					<Field label="Nom de la pièce" bind:value={room.name} />
+					<Field label={t('Nom de la pièce')} bind:value={room.name} />
 					<div class="steppers">
-						{#each [['Largeur', 'width'], ['Longueur', 'length']] as const as [label, side] (side)}
+						{#each [[t('Largeur'), 'width'], [t('Longueur'), 'length']] as const as [label, side] (side)}
 							<Stepper
 								{label}
 								value={room.area[side] / 100}
@@ -210,12 +213,12 @@
 							selected = undefined;
 						}}
 					>
-						Retirer la pièce
+						{t('Retirer la pièce')}
 					</Button>
 				{:else}
-					<Field label="Nom de l’étage" bind:value={floor.name} />
+					<Field label={t('Nom de l’étage')} bind:value={floor.name} />
 					<div class="steppers">
-						{#each [['Largeur', 'width'], ['Longueur', 'length']] as const as [label, side] (side)}
+						{#each [[t('Largeur'), 'width'], [t('Longueur'), 'length']] as const as [label, side] (side)}
 							<Stepper
 								{label}
 								value={floor[side] / 100}
@@ -236,20 +239,20 @@
 								floorId = undefined;
 							}}
 						>
-							Retirer l’étage
+							{t('Retirer l’étage')}
 						</Button>
 					{/if}
 				{/if}
-				<Button variant="light" onclick={newRoom}>Ajouter une pièce</Button>
+				<Button variant="light" onclick={newRoom}>{t('Ajouter une pièce')}</Button>
 			{:else}
 				{#if device}
 					<div class="where">
 						<strong>{device.name}</strong>
 						<Picker
-							label="Pièce, {device.name}"
+							label={t('Pièce, {name}', { name: device.name })}
 							value={plan.placements[device.id]?.room ?? NOWHERE}
 							options={[
-								{ value: NOWHERE, label: 'Sans place' },
+								{ value: NOWHERE, label: t('Sans place') },
 								...plan.floors.flatMap(({ name: group, rooms }) =>
 									rooms.map(({ id, name }) => ({ value: id, label: name, group }))
 								)
@@ -257,16 +260,16 @@
 							onchange={placeIn}
 						/>
 					</div>
-					<p>Touche le plan pour choisir l’endroit exact.</p>
+					<p>{t('Touche le plan pour choisir l’endroit exact.')}</p>
 				{:else}
 					<p>
 						{devices.length === 0
-							? 'Aucun appareil trouvé pour l’instant.'
-							: 'Choisis un appareil, sur le plan ou dans la liste.'}
+							? t('Aucun appareil trouvé pour l’instant.')
+							: t('Choisis un appareil, sur le plan ou dans la liste.')}
 					</p>
 				{/if}
 				{#if unplaced.length > 0}
-					<h2>À placer</h2>
+					<h2>{t('À placer')}</h2>
 					<ul>
 						{#each unplaced as { id, name } (id)}
 							<li>

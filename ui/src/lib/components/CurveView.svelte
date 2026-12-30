@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import { UNITS } from '#lib/format.ts';
 	import type { CurveReader } from '#lib/reader.svelte.ts';
 	import Chart from './Chart.svelte';
@@ -9,7 +10,7 @@
 </script>
 
 {#if failed}<p role="status">
-		L’historique n’a pas pu être lu. Nouvel essai dans cinq minutes.
+		{t('L’historique n’a pas pu être lu. Nouvel essai dans cinq minutes.')}
 	</p>{/if}
 {#if loaded}
 	<div class={{ old: loaded.address !== address }}>
@@ -22,7 +23,9 @@
 				/>
 			{/key}
 		{:else}
-			<p>Aucune mesure pour l’instant. La première arrive cinq minutes après le démarrage.</p>
+			<p>
+				{t('Aucune mesure pour l’instant. La première arrive cinq minutes après le démarrage.')}
+			</p>
 		{/if}
 	</div>
 {/if}

@@ -10,7 +10,7 @@ export class Wall {
 	/** `refused` si le navigateur ne laisse pas la page garder l'écran allumé. */
 	light = $state<'kept' | 'refused'>();
 
-	/** Lit le réglage gardé par cet écran, une fois la page dans le navigateur. */
+	/** Lit le réglage gardé par cet écran. */
 	load() {
 		let known: string | null = null;
 		try {
@@ -18,18 +18,12 @@ export class Wall {
 		} catch {
 			// Sans stockage, l'écran n'est pas une tablette murale.
 		}
-		this.#show(parseWall(known));
+		this.settings = parseWall(known);
 	}
 
 	change(part: Partial<WallSettings>) {
-		const settings = { ...this.settings, ...part };
-		remember('wall', JSON.stringify(settings));
-		this.#show(settings);
-	}
-
-	#show(settings: WallSettings) {
-		this.settings = settings;
-		document.documentElement.toggleAttribute('data-wall', settings.on);
+		this.settings = { ...this.settings, ...part };
+		remember('wall', JSON.stringify(this.settings));
 	}
 
 	/** Garde l'écran allumé jusqu'à l'appel de la fonction rendue. */

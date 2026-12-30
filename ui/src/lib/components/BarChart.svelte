@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import { amount } from '#lib/format.ts';
 	import { ticksOf } from '#lib/history.ts';
 	import type { Bar, Unit } from '#lib/model.ts';
@@ -30,7 +31,7 @@
 
 <p class="reading" aria-hidden="true">
 	{#if shown === undefined}
-		Touche une barre pour lire sa valeur
+		{t('Touche une barre pour lire sa valeur')}
 	{:else}
 		{bars[shown].name} <strong>{amount(unit, bars[shown].value)}</strong>
 	{/if}
@@ -64,7 +65,7 @@
 	</div>
 	<input
 		type="range"
-		aria-label="Parcourir : {label}"
+		aria-label={t('Parcourir : {label}', { label })}
 		aria-valuetext={read(bars[shown ?? 0])}
 		min="0"
 		max={bars.length - 1}

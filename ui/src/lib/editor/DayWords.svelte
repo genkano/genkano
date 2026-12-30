@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import { Toggle } from '@ui-sdk/svelte/toggle';
 	import { DAYS } from '#lib/automation.ts';
 	import type { Day } from '#lib/model.ts';
@@ -15,7 +16,7 @@
 	}
 </script>
 
-<span role="group" aria-label="Jours concernés">
+<span role="group" aria-label={t('Jours concernés')}>
 	{#each DAYS as [day, name] (day)}
 		<Toggle
 			class="day"

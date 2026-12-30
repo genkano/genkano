@@ -1,0 +1,72 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { english } from './phrases';
+
+const read = (path: string) =>
+	readFileSync(new URL(`../../../../${path}`, import.meta.url), 'utf8').split(
+		'#[cfg(test)]\nmod '
+	)[0];
+
+/** Les textes entre guillemets que ce motif trouve, avec une valeur dans chaque trou. */
+function found(path: string, pattern: RegExp): string[] {
+	return (
+		[...read(path).matchAll(pattern)]
+			.map(([, text]) => text.replace(/\{[^}]*\}/g, '7'))
+			// Un message de plusieurs lignes arrête le démarrage : il reste au terminal.
+			.filter((text) => !text.includes('\n'))
+	);
+}
+
+const ERRORS = /#\[error\(\s*"([^"]+)"/g;
+/** Une phrase entière : une majuscule au début, un point à la fin. */
+const SENTENCES = /"([A-ZÉ][^"\n]* [^"\n]*\.)"/g;
+
+const SOURCES: [string, RegExp][] = [
+	...['accounts', 'automations', 'backups', 'boards', 'extensions', 'store'].map(
+		(name): [string, RegExp] => [`crates/server/src/${name}.rs`, ERRORS]
+	),
+	['crates/server/src/api.rs', SENTENCES],
+	...['definition', 'trial'].map((name): [string, RegExp] => [
+		`crates/automation/src/${name}.rs`,
+		ERRORS
+	]),
+	...['plan', 'home', 'id', 'value', 'device'].map((name): [string, RegExp] => [
+		`crates/model/src/${name}.rs`,
+		ERRORS
+	]),
+	...['manifest', 'mqtt', 'network', 'runtime'].map((name): [string, RegExp] => [
+		`crates/extension/src/${name}.rs`,
+		ERRORS
+	]),
+	['crates/link/src/commands.rs', /"([^"\n]*l'[^"\n]*)"/g],
+	['crates/matter/src/controller.rs', /ok_or\("([^"]+)"\)/g],
+	['crates/zigbee/src/bridge.rs', /ok_or\("([^"]+)"\)/g]
+];
+
+describe('les messages du serveur', () => {
+	it.each(SOURCES)('sont traduits : %s', (path, pattern) => {
+		const texts = found(path, pattern);
+		expect(texts.length).toBeGreaterThan(0);
+		expect(texts.filter((text) => english(text) === text)).toEqual([]);
+	});
+
+	it('traduit aussi ce qui est dans un trou', () => {
+		expect(english('Demande refusée : il faut au moins une action at line 1 column 9.')).toBe(
+			'Request refused: at least one action is needed at line 1 column 9.'
+		);
+		expect(english("L'automatisation « Volets : nuit » utilise cette scène.")).toBe(
+			'The automation “Volets : nuit” uses this scene.'
+		);
+	});
+
+	it('laisse un texte inconnu tel quel', () => {
+		expect(english('pannes en série')).toBe('pannes en série');
+	});
+
+	it('traduit les fiches des extensions livrées', () => {
+		for (const name of ['automation', 'energy', 'history', 'matter', 'zigbee']) {
+			const { description } = JSON.parse(read(`extensions/${name}/manifest.json`));
+			expect(english(description), name).not.toBe(description);
+		}
+	});
+});

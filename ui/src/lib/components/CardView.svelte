@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import { request } from '#lib/api.ts';
 	import { cardName, type Known } from '#lib/board.ts';
 	import { getConnection } from '#lib/connection.svelte.ts';
@@ -42,7 +43,7 @@
 		if (capabilities.includes('power')) {
 			const on = isOn(live, id);
 			return {
-				label: `Allumer, ${name}`,
+				label: t('Allumer, {name}', { name }),
 				icon,
 				pressed: on,
 				run: () => connection.power(id, !on)
@@ -51,7 +52,7 @@
 		if (capabilities.includes('cover_position')) {
 			const open = (numberOf(live, id, 'cover_position') ?? 0) > 0;
 			return {
-				label: `${open ? 'Fermer' : 'Ouvrir'}, ${name}`,
+				label: `${open ? t('Fermer') : t('Ouvrir')}, ${name}`,
 				icon,
 				run: () => connection.send(id, { command: 'set_cover_position', value: open ? 0 : 100 })
 			};
@@ -73,9 +74,10 @@
 			id,
 			light,
 			text: bound(
-				[...(own.length > 0 ? [light > 0 ? `Lumière ${light} %` : 'Éteint'] : []), ...climate].join(
-					', '
-				)
+				[
+					...(own.length > 0 ? [light > 0 ? t('Lumière {light} %', { light }) : t('Éteint')] : []),
+					...climate
+				].join(', ')
 			),
 			hasLamps: own.length > 0,
 			available: own.some((lamp) => lamp.available),
@@ -98,9 +100,12 @@
 {#if shown}
 	<ExtensionTile card={shown} />
 {:else if card.card === 'extension'}
-	<Tile title="Rien à montrer" text="L’extension de cette carte est arrêtée ou retirée." />
+	<Tile
+		title={t('Rien à montrer')}
+		text={t('L’extension de cette carte est arrêtée ou retirée.')}
+	/>
 {:else if name === undefined}
-	<Tile title="Introuvable" text="Ce que montrait cette carte n’existe plus." />
+	<Tile title={t('Introuvable')} text={t('Ce que montrait cette carte n’existe plus.')} />
 {:else if card.card === 'device' && device}
 	{#if card.full}
 		<DevicePanel {device} {connection} />
@@ -125,7 +130,7 @@
 		share={lightShare(room.light)}
 		action={room.hasLamps
 			? {
-					label: `Lumière, ${name}`,
+					label: t('Lumière, {name}', { name }),
 					icon: 'lamp',
 					pressed: room.light > 0,
 					run: () => connection.light(room.id, room.light === 0)
@@ -137,9 +142,9 @@
 {:else if card.card === 'scene'}
 	<Tile
 		title={name}
-		text="Scène"
+		text={t('Scène')}
 		action={{
-			label: `Appliquer ${name}`,
+			label: t('Appliquer {name}', { name }),
 			icon: 'scene',
 			confirm: scene && unlocking(scene),
 			run: () => apply(card.scene)

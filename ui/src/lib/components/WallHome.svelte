@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import { read, request } from '#lib/api.ts';
 	import { unlocking } from '#lib/automation.ts';
 	import { Clock } from '#lib/clock.svelte.ts';
@@ -84,13 +85,13 @@
 			<h1><time>{shown.time}</time></h1>
 			<p class="date">{shown.date}</p>
 			<p aria-live="polite">
-				{status === 'connecting' ? 'Connexion à la maison' : floor ? summary(lit) : ''}
+				{status === 'connecting' ? t('Connexion à la maison') : floor ? summary(lit) : ''}
 			</p>
 		</header>
 		<Notices />
 		{#if !board && !together && floors.length > 1}
 			<Choice
-				label="Étage affiché"
+				label={t('Étage affiché')}
 				quiet
 				options={floors.map(({ id, name }) => ({ value: id, name }))}
 				value={floor?.id}
@@ -101,7 +102,7 @@
 			{#each scenes as { id, name, commands } (id)}
 				<Button
 					class="gesture"
-					aria-label="Appliquer {name}"
+					aria-label={t('Appliquer {name}', { name })}
 					confirm={unlocking({ name, commands })}
 					aria-busy={applying === id}
 					disabled={!ready}
@@ -112,11 +113,11 @@
 			{/each}
 			{#if lamps.length > 0}
 				<Button class="gesture" disabled={!ready || lit === 0} onclick={turnOff}>
-					<Icon name="lamp" /><span>Tout éteindre</span>
+					<Icon name="lamp" /><span>{t('Tout éteindre')}</span>
 				</Button>
 			{/if}
 		</div>
-		<Link class="settings" href="/apparence/">Réglages de cet écran</Link>
+		<Link class="settings" href="/apparence/">{t('Réglages de cet écran')}</Link>
 	</div>
 
 	<div
@@ -141,7 +142,7 @@
 					/>
 				</div>
 			{:else}
-				{#if ready}<p>Le plan de la maison n’est pas encore dessiné.</p>{/if}
+				{#if ready}<p>{t('Le plan de la maison n’est pas encore dessiné.')}</p>{/if}
 			{/each}
 		{/if}
 	</div>

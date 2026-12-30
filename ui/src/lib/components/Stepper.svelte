@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import {
 		NumberInput,
 		NumberInputControl,
@@ -36,9 +37,9 @@
 		}}
 	>
 		<NumberInputGroup class="group">
-			<NumberInputDecrement class="less" aria-label="Réduire">−</NumberInputDecrement>
+			<NumberInputDecrement class="less" aria-label={t('Réduire')}>−</NumberInputDecrement>
 			<NumberInputControl class="number" aria-label={label} />
-			<NumberInputIncrement class="more" aria-label="Agrandir">+</NumberInputIncrement>
+			<NumberInputIncrement class="more" aria-label={t('Agrandir')}>+</NumberInputIncrement>
 		</NumberInputGroup>
 	</NumberInput>
 </div>

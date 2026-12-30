@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { LOCALE, t } from '#lib/i18n/index.ts';
+	import { said } from '#lib/i18n/phrases.ts';
 	import { request } from '#lib/api.ts';
 	import { concerned, leaks, rightsOf, stateOf } from '#lib/extension.ts';
 	import type { Entrusted, Extension, ExtensionCard, Snapshot } from '#lib/model.ts';
@@ -24,6 +26,10 @@
 	const devices = $derived(concerned(extension.permissions, home.devices));
 	const given = $derived(extension.granted?.devices);
 
+	/** Une extension livrée se lit dans la langue de l'écran, une autre comme son auteur l'écrit. */
+	const shippedText = (text: string) => (extension.shipped ? said(text) : text);
+	const name = $derived(shippedText(extension.name));
+
 	/** `null` tant que la personne n'a rien ouvert ni fermé. */
 	let opened = $state<boolean | null>(null);
 	const open = $derived(opened ?? waiting);
@@ -40,14 +46,14 @@
 	const places = $derived.by(() => {
 		const rooms = home.floors.flatMap(({ rooms }) => rooms);
 		const byName = [...devices].sort((a, b) =>
-			a.name.localeCompare(b.name, 'fr', { numeric: true })
+			a.name.localeCompare(b.name, LOCALE, { numeric: true })
 		);
 		return [
 			...rooms.map(({ id, name }) => ({
 				name,
 				devices: byName.filter(({ placement }) => placement?.room === id)
 			})),
-			{ name: 'Hors du plan', devices: byName.filter(({ placement }) => !placement) }
+			{ name: t('Hors du plan'), devices: byName.filter(({ placement }) => !placement) }
 		].filter(({ devices }) => devices.length > 0);
 	});
 
@@ -86,24 +92,26 @@
 <article class={{ waiting }}>
 	<div class="head">
 		<div>
-			<h2>{extension.name}</h2>
+			<h2>{name}</h2>
 			<p class={{ fallen: extension.status === 'fallen' }}>{stateOf(extension)}</p>
 		</div>
 		{#if !waiting && given}
 			<Switch
-				label="Activer {extension.name}"
+				label={t('Activer {name}', { name })}
 				confirm={extension.permissions.provide && extension.enabled
-					? `Arrêter l’extension ${extension.name}. Ses appareils quittent la maison jusqu’à son retour.`
-					: `Changer l’état de l’extension ${extension.name}.`}
+					? t('Arrêter l’extension {name}. Ses appareils quittent la maison jusqu’à son retour.', {
+							name
+						})
+					: t('Changer l’état de l’extension {name}.', { name })}
 				checked={extension.enabled}
 				disabled={busy}
 				onchange={(enabled) => choose(given, enabled)}
 			/>
 		{/if}
 	</div>
-	{#if extension.description}<p>{extension.description}</p>{/if}
+	{#if extension.description}<p>{shippedText(extension.description)}</p>{/if}
 	{#if extension.permissions.provide && extension.status === 'stopped'}
-		<p>Ses appareils ne sont plus dans la maison. Leur place sur le plan est gardée.</p>
+		<p>{t('Ses appareils ne sont plus dans la maison. Leur place sur le plan est gardée.')}</p>
 	{/if}
 	{#if problem}<p role="alert">{problem}</p>{/if}
 
@@ -111,19 +119,19 @@
 		<div class="cards">
 			{#each own as card (card.id)}<ExtensionTile {card} inside />{/each}
 		</div>
-		<p class="version">Ajoute ces cartes à un tableau pour les montrer à la maison.</p>
+		<p class="version">{t('Ajoute ces cartes à un tableau pour les montrer à la maison.')}</p>
 	{/if}
 
 	{#if open}
 		{#if groups.length > 0}
-			<section aria-label="Permissions">
+			<section aria-label={t('Permissions')}>
 				{#each groups as { title, rights } (title)}
 					<div>
 						<h3>{title}</h3>
 						<ul>
 							{#each rights as { key, text, fresh, serious } (key)}
 								<li class={{ serious }}>
-									{text}{#if fresh}<span class="fresh">nouveau</span>{/if}
+									{text}{#if fresh}<span class="fresh">{t('nouveau')}</span>{/if}
 								</li>
 							{/each}
 						</ul>
@@ -131,18 +139,18 @@
 				{/each}
 			</section>
 			{#if leaks(extension.permissions)}
-				<p class="leak">Ce qu’elle voit peut être envoyé à ces adresses.</p>
+				<p class="leak">{t('Ce qu’elle voit peut être envoyé à ces adresses.')}</p>
 			{/if}
 		{:else}
-			<p>Elle ne demande aucune permission.</p>
+			<p>{t('Elle ne demande aucune permission.')}</p>
 		{/if}
 
 		{#if devices.length > 0}
 			<Choice
-				label="Sur quels appareils"
+				label={t('Sur quels appareils')}
 				options={[
-					{ value: 'all', name: 'Tous, même les futurs' },
-					{ value: 'only', name: 'Ceux que je choisis' }
+					{ value: 'all', name: t('Tous, même les futurs') },
+					{ value: 'only', name: t('Ceux que je choisis') }
 				]}
 				value={scope}
 				disabled={busy}
@@ -154,7 +162,11 @@
 						{const count = $derived(devices.filter(({ id }) => chosen.includes(id)).length)}
 						<details>
 							<summary>
-								{name}<span>{count > 0 ? `${count} sur ${devices.length}` : 'aucun'}</span>
+								{name}<span>
+									{count > 0
+										? t('{count} sur {length}', { count, length: devices.length })
+										: t('aucun')}
+								</span>
 							</summary>
 							<fieldset disabled={busy}>
 								<legend class="hidden">{name}</legend>
@@ -169,7 +181,7 @@
 												event.currentTarget.checked
 											)}
 									/>
-									<strong>Toute la pièce</strong>
+									<strong>{t('Toute la pièce')}</strong>
 								</label>
 								{#each devices as { id, name } (id)}
 									<label>
@@ -189,36 +201,44 @@
 		{/if}
 
 		{#if removing}
-			<p>Retirer {extension.name} ? Son accord sera oublié.</p>
+			<p>{t('Retirer {name} ? Son accord sera oublié.', { name })}</p>
 			<div class="buttons">
-				<Button confirm="Retirer l’extension {extension.name}." aria-busy={busy} onclick={remove}>
-					Retirer
+				<Button
+					confirm={t('Retirer l’extension {name}.', { name })}
+					aria-busy={busy}
+					onclick={remove}
+				>
+					{t('Retirer')}
 				</Button>
-				<Button variant="outlined" onclick={() => (removing = false)}>Garder</Button>
+				<Button variant="outlined" onclick={() => (removing = false)}>{t('Garder')}</Button>
 			</div>
 		{:else}
 			<div class="buttons">
 				{#if waiting}
 					<Button
-						confirm="Donner à l’extension {extension.name} les permissions et les appareils choisis."
+						confirm={t('Donner à l’extension {name} les permissions et les appareils choisis.', {
+							name
+						})}
 						disabled={incomplete}
 						aria-busy={busy}
 						onclick={() => entrusted && choose(entrusted, true)}
 					>
-						Accepter et démarrer
+						{t('Accepter et démarrer')}
 					</Button>
 				{:else if which || picked}
 					<Button
-						confirm="Donner à l’extension {extension.name} les permissions et les appareils choisis."
+						confirm={t('Donner à l’extension {name} les permissions et les appareils choisis.', {
+							name
+						})}
 						disabled={incomplete}
 						aria-busy={busy}
 						onclick={() => entrusted && choose(entrusted, extension.enabled)}
 					>
-						Enregistrer
+						{t('Enregistrer')}
 					</Button>
 				{/if}
 				{#if !extension.shipped}
-					<Button variant="outlined" onclick={() => (removing = true)}>Retirer</Button>
+					<Button variant="outlined" onclick={() => (removing = true)}>{t('Retirer')}</Button>
 				{/if}
 				{#if !waiting}
 					<Button
@@ -228,30 +248,32 @@
 							which = picked = undefined;
 						}}
 					>
-						Fermer
+						{t('Fermer')}
 					</Button>
 				{/if}
 			</div>
 		{/if}
 		<p class="version">
-			Version {extension.version}.
+			{t('Version {version}.', { version: extension.version })}
 			{#if extension.shipped}
-				Livrée avec Rusty Home, elle se met à jour avec lui.
+				{t('Livrée avec Rusty Home, elle se met à jour avec lui.')}
 			{:else if extension.author}
-				Signée, empreinte de l’auteur : {extension.author}. Les mises à jour d’un autre auteur sont
-				refusées.
+				{t(
+					'Signée, empreinte de l’auteur : {author}. Les mises à jour d’un autre auteur sont refusées.',
+					{ author: extension.author }
+				)}
 			{:else}
-				Sans signature : rien ne prouve qui l’a écrite, ni qui écrira ses mises à jour.
+				{t('Sans signature : rien ne prouve qui l’a écrite, ni qui écrira ses mises à jour.')}
 			{/if}
 		</p>
 	{:else}
 		<div class="buttons">
 			<Button
 				variant="outlined"
-				aria-label="Permissions et appareils, {extension.name}"
+				aria-label={t('Permissions et appareils, {name}', { name })}
 				onclick={() => (opened = true)}
 			>
-				Permissions et appareils
+				{t('Permissions et appareils')}
 			</Button>
 		</div>
 	{/if}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { LOCALE, t } from '#lib/i18n/index.ts';
 	import { read, upload } from '#lib/api.ts';
 	import ExtensionCard from '#lib/components/ExtensionCard.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
@@ -22,7 +23,7 @@
 		extensions?.toSorted(
 			(a, b) =>
 				Number(b.status === 'to_accept') - Number(a.status === 'to_accept') ||
-				a.name.localeCompare(b.name, 'fr')
+				a.name.localeCompare(b.name, LOCALE)
 		)
 	);
 
@@ -60,23 +61,24 @@
 	}
 </script>
 
-<svelte:head><title>Extensions · Rusty Home</title></svelte:head>
+<svelte:head><title>{t('Extensions')} · Rusty Home</title></svelte:head>
 
 <main>
 	<div>
-		<PageHeader title="Extensions" />
+		<PageHeader title={t('Extensions')} />
 		<Notices />
 	</div>
 
 	{#if connection.status === 'connecting'}
-		<p>Connexion à la maison</p>
+		<p>{t('Connexion à la maison')}</p>
 	{:else if !admin}
-		<p>Seul un administrateur peut gérer les extensions.</p>
+		<p>{t('Seul un administrateur peut gérer les extensions.')}</p>
 	{:else}
-		<section class="install" aria-label="Installer une extension">
+		<section class="install" aria-label={t('Installer une extension')}>
 			<p>
-				Une extension ajoute une fonction à la maison. Elle ne fait que ce que tu acceptes, et rien
-				avant ton accord. N’installe que celles dont tu connais l’auteur.
+				{t(
+					'Une extension ajoute une fonction à la maison. Elle ne fait que ce que tu acceptes, et rien avant ton accord. N’installe que celles dont tu connais l’auteur.'
+				)}
 			</p>
 			<label class={{ busy }}>
 				<input
@@ -85,14 +87,14 @@
 					disabled={busy}
 					onchange={(event) => install(event.currentTarget)}
 				/>
-				{busy ? 'Installation en cours' : 'Installer ou mettre à jour depuis un fichier'}
+				{busy ? t('Installation en cours') : t('Installer ou mettre à jour depuis un fichier')}
 			</label>
 			{#if problem}<p role="alert">{problem}</p>{/if}
 		</section>
 
-		{#if unread}<p role="alert">La liste des extensions n’a pas pu être lue.</p>{/if}
+		{#if unread}<p role="alert">{t('La liste des extensions n’a pas pu être lue.')}</p>{/if}
 		{#if sorted?.length === 0}
-			<p>Aucune extension n’est installée.</p>
+			<p>{t('Aucune extension n’est installée.')}</p>
 		{:else if sorted}
 			<ul>
 				{#each sorted as extension (extension.id)}

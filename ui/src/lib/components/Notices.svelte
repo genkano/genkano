@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import Button from './Button.svelte';
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import { dangersOf } from '#lib/room.ts';
@@ -8,17 +9,17 @@
 
 	const absent = $derived(
 		live.offline.length > 1
-			? 'Aucun réseau ne répond'
+			? t('Aucun réseau ne répond')
 			: live.offline[0] === 'matter'
-				? 'Le serveur Matter ne répond pas'
-				: 'Zigbee2MQTT ne répond pas'
+				? t('Le serveur Matter ne répond pas')
+				: t('Zigbee2MQTT ne répond pas')
 	);
 
 	const notice = $derived(
 		status === 'lost'
-			? 'Connexion au serveur perdue. Nouvel essai en cours.'
+			? t('Connexion au serveur perdue. Nouvel essai en cours.')
 			: status === 'open' && live.offline.length > 0
-				? `${absent}. Les valeurs de ses appareils peuvent être anciennes.`
+				? t('{absent}. Les valeurs de ses appareils peuvent être anciennes.', { absent })
 				: null
 	);
 
@@ -37,7 +38,7 @@
 		{#if live.problem}
 			<p>
 				{live.problem}
-				<Button variant="plain" onclick={() => (live.problem = null)}>Fermer</Button>
+				<Button variant="plain" onclick={() => (live.problem = null)}>{t('Fermer')}</Button>
 			</p>
 		{/if}
 	</div>

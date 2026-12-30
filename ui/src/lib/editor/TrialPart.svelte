@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import { ask } from '#lib/api.ts';
 	import { triggerText } from '#lib/automation.ts';
 	import Button from '#lib/components/Button.svelte';
@@ -44,7 +45,7 @@
 		busy = true;
 		const automation = $state.snapshot(draft) as Automation;
 		const result = await ask<Trace>('automations/trial', {
-			automation: { ...automation, name: automation.name.trim() || 'Essai' },
+			automation: { ...automation, name: automation.name.trim() || t('Essai') },
 			trigger: index,
 			time: timed || !time ? undefined : time,
 			forced
@@ -56,13 +57,13 @@
 </script>
 
 <section bind:this={section}>
-	<h2>Essayer</h2>
-	<p>L’essai raconte ce qui se passerait. Rien n’est envoyé aux appareils.</p>
+	<h2>{t('Essayer')}</h2>
+	<p>{t('L’essai raconte ce qui se passerait. Rien n’est envoyé aux appareils.')}</p>
 	<div class="words">
 		{#if draft.triggers.length > 1}
-			quand
+			{t('quand')}
 			<Word
-				label="Déclencheur à jouer"
+				label={t('Déclencheur à jouer')}
 				value={String(index)}
 				options={draft.triggers.map((trigger, index) => ({
 					value: String(index),
@@ -73,30 +74,32 @@
 		{/if}
 		{#if !timed}
 			<Word
-				label="Moment de l’essai"
+				label={t('Moment de l’essai')}
 				value={time ? 'at' : 'now'}
 				options={[
-					{ value: 'now', label: 'maintenant' },
-					{ value: 'at', label: 'à' }
+					{ value: 'now', label: t('maintenant') },
+					{ value: 'at', label: t('à|at') }
 				]}
 				onchange={(value) => (time = value === 'at' ? '22:00' : '')}
 			/>
-			{#if time}<TimeWord label="Heure de l’essai" bind:value={time} />{/if}
+			{#if time}<TimeWord label={t('Heure de l’essai')} bind:value={time} />{/if}
 		{/if}
 		{#if draft.conditions.length > 0}
 			<Word
-				label="Conditions de l’essai"
+				label={t('Conditions de l’essai')}
 				value={String(forced)}
 				options={[
-					{ value: 'false', label: 'en vérifiant les conditions' },
-					{ value: 'true', label: 'même si une condition manque' }
+					{ value: 'false', label: t('en vérifiant les conditions') },
+					{ value: 'true', label: t('même si une condition manque') }
 				]}
 				onchange={(value) => (forced = value === 'true')}
 			/>
 		{/if}
 	</div>
 	<div>
-		<Button variant="outlined" aria-busy={busy} onclick={play}>Essayer sans rien envoyer</Button>
+		<Button variant="outlined" aria-busy={busy} onclick={play}>
+			{t('Essayer sans rien envoyer')}
+		</Button>
 	</div>
 	<div class="result" role="status">
 		{#if problem}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import { browser } from '$app/env';
 	import { page } from '$app/state';
 	import { read } from '#lib/api.ts';
@@ -36,12 +37,12 @@
 		try {
 			const found = (await read<Numbered<Scene>[]>('scenes')).find((scene) => scene.id === id);
 			if (!found) {
-				problem = 'Cette scène n’existe plus.';
+				problem = t('Cette scène n’existe plus.');
 				return;
 			}
 			draft = { name: found.name, commands: found.commands };
 		} catch {
-			problem = 'La scène n’a pas pu être lue.';
+			problem = t('La scène n’a pas pu être lue.');
 		}
 	}
 
@@ -55,21 +56,21 @@
 	}
 </script>
 
-<svelte:head><title>{draft?.name || 'Scène'} · Rusty Home</title></svelte:head>
+<svelte:head><title>{draft?.name || t('Scène')} · Rusty Home</title></svelte:head>
 
 <main>
 	{#if draft}
 		<EditorPage
-			title={id ? 'Modifier la scène' : 'Nouvelle scène'}
+			title={id ? t('Modifier la scène') : t('Nouvelle scène')}
 			path="scenes"
 			{id}
-			consent={unlocking(draft)?.replace('Appliquer', 'Enregistrer')}
+			consent={unlocking(draft)?.replace(t('Appliquer'), t('Enregistrer'))}
 			bind:draft
 		>
 			<section>
-				<h2>Réglages</h2>
+				<h2>{t('Réglages')}</h2>
 				{#if draft.commands.length > 0}
-					<Parts bind:parts={draft.commands} link="et">
+					<Parts bind:parts={draft.commands} link={t('et')}>
 						{#snippet part(index)}
 							{#if draft}
 								<OrderPart
@@ -82,22 +83,22 @@
 						{/snippet}
 					</Parts>
 				{:else}
-					<p>Règle une pièce comme tu l’aimes, puis copie-la ici.</p>
+					<p>{t('Règle une pièce comme tu l’aimes, puis copie-la ici.')}</p>
 				{/if}
 				<div class="tools">
 					<AddPart
-						label="Copier une pièce"
+						label={t('Copier une pièce')}
 						kinds={rooms.map(({ id, name }) => [id, name])}
 						onadd={copy}
 					/>
 					<Button variant="outlined" onclick={() => draft?.commands.push(newOrder())}>
-						Ajouter un réglage
+						{t('Ajouter un réglage')}
 					</Button>
 				</div>
 			</section>
 		</EditorPage>
 	{:else if problem}
-		<p role="alert">{problem} <a href="/automatisations/">Retour aux automatisations</a></p>
+		<p role="alert">{problem} <a href="/automatisations/">{t('Retour aux automatisations')}</a></p>
 	{/if}
 </main>
 

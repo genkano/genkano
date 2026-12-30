@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import { amount } from '#lib/format.ts';
 	import { momentOf, periodOf, runs, summarize, timeTicks, valueTicks } from '#lib/history.ts';
 	import type { Curve, Unit } from '#lib/model.ts';
@@ -75,7 +76,10 @@
 		<strong>{amount(unit, point[2])}</strong>
 		{momentOf(point[0], period)}{point[1] === point[3]
 			? ''
-			: `, de ${amount(unit, point[1])} à ${amount(unit, point[3])}`}
+			: t(', de {amount} à {amount2}', {
+					amount: amount(unit, point[1]),
+					amount2: amount(unit, point[3])
+				})}
 	{:else}
 		{summarize(curve, unit)}
 	{/if}
@@ -108,7 +112,7 @@
 	</svg>
 	<input
 		type="range"
-		aria-label="Parcourir : {label}"
+		aria-label={t('Parcourir : {label}', { label })}
 		aria-valuetext={read(point ?? points[points.length - 1])}
 		min="0"
 		max={points.length - 1}
@@ -119,11 +123,15 @@
 </div>
 
 {#if !small}<details>
-		<summary>Voir les valeurs</summary>
+		<summary>{t('Voir les valeurs')}</summary>
 		<div class="table">
 			<table>
 				<thead>
-					<tr><th>Moment</th><th>Moyenne</th><th>Minimum</th><th>Maximum</th></tr>
+					<tr>
+						<th>{t('Moment')}</th><th>{t('Moyenne')}</th><th>{t('Minimum')}</th><th>
+							{t('Maximum')}
+						</th>
+					</tr>
 				</thead>
 				<tbody>
 					{#each points as [at_s, low, mean, high] (at_s)}

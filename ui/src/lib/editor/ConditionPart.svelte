@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import { CONDITION_KINDS, isNumber, newCondition, testKey, testsOf } from '#lib/automation.ts';
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import type { Condition, Device } from '#lib/model.ts';
@@ -38,7 +39,7 @@
 
 {#if lead}
 	<Word
-		label="Genre de condition"
+		label={t('Genre de condition')}
 		value={condition.if}
 		text={lead}
 		options={CONDITION_KINDS.map(([value, label]) => ({ value, label }))}
@@ -54,7 +55,7 @@
 	/>
 	{#if condition.device}
 		<Word
-			label="Son état"
+			label={t('Son état')}
 			value={testKey(condition.test)}
 			options={choices.map(({ key, label }) => ({ value: key, label }))}
 			onchange={(key) => {
@@ -71,8 +72,10 @@
 		/>
 	{/if}
 {:else if condition.if === 'time'}
-	il est entre <TimeWord label="Début" bind:value={condition.after} />
-	et <TimeWord label="Fin" bind:value={condition.before} />
+	{t('il est entre')}
+	<TimeWord label={t('Début')} bind:value={condition.after} />
+	{t('et')}
+	<TimeWord label={t('Fin')} bind:value={condition.before} />
 	<DayWords
 		days={condition.days}
 		onchange={(days) => {
@@ -81,11 +84,11 @@
 	/>
 {:else if condition.if === 'sun'}
 	<Word
-		label="Jour ou nuit"
+		label={t('Jour ou nuit')}
 		value={String(condition.up)}
 		options={[
-			{ value: 'false', label: 'il fait nuit' },
-			{ value: 'true', label: 'il fait jour' }
+			{ value: 'false', label: t('il fait nuit') },
+			{ value: 'true', label: t('il fait jour') }
 		]}
 		onchange={(up) => {
 			if (condition.if === 'sun') condition.up = up === 'true';
@@ -93,11 +96,11 @@
 	/>
 {:else if condition.if === 'presence'}
 	<Word
-		label="Présence"
+		label={t('Présence')}
 		value={String(condition.home)}
 		options={[
-			{ value: 'true', label: 'quelqu’un est à la maison' },
-			{ value: 'false', label: 'la maison est vide' }
+			{ value: 'true', label: t('quelqu’un est à la maison') },
+			{ value: 'false', label: t('la maison est vide') }
 		]}
 		onchange={(home) => {
 			if (condition.if === 'presence') condition.home = home === 'true';
@@ -105,22 +108,26 @@
 	/>
 {:else if condition.if === 'not'}
 	<div class="group">
-		<ConditionPart bind:condition={condition.condition} lead="il est faux que" />
+		<ConditionPart bind:condition={condition.condition} lead={t('il est faux que')} />
 	</div>
 {:else}
 	<Word
-		label="Combien de conditions"
+		label={t('Combien de conditions')}
 		value={condition.if}
 		options={[
-			{ value: 'any', label: 'au moins une est vraie' },
-			{ value: 'all', label: 'toutes sont vraies' }
+			{ value: 'any', label: t('au moins une est vraie') },
+			{ value: 'all', label: t('toutes sont vraies') }
 		]}
 		onchange={(kind) => {
 			if (condition.if === 'any' || condition.if === 'all') condition.if = kind as 'any' | 'all';
 		}}
 	/>
 	<div class="group">
-		<Parts bind:parts={condition.conditions} link={condition.if === 'any' ? 'ou' : 'et'} least={1}>
+		<Parts
+			bind:parts={condition.conditions}
+			link={condition.if === 'any' ? t('ou') : t('et')}
+			least={1}
+		>
 			{#snippet part(index)}
 				{#if condition.if === 'any' || condition.if === 'all'}
 					<ConditionPart bind:condition={condition.conditions[index]} />
@@ -128,7 +135,7 @@
 			{/snippet}
 		</Parts>
 		<AddPart
-			label="Ajouter au groupe"
+			label={t('Ajouter au groupe')}
 			kinds={CONDITION_KINDS}
 			onadd={(kind) => {
 				if (condition.if === 'any' || condition.if === 'all') {

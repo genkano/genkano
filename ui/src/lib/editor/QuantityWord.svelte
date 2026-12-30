@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import type { NumberCapability, Thermostat } from '#lib/model.ts';
 	import { QUANTITIES } from '#lib/quantity.ts';
 	import NumberWord from './NumberWord.svelte';
@@ -23,7 +24,7 @@
 </script>
 
 <NumberWord
-	label="Valeur"
+	label={t('Valeur')}
 	value={quantity.show(value)}
 	{...limits}
 	step={quantity.step}

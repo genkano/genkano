@@ -22,7 +22,7 @@
 
 	const wall = new Wall();
 	setWall(wall);
-	onMount(() => wall.load());
+	wall.load();
 
 	const assistant = new Assistant();
 	onMount(() => assistant.open());

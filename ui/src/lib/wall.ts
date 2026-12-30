@@ -1,3 +1,4 @@
+import { HOUR, LOCALE, t } from './i18n';
 /** Ce qu'une tablette fixée au mur retient. Le réglage appartient à cet écran. */
 export interface WallSettings {
 	on: boolean;
@@ -11,7 +12,7 @@ export const RESTS = [
 	{ value: '1', name: '1 min' },
 	{ value: '5', name: '5 min' },
 	{ value: '15', name: '15 min' },
-	{ value: '0', name: 'Jamais' }
+	{ value: '0', name: t('Jamais') }
 ];
 
 export const DEFAULT: WallSettings = { on: false, board: null, rest: 5 };
@@ -54,11 +55,19 @@ export function restingPlace(now: number): { x: number; y: number } {
 
 /** L'heure et la date, comme on les lit au mur. */
 export function clock(now: number): { time: string; date: string } {
-	return { time: TIME.format(now), date: DAY.format(now) };
+	// « a.m. » et « p.m. » n'ont pas la place en grand.
+	const time = TIME.formatToParts(now).filter(({ type }) => type !== 'dayPeriod');
+	return {
+		time: time
+			.map(({ value }) => value)
+			.join('')
+			.trim(),
+		date: DAY.format(now)
+	};
 }
 
-const TIME = new Intl.DateTimeFormat('fr', { hour: '2-digit', minute: '2-digit' });
-const DAY = new Intl.DateTimeFormat('fr', { weekday: 'long', day: 'numeric', month: 'long' });
+const TIME = new Intl.DateTimeFormat(LOCALE, { hour: HOUR, minute: '2-digit' });
+const DAY = new Intl.DateTimeFormat(LOCALE, { weekday: 'long', day: 'numeric', month: 'long' });
 
 /** En dessous, les étages se montrent un par un plutôt que côte à côte. */
 const LEAST_SHARE = 0.8;

@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { isOn, numberOf, type LiveHome } from './live';
 import type { Position, Rect } from './model';
 
@@ -65,6 +66,6 @@ export function glowRadius(area: Rect, lamp: Lamp): number {
 
 /** Résumé en une phrase de l'éclairage de la maison. */
 export function summary(litRooms: number): string {
-	if (litRooms === 0) return 'Tout est éteint';
-	return litRooms === 1 ? '1 pièce allumée' : `${litRooms} pièces allumées`;
+	if (litRooms === 0) return t('Tout est éteint');
+	return litRooms === 1 ? t('1 pièce allumée') : t('{litRooms} pièces allumées', { litRooms });
 }

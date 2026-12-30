@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import { request } from '#lib/api.ts';
 	import type { Place } from '#lib/model.ts';
 	import Button from './Button.svelte';
@@ -29,7 +30,7 @@
 				searching = false;
 			},
 			() => {
-				problem = 'La position n’a pas pu être lue. Écris-la à la main.';
+				problem = t('La position n’a pas pu être lue. Écris-la à la main.');
 				searching = false;
 			},
 			{ timeout: 10_000 }
@@ -38,23 +39,33 @@
 
 	async function save() {
 		const [north, east] = [latitude, longitude].map((text) => Number(text.replace(',', '.')));
-		if (Number.isNaN(north) || Number.isNaN(east)) return 'Une coordonnée s’écrit « 48,86 ».';
+		if (Number.isNaN(north) || Number.isNaN(east)) return t('Une coordonnée s’écrit « 48,86 ».');
 		const refused = await request('PUT', 'place', { latitude: north, longitude: east, time_zone });
 		if (!refused) await onsaved();
 		return refused;
 	}
 </script>
 
-<Form action="Enregistrer le lieu" onsubmit={save}>
+<Form action={t('Enregistrer le lieu')} onsubmit={save}>
 	{#if locatable}
 		<div>
 			<Button variant="outlined" aria-busy={searching} onclick={locate}>
-				Utiliser ma position
+				{t('Utiliser ma position')}
 			</Button>
 		</div>
 	{/if}
 	{#if problem}<p role="alert">{problem}</p>{/if}
-	<Field label="Latitude" hint="Par exemple 48,86" autocomplete="off" bind:value={latitude} />
-	<Field label="Longitude" hint="Par exemple 2,35" autocomplete="off" bind:value={longitude} />
-	<p>Fuseau horaire : {time_zone}, celui de cet appareil.</p>
+	<Field
+		label={t('Latitude')}
+		hint={t('Par exemple 48,86')}
+		autocomplete="off"
+		bind:value={latitude}
+	/>
+	<Field
+		label={t('Longitude')}
+		hint={t('Par exemple 2,35')}
+		autocomplete="off"
+		bind:value={longitude}
+	/>
+	<p>{t('Fuseau horaire : {time_zone}, celui de cet appareil.', { time_zone })}</p>
 </Form>

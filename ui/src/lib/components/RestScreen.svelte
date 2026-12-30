@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import { Clock } from '#lib/clock.svelte.ts';
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import { litRooms, summary } from '#lib/lighting.ts';
@@ -19,7 +20,7 @@
 <button
 	bind:this={button}
 	type="button"
-	aria-label="Réveiller l’écran"
+	aria-label={t('Réveiller l’écran')}
 	style:--x={place.x}
 	style:--y={place.y}
 	onclick={onwake}
@@ -30,7 +31,7 @@
 		<span>
 			{connection.status === 'open'
 				? summary(litRooms(connection.live))
-				: 'Connexion au serveur perdue'}
+				: t('Connexion au serveur perdue')}
 		</span>
 	</span>
 </button>

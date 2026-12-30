@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import type { Corners, Theme } from './model';
 
 /** Le thème d'origine, celui des couleurs écrites dans tokens.css. */
@@ -5,18 +6,18 @@ export const ORIGINAL: Theme = { hue: 285, vividness: 100, light: 90, corners: '
 
 /** Des thèmes prêts à l'emploi, pour partir d'une bonne base. */
 export const PRESETS: { name: string; theme: Theme }[] = [
-	{ name: 'Lilas', theme: ORIGINAL },
-	{ name: 'Océan', theme: { hue: 235, vividness: 85, light: 90, corners: 'round' } },
-	{ name: 'Forêt', theme: { hue: 155, vividness: 60, light: 100, corners: 'soft' } },
-	{ name: 'Argile', theme: { hue: 35, vividness: 60, light: 80, corners: 'soft' } },
-	{ name: 'Prune', theme: { hue: 345, vividness: 75, light: 75, corners: 'round' } },
-	{ name: 'Graphite', theme: { hue: 260, vividness: 12, light: 90, corners: 'square' } }
+	{ name: t('Lilas'), theme: ORIGINAL },
+	{ name: t('Océan'), theme: { hue: 235, vividness: 85, light: 90, corners: 'round' } },
+	{ name: t('Forêt'), theme: { hue: 155, vividness: 60, light: 100, corners: 'soft' } },
+	{ name: t('Argile'), theme: { hue: 35, vividness: 60, light: 80, corners: 'soft' } },
+	{ name: t('Prune'), theme: { hue: 345, vividness: 75, light: 75, corners: 'round' } },
+	{ name: t('Graphite'), theme: { hue: 260, vividness: 12, light: 90, corners: 'square' } }
 ];
 
 export const CORNERS: { value: Corners; name: string }[] = [
-	{ value: 'square', name: 'Droits' },
-	{ value: 'soft', name: 'Adoucis' },
-	{ value: 'round', name: 'Ronds' }
+	{ value: 'square', name: t('Droits') },
+	{ value: 'soft', name: t('Adoucis') },
+	{ value: 'round', name: t('Ronds') }
 ];
 
 export type Rgb = [number, number, number];
@@ -68,26 +69,26 @@ export function styleOf({ hue, vividness, light }: Theme): string {
 
 /** Le nom courant d'une teinte. */
 export function hueName(hue: number): string {
-	return HUES.find(([end]) => hue < end)?.[1] ?? 'Rose';
+	return HUES.find(([end]) => hue < end)?.[1] ?? t('Rose');
 }
 
 const HUES: [number, string][] = [
-	[15, 'Rose'],
-	[40, 'Rouge'],
-	[75, 'Orange'],
-	[115, 'Jaune'],
-	[165, 'Vert'],
-	[215, 'Turquoise'],
-	[270, 'Bleu'],
-	[320, 'Violet'],
-	[360, 'Rose']
+	[15, t('Rose')],
+	[40, t('Rouge')],
+	[75, t('Orange')],
+	[115, t('Jaune')],
+	[165, t('Vert')],
+	[215, t('Turquoise')],
+	[270, t('Bleu')],
+	[320, t('Violet')],
+	[360, t('Rose')]
 ];
 
 /** Le nom d'une couleur de lumière. */
 export function lightName(light: number): string {
-	if (light < 60) return 'Pêche';
-	if (light < 80) return 'Ambre';
-	return light < 105 ? 'Or' : 'Tilleul';
+	if (light < 60) return t('Pêche');
+	if (light < 80) return t('Ambre');
+	return light < 105 ? t('Or') : t('Tilleul');
 }
 
 export function same(a: Theme, b: Theme): boolean {
@@ -109,9 +110,9 @@ export function paint(theme: Theme, keep: boolean) {
 export type Scheme = 'auto' | 'light' | 'dark';
 
 export const SCHEMES: { value: Scheme; name: string }[] = [
-	{ value: 'auto', name: 'Comme l’appareil' },
-	{ value: 'light', name: 'Jour' },
-	{ value: 'dark', name: 'Nuit' }
+	{ value: 'auto', name: t('Comme l’appareil') },
+	{ value: 'light', name: t('Jour') },
+	{ value: 'dark', name: t('Nuit') }
 ];
 
 export function currentScheme(): Scheme {

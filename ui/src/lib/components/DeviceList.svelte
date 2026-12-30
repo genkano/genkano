@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import { isOn, type LiveHome } from '#lib/live.ts';
 	import type { Device } from '#lib/model.ts';
 	import { controlIcon, valuesOf } from '#lib/room.ts';
@@ -34,7 +35,7 @@
 			</div>
 			{#if device.capabilities.includes('power')}
 				<LightButton
-					label="Allumer, {device.name}"
+					label={t('Allumer, {name}', { name: device.name })}
 					icon={controlIcon(device) ?? 'plug'}
 					{on}
 					{busy}

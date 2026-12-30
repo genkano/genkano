@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import BoardTabs from '#lib/components/BoardTabs.svelte';
 	import Button from '#lib/components/Button.svelte';
 	import Choice from '#lib/components/Choice.svelte';
@@ -29,23 +30,23 @@
 	}
 </script>
 
-<svelte:head><title>Maison · Rusty Home</title></svelte:head>
+<svelte:head><title>{t('Maison')} · Rusty Home</title></svelte:head>
 
 {#if wall.settings.on}
 	<WallHome />
 {:else}
 	<main>
 		<PageHeader
-			title="Maison"
+			title={t('Maison')}
 			text={status === 'connecting'
-				? 'Connexion à la maison'
+				? t('Connexion à la maison')
 				: floors.length > 0
 					? summary(lit)
 					: undefined}
 		>
 			{#if floors.length > 0}
 				<Button variant="outlined" disabled={!ready || lit === 0} onclick={turnOff}>
-					Tout éteindre
+					{t('Tout éteindre')}
 				</Button>
 			{/if}
 		</PageHeader>
@@ -54,7 +55,7 @@
 		{#if floors.length > 1}
 			<div class="chooser">
 				<Choice
-					label="Étage affiché"
+					label={t('Étage affiché')}
 					quiet
 					options={floors.map(({ id, name }) => ({ value: id, name }))}
 					value={shown}
@@ -79,7 +80,7 @@
 		{/if}
 		{#if unplaced.length > 0}
 			<section>
-				<h2>Appareils sans place sur le plan</h2>
+				<h2>{t('Appareils sans place sur le plan')}</h2>
 				<DeviceList
 					devices={unplaced}
 					{live}
@@ -89,11 +90,11 @@
 			</section>
 		{:else if ready && live.home.devices.length === 0}
 			<p>
-				Aucun appareil trouvé.
+				{t('Aucun appareil trouvé.')}
 				{#if connection.admin && (live.network || live.matter)}
-					<a href="/appareils/">Ajouter un appareil</a>
+					<a href="/appareils/">{t('Ajouter un appareil')}</a>
 				{:else if connection.admin}
-					<a href="/extensions/">Voir les extensions qui relient des appareils</a>
+					<a href="/extensions/">{t('Voir les extensions qui relient des appareils')}</a>
 				{/if}
 			</p>
 		{/if}

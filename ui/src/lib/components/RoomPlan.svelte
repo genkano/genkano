@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import type { Lamp } from '#lib/lighting.ts';
 	import type { LiveHome } from '#lib/live.ts';
 	import type { Device, Room } from '#lib/model.ts';
@@ -40,7 +41,7 @@
 <div
 	class="plan"
 	role="group"
-	aria-label="Plan de la pièce"
+	aria-label={t('Plan de la pièce')}
 	data-agent-hidden
 	style:--ratio={room.area.width / room.area.length}
 >
@@ -48,7 +49,7 @@
 	{#each controls as { id, name, icon, active, busy, left, top } (id)}
 		<Button
 			class={['spot', { active }]}
-			aria-label="Régler, {name}"
+			aria-label={t('Régler, {name}', { name })}
 			aria-busy={busy}
 			aria-pressed={selected === id}
 			style="--left: {left}; --top: {top}"

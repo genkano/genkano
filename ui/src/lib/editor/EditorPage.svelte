@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import type { Snippet } from 'svelte';
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { request } from '#lib/api.ts';
@@ -26,7 +27,7 @@
 		path,
 		id,
 		draft = $bindable(),
-		back = { href: '/automatisations/', label: 'Retour aux automatisations' },
+		back = { href: '/automatisations/', label: t('Retour aux automatisations') },
 		consent,
 		children
 	}: Props = $props();
@@ -40,7 +41,7 @@
 
 	beforeNavigate((navigation) => {
 		if (leaving || written() === before) return;
-		if (navigation.willUnload || !confirm('Quitter sans enregistrer ?')) navigation.cancel();
+		if (navigation.willUnload || !confirm(t('Quitter sans enregistrer ?'))) navigation.cancel();
 	});
 
 	async function leave() {
@@ -65,8 +66,8 @@
 
 <PageHeader {title} {back} />
 
-<Form action="Enregistrer" confirm={consent} onsubmit={save}>
-	<Field label="Nom" autocomplete="off" maxlength={100} bind:value={draft.name} />
+<Form action={t('Enregistrer')} confirm={consent} onsubmit={save}>
+	<Field label={t('Nom')} autocomplete="off" maxlength={100} bind:value={draft.name} />
 	{@render children()}
 </Form>
 
@@ -74,12 +75,15 @@
 	<div class="remove">
 		{#if problem}<p role="alert">{problem}</p>{/if}
 		{#if removing}
-			<Button confirm="Supprimer « {draft.name} » pour toujours." onclick={remove}>
-				Supprimer pour toujours
+			<Button
+				confirm={t('Supprimer « {name} » pour toujours.', { name: draft.name })}
+				onclick={remove}
+			>
+				{t('Supprimer pour toujours')}
 			</Button>
-			<Button variant="outlined" onclick={() => (removing = false)}>Garder</Button>
+			<Button variant="outlined" onclick={() => (removing = false)}>{t('Garder')}</Button>
 		{:else}
-			<Button variant="outlined" onclick={() => (removing = true)}>Supprimer</Button>
+			<Button variant="outlined" onclick={() => (removing = true)}>{t('Supprimer')}</Button>
 		{/if}
 	</div>
 {/if}

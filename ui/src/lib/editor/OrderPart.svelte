@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import { commandKey, commandNumber, commandsOf } from '#lib/automation.ts';
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import type { Command, Device, Order } from '#lib/model.ts';
@@ -26,7 +27,7 @@
 
 {#if order.device}
 	<Word
-		label="Commande"
+		label={t('Commande')}
 		value={commandKey(order)}
 		options={choices.map(({ key, label }) => ({ value: key, label }))}
 		onchange={(key) => {
@@ -35,7 +36,7 @@
 		}}
 	/>
 {:else}
-	commander
+	{t('commander')}
 {/if}
 <DeviceWord
 	device={order.device}
@@ -43,7 +44,8 @@
 	onchange={chooseDevice}
 />
 {#if number}
-	à <QuantityWord
+	{t('à')}
+	<QuantityWord
 		{...number}
 		thermostat={device?.thermostat}
 		onchange={(value) => send({ command: order.command, value } as Command)}

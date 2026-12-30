@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
+	import { said } from '#lib/i18n/phrases.ts';
 	import { browser } from '$app/env';
 	import { page } from '$app/state';
 	import Notices from '#lib/components/Notices.svelte';
@@ -18,16 +20,20 @@
 	);
 </script>
 
-<svelte:head><title>{screen?.title ?? 'Écran'} · Rusty Home</title></svelte:head>
+<svelte:head>
+	<title
+		>{!screen ? t('Écran') : screen.shipped ? said(screen.title) : screen.title} · Rusty Home</title
+	>
+</svelte:head>
 
 {#if screen}
 	{#key `${screen.extension} ${screen.id}`}<ScreenView {screen} />{/key}
 {:else}
 	<main>
-		<PageHeader title="Écran" />
+		<PageHeader title={t('Écran')} />
 		<Notices />
 		{#if connection.status !== 'connecting'}
-			<p>Cet écran n’est pas disponible. L’extension qui l’apporte est peut-être arrêtée.</p>
+			<p>{t('Cet écran n’est pas disponible. L’extension qui l’apporte est peut-être arrêtée.')}</p>
 		{/if}
 	</main>
 {/if}

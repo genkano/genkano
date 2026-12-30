@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import { browser } from '$app/env';
 	import { page } from '$app/state';
 	import { read } from '#lib/api.ts';
@@ -42,13 +43,13 @@
 			}
 			const found = boards.find((board) => board.id === id);
 			if (!found) {
-				problem = 'Ce tableau n’existe plus.';
+				problem = t('Ce tableau n’existe plus.');
 				return;
 			}
 			const { name, shared, cards } = found;
 			draft = { name, shared, cards };
 		} catch {
-			problem = 'Le tableau n’a pas pu être lu.';
+			problem = t('Le tableau n’a pas pu être lu.');
 		}
 	}
 
@@ -65,22 +66,22 @@
 	}
 </script>
 
-<svelte:head><title>{draft?.name || 'Tableau'} · Rusty Home</title></svelte:head>
+<svelte:head><title>{draft?.name || t('Tableau')} · Rusty Home</title></svelte:head>
 
 <main>
 	{#if draft}
 		<EditorPage
-			title={id ? 'Modifier le tableau' : 'Nouveau tableau'}
+			title={id ? t('Modifier le tableau') : t('Nouveau tableau')}
 			path="boards"
 			{id}
-			back={{ href: '/', label: 'Retour à la maison' }}
+			back={{ href: '/', label: t('Retour à la maison') }}
 			bind:draft
 		>
 			{#if connection.account && connection.admin}
 				<div class="line">
-					<p>Montrer à toute la maison</p>
+					<p>{t('Montrer à toute la maison')}</p>
 					<Switch
-						label="Montrer à toute la maison"
+						label={t('Montrer à toute la maison')}
 						checked={draft.shared}
 						onchange={(shared) => {
 							if (draft) draft.shared = shared;
@@ -89,12 +90,12 @@
 				</div>
 			{/if}
 
-			<section aria-label="Cartes">
+			<section aria-label={t('Cartes')}>
 				{#if draft.cards.length > 0}
-					<p>Touche une carte pour la régler, puis fais-la glisser pour la déplacer.</p>
+					<p>{t('Touche une carte pour la régler, puis fais-la glisser pour la déplacer.')}</p>
 					<BoardGrid bind:cards={draft.cards} {known} editing bind:selected />
 				{:else}
-					<p>Choisis une première carte à montrer.</p>
+					<p>{t('Choisis une première carte à montrer.')}</p>
 				{/if}
 				<div class="tools">
 					{#each choicesOf(known) as { label, choices } (label)}
@@ -112,11 +113,11 @@
 			</section>
 
 			{#if card && selected !== undefined}
-				<div class="settings" role="group" aria-label="Carte choisie">
-					<strong>{cardName(card, known) ?? 'Introuvable'}</strong>
+				<div class="settings" role="group" aria-label={t('Carte choisie')}>
+					<strong>{cardName(card, known) ?? t('Introuvable')}</strong>
 					{#if card.card === 'curve'}
 						<Choice
-							label="Durée"
+							label={t('Durée')}
 							options={PERIODS}
 							value={card.period}
 							onchange={(period) => (card.period = period)}
@@ -124,27 +125,27 @@
 					{/if}
 					<div class="actions">
 						<Button variant="outlined" disabled={selected === 0} onclick={() => shift(-1)}>
-							Avant
+							{t('Avant')}
 						</Button>
 						<Button
 							variant="outlined"
 							disabled={selected === draft.cards.length - 1}
 							onclick={() => shift(1)}
 						>
-							Après
+							{t('Après')}
 						</Button>
 						{#if card.card === 'device' && canGrow(card, known)}
 							<Button variant="outlined" onclick={() => (card.full = !card.full)}>
-								{card.full ? 'Réduire' : 'Agrandir'}
+								{card.full ? t('Réduire') : t('Agrandir')}
 							</Button>
 						{/if}
-						<Button variant="outlined" onclick={remove}>Retirer</Button>
+						<Button variant="outlined" onclick={remove}>{t('Retirer')}</Button>
 					</div>
 				</div>
 			{/if}
 		</EditorPage>
 	{:else if problem}
-		<p role="alert">{problem} <a href="/">Retour à la maison</a></p>
+		<p role="alert">{problem} <a href="/">{t('Retour à la maison')}</a></p>
 	{/if}
 </main>
 

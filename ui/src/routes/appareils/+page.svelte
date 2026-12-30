@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { LOCALE, several, t } from '#lib/i18n/index.ts';
 	import { request } from '#lib/api.ts';
 	import Button from '#lib/components/Button.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
@@ -31,7 +32,7 @@
 	let problem = $state<string | null>(null);
 
 	const present = () => new Set(members.map(({ key }) => key));
-	const byName = (a: Member, b: Member) => a.name.localeCompare(b.name, 'fr', { numeric: true });
+	const byName = (a: Member, b: Member) => a.name.localeCompare(b.name, LOCALE, { numeric: true });
 	const isNew = (node: Member) => known !== undefined && !known.has(node.key);
 	const fresh = $derived(members.filter(isNew));
 	const others = $derived(members.filter((node) => !isNew(node)).sort(byName));
@@ -60,23 +61,25 @@
 	const unplaced = ({ devices }: Member) =>
 		live.home.devices.some(({ id, placement }) => !placement && devices.includes(id));
 	const duration = (seconds: number) =>
-		seconds >= 60 ? `${Math.floor(seconds / 60)} min ${seconds % 60} s` : `${seconds} s`;
+		seconds >= 60
+			? t('{value} min {value2} s', { value: Math.floor(seconds / 60), value2: seconds % 60 })
+			: `${seconds} s`;
 </script>
 
-<svelte:head><title>Appareils · Rusty Home</title></svelte:head>
+<svelte:head><title>{t('Appareils')} · Rusty Home</title></svelte:head>
 
 <main>
-	<PageHeader title="Appareils" />
+	<PageHeader title={t('Appareils')} />
 	<Notices />
 
 	{#if connection.status === 'connecting'}
-		<p>Connexion à la maison</p>
+		<p>{t('Connexion à la maison')}</p>
 	{:else if !admin}
-		<p>Seul un administrateur peut gérer les appareils.</p>
+		<p>{t('Seul un administrateur peut gérer les appareils.')}</p>
 	{:else if !network && !matter}
-		<p>La maison simulée n’a pas d’appareil réel.</p>
+		<p>{t('La maison simulée n’a pas d’appareil réel.')}</p>
 	{:else}
-		<section class={['add', { open }]} aria-label="Ajouter un appareil">
+		<section class={['add', { open }]} aria-label={t('Ajouter un appareil')}>
 			{#if pairing && matter}
 				<MatterForm
 					bluetooth={matter.bluetooth}
@@ -84,41 +87,44 @@
 					onclose={() => (pairing = false)}
 				/>
 			{:else if open}
-				<h2>Mets l’appareil en mode d’association</h2>
+				<h2>{t('Mets l’appareil en mode d’association')}</h2>
 				<p>
-					Rapproche-le du coordinateur. Il faut souvent garder son bouton appuyé 5 à 10 secondes ;
-					pour une ampoule, l’allumer et l’éteindre plusieurs fois.
+					{t(
+						'Rapproche-le du coordinateur. Il faut souvent garder son bouton appuyé 5 à 10 secondes ; pour une ampoule, l’allumer et l’éteindre plusieurs fois.'
+					)}
 				</p>
-				<p class="left">Réseau ouvert encore {duration(left)}</p>
+				<p class="left">{t('Réseau ouvert encore {duration}', { duration: duration(left) })}</p>
 				<Button
 					variant="outlined"
 					aria-busy={busy}
 					disabled={!usable('zigbee') || busy}
 					onclick={() => setOpen(false)}
 				>
-					Fermer le réseau
+					{t('Fermer le réseau')}
 				</Button>
 			{:else}
 				{#if network}
 					<p>
-						Le réseau Zigbee s’ouvre pendant 4 minutes, le temps qu’un nouvel appareil entre.
-						{#if matter}Un appareil Matter entre avec son code.{/if}
+						{t('Le réseau Zigbee s’ouvre pendant 4 minutes, le temps qu’un nouvel appareil entre.')}
+						{#if matter}{t('Un appareil Matter entre avec son code.')}{/if}
 					</p>
 				{/if}
 				<div class="ways">
 					{#if network}
 						<Button
-							confirm="Ouvrir le réseau Zigbee pendant 4 minutes. Un nouvel appareil pourra y entrer."
+							confirm={t(
+								'Ouvrir le réseau Zigbee pendant 4 minutes. Un nouvel appareil pourra y entrer.'
+							)}
 							aria-busy={busy}
 							disabled={!usable('zigbee') || busy}
 							onclick={() => setOpen(true)}
 						>
-							{matter ? 'Ajouter un appareil Zigbee' : 'Ajouter un appareil'}
+							{matter ? t('Ajouter un appareil Zigbee') : t('Ajouter un appareil')}
 						</Button>
 					{/if}
 					{#if matter}
 						<Button disabled={!usable('matter')} onclick={() => (pairing = true)}>
-							Ajouter un appareil Matter
+							{t('Ajouter un appareil Matter')}
 						</Button>
 					{/if}
 				</div>
@@ -128,7 +134,7 @@
 
 		{#if fresh.length > 0}
 			<section>
-				<h2>{fresh.length > 1 ? 'Nouveaux appareils' : 'Nouvel appareil'}</h2>
+				<h2>{fresh.length > 1 ? t('Nouveaux appareils') : t('Nouvel appareil')}</h2>
 				<ul>
 					{#each fresh as node (node.key)}
 						<NodeRow {node} fresh unplaced={unplaced(node)} disabled={!usable(node.source)} />
@@ -140,8 +146,10 @@
 		{#if troubled.length > 0}
 			<section>
 				<h2>
-					{troubled.length}
-					{troubled.length > 1 ? 'appareils' : 'appareil'} à surveiller
+					{t('{length} {value} à surveiller', {
+						length: troubled.length,
+						value: troubled.length > 1 ? t('appareils') : t('appareil')
+					})}
 				</h2>
 				<ul>
 					{#each troubled as node (node.key)}
@@ -155,7 +163,7 @@
 			<section>
 				<h2>
 					{healthy.length}
-					{healthy.length > 1 ? 'appareils en bonne santé' : 'appareil en bonne santé'}
+					{several(healthy.length) ? t('appareils en bonne santé') : t('appareil en bonne santé')}
 				</h2>
 				<ul>
 					{#each healthy as node (node.key)}
@@ -167,8 +175,9 @@
 
 		{#if network && !network.availability && network.nodes.length > 0}
 			<p>
-				Un appareil Zigbee muet n’est signalé qu’après 25 heures. Pour le savoir plus tôt, active «
-				Availability » dans les réglages de Zigbee2MQTT.
+				{t(
+					'Un appareil Zigbee muet n’est signalé qu’après 25 heures. Pour le savoir plus tôt, active « Availability » dans les réglages de Zigbee2MQTT.'
+				)}
 			</p>
 		{/if}
 	{/if}

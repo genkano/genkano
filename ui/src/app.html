@@ -15,8 +15,6 @@
 				if (style) root.setAttribute('style', style);
 				if (corners) root.dataset.corners = corners;
 				root.dataset.scheme = localStorage.getItem('scheme') ?? 'auto';
-				// Une tablette murale n'a pas de navigation (voir wall.ts).
-				if (JSON.parse(localStorage.getItem('wall') ?? '{}').on) root.dataset.wall = '';
 			} catch {
 				// Sans stockage, l'écran garde le thème d'origine jusqu'à la réponse.
 			}

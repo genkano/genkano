@@ -1,3 +1,4 @@
+import { language } from './i18n';
 import type { LiveHome } from './live';
 import type { ExtensionScreen, ScreenPage, Settings } from './model';
 
@@ -47,7 +48,12 @@ export function settingsOf(query: Query): Settings {
 /** L'adresse où le serveur prépare l'écran, à l'heure de la personne. */
 export function requestOf({ extension, id }: WantedScreen, settings: Settings): string {
 	const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-	const query = new URLSearchParams([['zone', zone], ...filled(settings)]);
+	const query = new URLSearchParams([
+		['zone', zone],
+		// Sans ce réglage, une extension écrit en français.
+		...(language === 'fr' ? [] : [['language', language]]),
+		...filled(settings)
+	]);
 	const [from, screen] = [extension, id].map(encodeURIComponent);
 	return `extensions/${from}/screens/${screen}?${query}`;
 }

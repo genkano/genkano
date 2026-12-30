@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import { isNumber, triggerKey, triggersOf } from '#lib/automation.ts';
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import type { Device, SunEvent, Trigger } from '#lib/model.ts';
@@ -49,7 +50,7 @@
 	<DeviceWord device={trigger.device} keep={() => true} onchange={chooseDevice} />
 	{#if trigger.device}
 		<Word
-			label="Ce qui se passe"
+			label={t('Ce qui se passe')}
 			value={triggerKey(trigger)}
 			options={choices.map(({ key, label }) => ({ value: key, label }))}
 			onchange={chooseEvent}
@@ -63,28 +64,28 @@
 		/>
 	{/if}
 {:else if trigger.on === 'time'}
-	il est <TimeWord label="Heure" bind:value={trigger.at} />
+	{t('il est')} <TimeWord label={t('Heure')} bind:value={trigger.at} />
 {:else if trigger.on === 'sun'}
 	{const offset = $derived(trigger.offset_min ?? 0)}
-	le soleil
+	{t('le soleil')}
 	<Word
-		label="Moment du soleil"
+		label={t('Moment du soleil')}
 		value={trigger.event}
 		options={[
-			{ value: 'sunrise', label: 'se lève' },
-			{ value: 'sunset', label: 'se couche' }
+			{ value: 'sunrise', label: t('se lève') },
+			{ value: 'sunset', label: t('se couche') }
 		]}
 		onchange={(event) => {
 			if (trigger.on === 'sun') trigger.event = event as SunEvent;
 		}}
 	/>
 	<Word
-		label="Décalage"
+		label={t('Décalage')}
 		value={String(Math.sign(offset))}
 		options={[
-			{ value: '0', label: 'à l’instant' },
-			{ value: '-1', label: 'en avance de' },
-			{ value: '1', label: 'en retard de' }
+			{ value: '0', label: t('à l’instant') },
+			{ value: '-1', label: t('en avance de') },
+			{ value: '1', label: t('en retard de') }
 		]}
 		onchange={(sign) => {
 			if (trigger.on !== 'sun') return;
@@ -100,11 +101,11 @@
 	{/if}
 {:else}
 	<Word
-		label="Qui"
+		label={t('Qui')}
 		value={String(trigger.home)}
 		options={[
-			{ value: 'true', label: 'la première personne rentre' },
-			{ value: 'false', label: 'la dernière personne part' }
+			{ value: 'true', label: t('la première personne rentre') },
+			{ value: 'false', label: t('la dernière personne part') }
 		]}
 		onchange={(home) => {
 			if (trigger.on === 'presence') trigger.home = home === 'true';

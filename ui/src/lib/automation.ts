@@ -1,3 +1,4 @@
+import { several, t } from './i18n';
 import { gesture, MODES } from './format';
 import { numberOf, switchOf, type LiveHome } from './live';
 import type {
@@ -14,6 +15,7 @@ import type {
 	Scene,
 	Snapshot,
 	State,
+	SunEvent,
 	SwitchCapability,
 	Test,
 	Trigger
@@ -25,7 +27,7 @@ type Home = Snapshot['home'];
 /** Ce que dit un agent IA avant d'appliquer une scène qui ouvre une serrure. */
 export function unlocking({ name, commands }: Scene): string | undefined {
 	return commands.some((order) => order.command === 'set_lock' && !order.value)
-		? `Appliquer « ${name} », qui déverrouille une porte.`
+		? t('Appliquer « {name} », qui déverrouille une porte.', { name })
 		: undefined;
 }
 
@@ -50,38 +52,38 @@ const SWITCHES: Record<
 	SwitchCapability,
 	Record<'true' | 'false', [happens: string, holds: string]>
 > = {
-	power: { true: ['s’allume', 'est en marche'], false: ['s’éteint', 'est à l’arrêt'] },
+	power: { true: [t('s’allume'), t('est en marche')], false: [t('s’éteint'), t('est à l’arrêt')] },
 	lock: {
-		true: ['se verrouille', 'a le verrou fermé'],
-		false: ['se déverrouille', 'a le verrou ouvert']
+		true: [t('se verrouille'), t('a le verrou fermé')],
+		false: [t('se déverrouille'), t('a le verrou ouvert')]
 	},
 	lock_jammed: {
-		true: ['se bloque', 'a le pêne bloqué'],
-		false: ['se débloque', 'a le pêne libre']
+		true: [t('se bloque'), t('a le pêne bloqué')],
+		false: [t('se débloque'), t('a le pêne libre')]
 	},
 	heating: {
-		true: ['se met à chauffer', 'chauffe'],
-		false: ['cesse de chauffer', 'ne chauffe pas']
+		true: [t('se met à chauffer'), t('chauffe')],
+		false: [t('cesse de chauffer'), t('ne chauffe pas')]
 	},
 	occupancy: {
-		true: ['détecte quelqu’un', 'détecte quelqu’un'],
-		false: ['ne détecte plus personne', 'ne détecte personne']
+		true: [t('détecte quelqu’un'), t('détecte quelqu’un')],
+		false: [t('ne détecte plus personne'), t('ne détecte personne')]
 	},
 	contact: {
-		true: ['signale une ouverture', 'signale une ouverture'],
-		false: ['signale une fermeture', 'signale une fermeture']
+		true: [t('signale une ouverture'), t('signale une ouverture')],
+		false: [t('signale une fermeture'), t('signale une fermeture')]
 	},
 	smoke: {
-		true: ['détecte de la fumée', 'détecte de la fumée'],
-		false: ['ne détecte plus de fumée', 'ne détecte pas de fumée']
+		true: [t('détecte de la fumée'), t('détecte de la fumée')],
+		false: [t('ne détecte plus de fumée'), t('ne détecte pas de fumée')]
 	},
 	carbon_monoxide: {
-		true: ['détecte du monoxyde de carbone', 'détecte du monoxyde de carbone'],
-		false: ['ne détecte plus de monoxyde de carbone', 'ne détecte pas de monoxyde de carbone']
+		true: [t('détecte du monoxyde de carbone'), t('détecte du monoxyde de carbone')],
+		false: [t('ne détecte plus de monoxyde de carbone'), t('ne détecte pas de monoxyde de carbone')]
 	},
 	water_leak: {
-		true: ['détecte une fuite d’eau', 'détecte une fuite d’eau'],
-		false: ['ne détecte plus de fuite d’eau', 'ne détecte pas de fuite d’eau']
+		true: [t('détecte une fuite d’eau'), t('détecte une fuite d’eau')],
+		false: [t('ne détecte plus de fuite d’eau'), t('ne détecte pas de fuite d’eau')]
 	}
 };
 
@@ -97,17 +99,21 @@ function isSwitch(capability: Capability): capability is SwitchCapability {
 function testWords(test: Test, tense: Tense): string {
 	if (test.capability === 'heating_mode') {
 		const mode = MODES[test.value].toLowerCase();
-		return tense === 'happens' ? `passe en mode ${mode}` : `est en mode ${mode}`;
+		return tense === 'happens'
+			? t('passe en mode {mode}', { mode })
+			: t('est en mode {mode}', { mode });
 	}
 	if (!isNumber(test)) {
 		return SWITCHES[test.capability][test.value ? 'true' : 'false'][tense === 'happens' ? 0 : 1];
 	}
 	const { noun } = QUANTITIES[test.capability];
-	const verb = tense === 'happens' ? 'atteint' : 'a';
-	if (test.comparison === 'equal') return `${verb} ${noun} de`;
+	const verb = tense === 'happens' ? t('atteint') : t('a|has');
+	if (test.comparison === 'equal') return t('{verb} {noun} de', { verb, noun });
 	// Plus de mireds, donc moins de kelvins.
 	const more = (test.comparison === 'above') !== (test.capability === 'color_temperature');
-	return `${verb} ${noun} de ${more ? 'plus' : 'moins'} de`;
+	return more
+		? t('{verb} {noun} de plus de', { verb, noun })
+		: t('{verb} {noun} de moins de', { verb, noun });
 }
 
 /** Reconnaît un test sans regarder son nombre. */
@@ -155,9 +161,9 @@ function triggerWords(trigger: DeviceTrigger): string {
 		case 'state':
 			return testWords(trigger.test, 'happens');
 		case 'action':
-			return `reçoit « ${gesture(trigger.action)} »`;
+			return t('reçoit « {gesture} »', { gesture: gesture(trigger.action) });
 		case 'availability':
-			return trigger.available ? 'répond de nouveau' : 'ne répond plus';
+			return trigger.available ? t('répond de nouveau') : t('ne répond plus');
 	}
 }
 
@@ -183,24 +189,21 @@ export function triggersOf(device: Device): Choice<DeviceTrigger>[] {
 	return triggers.map((trigger) => choice(triggerKey(trigger), triggerWords(trigger), trigger));
 }
 
-const VERBS: Record<Command['command'], string> = {
-	set_power: 'allumer',
-	set_brightness: 'régler la luminosité de',
-	set_color_temperature: 'régler le blanc de',
-	set_cover_position: 'régler l’ouverture de',
-	set_target_temperature: 'régler la consigne de',
-	set_lock: 'verrouiller',
-	set_heating_mode: 'mettre en mode'
+const VERBS = {
+	set_brightness: t('régler la luminosité de'),
+	set_color_temperature: t('régler le blanc de'),
+	set_cover_position: t('régler l’ouverture de'),
+	set_target_temperature: t('régler la consigne de')
 };
 
 function commandWords(command: Command): string {
 	switch (command.command) {
 		case 'set_power':
-			return command.value ? 'allumer' : 'éteindre';
+			return command.value ? t('allumer') : t('éteindre');
 		case 'set_lock':
-			return command.value ? 'verrouiller' : 'déverrouiller';
+			return command.value ? t('verrouiller') : t('déverrouiller');
 		case 'set_heating_mode':
-			return `${VERBS.set_heating_mode} ${MODES[command.value].toLowerCase()}`;
+			return t('mettre en mode {value}', { value: MODES[command.value].toLowerCase() });
 		default:
 			return VERBS[command.command];
 	}
@@ -253,7 +256,7 @@ export function commandsOf(device: Device): Choice<Command>[] {
 /** « Plafonnier (Salon) », ou « un appareil absent ». */
 export function deviceName(home: Home, id: string): string {
 	const device = home.devices.find((known) => known.id === id);
-	if (!device) return id ? 'un appareil absent' : 'un appareil';
+	if (!device) return id ? t('un appareil absent') : t('un appareil');
 	const room = roomName(home, device);
 	return room ? `${device.name} (${room})` : device.name;
 }
@@ -264,9 +267,9 @@ export function roomName(home: Home, { placement }: Device): string | undefined 
 }
 
 export const UNITS = [
-	{ seconds: 3600, one: 'heure', many: 'heures' },
-	{ seconds: 60, one: 'minute', many: 'minutes' },
-	{ seconds: 1, one: 'seconde', many: 'secondes' }
+	{ seconds: 3600, one: t('heure'), many: t('heures') },
+	{ seconds: 60, one: t('minute'), many: t('minutes') },
+	{ seconds: 1, one: t('seconde'), many: t('secondes') }
 ];
 
 /** La plus grande unité qui tombe juste. */
@@ -277,17 +280,17 @@ export function unitOf(seconds: number) {
 function duration(seconds: number): string {
 	const unit = unitOf(seconds);
 	const count = seconds / unit.seconds;
-	return `${count}\u00a0${count > 1 ? unit.many : unit.one}`;
+	return `${count}\u00a0${several(count) ? unit.many : unit.one}`;
 }
 
 export const DAYS: [Day, string][] = [
-	['monday', 'lundi'],
-	['tuesday', 'mardi'],
-	['wednesday', 'mercredi'],
-	['thursday', 'jeudi'],
-	['friday', 'vendredi'],
-	['saturday', 'samedi'],
-	['sunday', 'dimanche']
+	['monday', t('lundi')],
+	['tuesday', t('mardi')],
+	['wednesday', t('mercredi')],
+	['thursday', t('jeudi')],
+	['friday', t('vendredi')],
+	['saturday', t('samedi')],
+	['sunday', t('dimanche')]
 ];
 
 /** « en semaine », ou rien si tous les jours comptent. */
@@ -295,18 +298,17 @@ export function daysWords(days: Day[] = []): string {
 	const chosen = DAYS.map(([day]) => days.includes(day));
 	const pattern = chosen.map(Number).join('');
 	if (pattern === '0000000' || pattern === '1111111') return '';
-	if (pattern === '1111100') return ' en semaine';
-	if (pattern === '0000011') return ' le week-end';
+	if (pattern === '1111100') return t(' en semaine');
+	if (pattern === '0000011') return t(' le week-end');
 	const missing = DAYS.filter(([day]) => !days.includes(day));
-	if (missing.length === 1) return ` sauf le ${missing[0][1]}`;
-	return ` le ${listed(
-		DAYS.filter(([day]) => days.includes(day)).map(([, name]) => name),
-		'et'
-	)}`;
+	if (missing.length === 1) return t(' sauf le {value}', { value: missing[0][1] });
+	const names = DAYS.filter(([day]) => days.includes(day)).map(([, name]) => name);
+	return t(' le {listed}', { listed: listed(names, t('et')) });
 }
 
 /** « si la maison », mais « s’il fait nuit ». */
-const iff = (text: string) => (text.startsWith('il ') ? `s’${text}` : `si ${text}`);
+const iff = (text: string) =>
+	text.startsWith('il ') ? t('s’{text}', { text }) : t('si {text}', { text });
 
 /** « a, b et c ». */
 function listed(parts: string[], last: string): string {
@@ -314,11 +316,25 @@ function listed(parts: string[], last: string): string {
 	return `${parts.slice(0, -1).join(', ')} ${last} ${parts.at(-1)}`;
 }
 
-const held = (seconds?: number) => (seconds ? ` pendant ${duration(seconds)}` : '');
+const held = (seconds?: number) =>
+	seconds ? t(' pendant {duration}', { duration: duration(seconds) }) : '';
 
 function testText(test: Test, tense: Tense): string {
 	const words = testWords(test, tense);
 	return isNumber(test) ? `${words} ${written(test.capability, test.value)}` : words;
+}
+
+function sunText(event: SunEvent, side: number, shift: string): string {
+	if (event === 'sunrise') {
+		if (side < 0) return t('le soleil se lève avec {shift} d’avance', { shift });
+		return side > 0
+			? t('le soleil se lève avec {shift} de retard', { shift })
+			: t('le soleil se lève');
+	}
+	if (side < 0) return t('le soleil se couche avec {shift} d’avance', { shift });
+	return side > 0
+		? t('le soleil se couche avec {shift} de retard', { shift })
+		: t('le soleil se couche');
 }
 
 export function triggerText(trigger: Trigger, { home }: Names): string {
@@ -330,16 +346,14 @@ export function triggerText(trigger: Trigger, { home }: Names): string {
 		case 'availability':
 			return `${deviceName(home, trigger.device)} ${triggerWords(trigger)}${held(trigger.held_s)}`;
 		case 'time':
-			return `il est ${trigger.at}${daysWords(trigger.days)}`;
+			return t('il est {at}{daysWords}', { at: trigger.at, daysWords: daysWords(trigger.days) });
 		case 'sun': {
 			const minutes = trigger.offset_min ?? 0;
 			const shift = duration(Math.abs(minutes) * 60);
-			const early = minutes < 0 ? 'd’avance' : 'de retard';
-			const event = trigger.event === 'sunrise' ? 'le soleil se lève' : 'le soleil se couche';
-			return `${event}${minutes ? ` avec ${shift} ${early}` : ''}${daysWords(trigger.days)}`;
+			return `${sunText(trigger.event, Math.sign(minutes), shift)}${daysWords(trigger.days)}`;
 		}
 		case 'presence':
-			return `${trigger.home ? 'la première personne rentre' : 'la dernière personne part'}${held(trigger.held_s)}`;
+			return `${trigger.home ? t('la première personne rentre') : t('la dernière personne part')}${held(trigger.held_s)}`;
 	}
 }
 
@@ -355,27 +369,35 @@ export function conditionText(condition: Condition, names: Names): string {
 		case 'state':
 			return `${deviceName(names.home, condition.device)} ${testText(condition.test, 'holds')}`;
 		case 'time':
-			return `il est entre ${condition.after} et ${condition.before}${daysWords(condition.days)}`;
+			return t('il est entre {after} et {before}{daysWords}', {
+				after: condition.after,
+				before: condition.before,
+				daysWords: daysWords(condition.days)
+			});
 		case 'sun':
-			return condition.up ? 'il fait jour' : 'il fait nuit';
+			return condition.up ? t('il fait jour') : t('il fait nuit');
 		case 'presence':
-			return condition.home ? 'quelqu’un est à la maison' : 'la maison est vide';
+			return condition.home ? t('quelqu’un est à la maison') : t('la maison est vide');
 		case 'all':
 		case 'any': {
 			const parts = condition.conditions.map((part) => grouped(part, names));
-			if (parts.length === 0) return condition.if === 'all' ? 'toujours' : 'jamais';
-			return parts.join(condition.if === 'all' ? ' et ' : ' ou ');
+			if (parts.length === 0) return condition.if === 'all' ? t('toujours') : t('jamais');
+			return parts.join(condition.if === 'all' ? t(' et ') : t(' ou '));
 		}
 		case 'not': {
 			const text = grouped(condition.condition, names);
-			return `il est faux ${text.startsWith('il ') ? 'qu’' : 'que '}${text}`;
+			return text.startsWith('il ')
+				? t('il est faux qu’{text}', { text })
+				: t('il est faux que {text}', { text });
 		}
 	}
 }
 
 export function orderText({ device, ...command }: Order, home: Home): string {
 	const number = commandNumber(command);
-	const value = number ? ` à ${written(number.capability, number.value)}` : '';
+	const value = number
+		? t(' à {written}', { written: written(number.capability, number.value) })
+		: '';
 	return `${commandWords(command)} ${deviceName(home, device)}${value}`;
 }
 
@@ -385,13 +407,17 @@ export function actionText(action: Action, names: Names): string {
 			return orderText(action, names.home);
 		case 'scene': {
 			const scene = names.scenes.find(({ id }) => id === action.scene);
-			return `appliquer la scène ${scene ? `« ${scene.name} »` : 'absente'}`;
+			return scene
+				? t('appliquer la scène « {name} »', { name: scene.name })
+				: t('appliquer la scène absente');
 		}
 		case 'wait':
-			return `attendre ${duration(action.seconds)}`;
+			return t('attendre {duration}', { duration: duration(action.seconds) });
 		case 'if': {
-			const then = actionsText(action.then, names) || 'ne rien faire';
-			const otherwise = action.else?.length ? `, sinon ${actionsText(action.else, names)}` : '';
+			const then = actionsText(action.then, names) || t('ne rien faire');
+			const otherwise = action.else?.length
+				? t(', sinon {actionsText}', { actionsText: actionsText(action.else, names) })
+				: '';
 			return `(${iff(conditionText(action.condition, names))}, ${then}${otherwise})`;
 		}
 	}
@@ -400,15 +426,19 @@ export function actionText(action: Action, names: Names): string {
 const actionsText = (actions: Action[], names: Names) =>
 	listed(
 		actions.map((action) => actionText(action, names)),
-		'puis'
+		t('puis')
 	);
 
 /** L'automatisation entière, en une phrase. */
 export function sentence({ triggers, conditions, actions }: Automation, names: Names): string {
-	const when = triggers.map((trigger) => triggerText(trigger, names)).join(' ou quand ');
+	const when = triggers.map((trigger) => triggerText(trigger, names)).join(t(' ou quand '));
 	const all: Condition = { if: 'all', conditions };
 	const only = conditions.length > 0 ? `, ${iff(conditionText(all, names))}` : '';
-	return `Quand ${when}${only}, ${actionsText(actions, names)}.`;
+	return t('Quand {when}{only}, {actionsText}.', {
+		when,
+		only,
+		actionsText: actionsText(actions, names)
+	});
 }
 
 /** Une phrase vide, à compléter. L'appareil vide reste à choisir. */
@@ -426,10 +456,10 @@ export function newAutomation(): Automation {
 export type TriggerKind = 'device' | 'time' | 'sun' | 'presence';
 
 export const TRIGGER_KINDS: [TriggerKind, string][] = [
-	['device', 'Un appareil change'],
-	['time', 'Il est une certaine heure'],
-	['sun', 'Le soleil se lève ou se couche'],
-	['presence', 'Quelqu’un rentre ou tout le monde part']
+	['device', t('Un appareil change')],
+	['time', t('Il est une certaine heure')],
+	['sun', t('Le soleil se lève ou se couche')],
+	['presence', t('Quelqu’un rentre ou tout le monde part')]
 ];
 
 const UNSET: Test = { comparison: 'equal', capability: 'power', value: true };
@@ -448,13 +478,13 @@ export function newTrigger(kind: TriggerKind): Trigger {
 }
 
 export const CONDITION_KINDS: [Condition['if'], string][] = [
-	['state', 'L’état d’un appareil'],
-	['time', 'Une plage horaire'],
-	['sun', 'Le jour ou la nuit'],
-	['presence', 'Quelqu’un est là ou non'],
-	['any', 'Au moins une parmi plusieurs'],
-	['all', 'Plusieurs à la fois'],
-	['not', 'Le contraire d’une condition']
+	['state', t('L’état d’un appareil')],
+	['time', t('Une plage horaire')],
+	['sun', t('Le jour ou la nuit')],
+	['presence', t('Quelqu’un est là ou non')],
+	['any', t('Au moins une parmi plusieurs')],
+	['all', t('Plusieurs à la fois')],
+	['not', t('Le contraire d’une condition')]
 ];
 
 export function newCondition(kind: Condition['if']): Condition {
@@ -476,10 +506,10 @@ export function newCondition(kind: Condition['if']): Condition {
 }
 
 export const ACTION_KINDS: [Action['do'], string][] = [
-	['command', 'Commander un appareil'],
-	['scene', 'Appliquer une scène'],
-	['wait', 'Attendre'],
-	['if', 'Choisir selon une condition']
+	['command', t('Commander un appareil')],
+	['scene', t('Appliquer une scène')],
+	['wait', t('Attendre')],
+	['if', t('Choisir selon une condition')]
 ];
 
 export function newAction(kind: Action['do']): Action {
@@ -498,10 +528,10 @@ export function newAction(kind: Action['do']): Action {
 export const newOrder = (): Order => ({ device: '', command: 'set_power', value: true });
 
 export const MODE_NAMES: [Mode['type'], string][] = [
-	['single', 'continuer sans recommencer'],
-	['restart', 'recommencer du début'],
-	['queued', 'recommencer une fois finie'],
-	['parallel', 'se lancer une fois de plus en même temps']
+	['single', t('continuer sans recommencer')],
+	['restart', t('recommencer du début')],
+	['queued', t('recommencer une fois finie')],
+	['parallel', t('se lancer une fois de plus en même temps')]
 ];
 
 export function newMode(type: Mode['type']): Mode {

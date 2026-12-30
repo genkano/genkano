@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { LOCALE } from '#lib/i18n/index.ts';
 	import { NumberInput, NumberInputControl } from '@ui-sdk/svelte/number-input';
 
 	interface Props {
@@ -16,7 +17,7 @@
 	/** Une saisie en cours. Elle ne compte qu'une fois finie : « 1 » n'est pas encore « 120 ». */
 	let typed = $state<number>();
 	const shown = $derived(typed ?? value);
-	const digits = $derived(shown.toLocaleString('fr').length);
+	const digits = $derived(shown.toLocaleString(LOCALE).length);
 </script>
 
 <label class="number-word">

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import type { Connection } from '#lib/connection.svelte.ts';
 	import { describe, MODES } from '#lib/format.ts';
 	import { heatingModeOf, isOn, numberOf, switchOf } from '#lib/live.ts';
@@ -75,15 +76,15 @@
 			)
 			.map(describe)
 	);
-	const lines = $derived(available ? measures : ['Injoignable']);
+	const lines = $derived(available ? measures : [t('Injoignable')]);
 </script>
 
-<section aria-label="Réglage" aria-busy={busy()}>
+<section aria-label={t('Réglage')} aria-busy={busy()}>
 	{#if has('brightness')}
 		<Slider
 			label={device.name}
 			value={brightness.value}
-			text={brightness.value === 0 ? 'Éteint' : `${brightness.value} %`}
+			text={brightness.value === 0 ? t('Éteint') : t('{value} %', { value: brightness.value })}
 			{disabled}
 			onchange={(value) => brightness.set(value)}
 		/>
@@ -91,7 +92,7 @@
 		<Slider
 			label={device.name}
 			value={cover.value}
-			text={cover.value === 0 ? 'Fermé' : `${cover.value} %`}
+			text={cover.value === 0 ? t('Fermé') : t('{value} %', { value: cover.value })}
 			{disabled}
 			onchange={(value) => cover.set(value)}
 		/>
@@ -105,7 +106,7 @@
 
 	{#if has('color_temperature')}
 		<Slider
-			label="Blanc"
+			label={t('Blanc')}
 			value={white.value}
 			min={WARM}
 			max={COOL}
@@ -119,7 +120,7 @@
 
 	{#if has('target_temperature')}
 		<Stepper
-			label="Température voulue"
+			label={t('Température voulue')}
 			value={heating.value / 10}
 			min={thermostat.min / 10}
 			max={thermostat.max / 10}
@@ -132,7 +133,7 @@
 
 	{#if has('heating_mode')}
 		<Choice
-			label="Mode de chauffage"
+			label={t('Mode de chauffage')}
 			quiet
 			options={thermostat.modes.map((value) => ({ value, name: MODES[value] }))}
 			value={mode}
@@ -144,9 +145,9 @@
 	{#if has('lock')}
 		<p role="status">
 			{#if jammed}
-				Le pêne est bloqué. Vérifie que la porte est bien fermée.
+				{t('Le pêne est bloqué. Vérifie que la porte est bien fermée.')}
 			{:else if unlocking && locked !== false}
-				La porte pourra être ouverte de l’extérieur.
+				{t('La porte pourra être ouverte de l’extérieur.')}
 			{:else if locked !== undefined}
 				{describe({ capability: 'lock', value: locked })}
 			{/if}
@@ -156,7 +157,7 @@
 	<div class="actions">
 		{#if has('power')}
 			<Button variant="outlined" {disabled} onclick={() => connection.power(device.id, !on)}>
-				{on ? 'Éteindre' : 'Allumer'}
+				{on ? t('Éteindre') : t('Allumer')}
 			</Button>
 		{/if}
 		{#if has('brightness')}
@@ -165,7 +166,7 @@
 				disabled={disabled || brightness.value === 100}
 				onclick={() => brightness.set(100)}
 			>
-				Plein feu
+				{t('Plein feu')}
 			</Button>
 		{/if}
 		{#if has('cover_position')}
@@ -174,35 +175,39 @@
 				disabled={disabled || cover.value === 0}
 				onclick={() => cover.set(0)}
 			>
-				Fermer
+				{t('Fermer')}
 			</Button>
 			<Button
 				variant="light"
 				disabled={disabled || cover.value === 100}
 				onclick={() => cover.set(100)}
 			>
-				Ouvrir
+				{t('Ouvrir')}
 			</Button>
 		{/if}
 		{#if has('lock')}
 			{#if locked !== false && unlocking}
-				<Button variant="outlined" onclick={() => (unlocking = false)}>Annuler</Button>
+				<Button variant="outlined" onclick={() => (unlocking = false)}>{t('Annuler')}</Button>
 				<Button
 					variant="light"
-					confirm="Déverrouiller {device.name}. La porte pourra être ouverte de l’extérieur."
+					confirm={t('Déverrouiller {name}. La porte pourra être ouverte de l’extérieur.', {
+						name: device.name
+					})}
 					{disabled}
 					onclick={() => setLock(false)}
 				>
-					Confirmer
+					{t('Confirmer')}
 				</Button>
 			{:else}
 				{#if locked !== false}
 					<Button variant="outlined" {disabled} onclick={() => (unlocking = true)}>
-						Déverrouiller
+						{t('Déverrouiller')}
 					</Button>
 				{/if}
 				{#if locked !== true || jammed}
-					<Button variant="light" {disabled} onclick={() => setLock(true)}>Verrouiller</Button>
+					<Button variant="light" {disabled} onclick={() => setLock(true)}>
+						{t('Verrouiller')}
+					</Button>
 				{/if}
 			{/if}
 		{/if}

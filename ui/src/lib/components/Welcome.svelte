@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import { request } from '#lib/api.ts';
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import Field from './Field.svelte';
@@ -20,23 +21,25 @@
 	}
 </script>
 
-<svelte:head><title>{setup ? 'Premier compte' : 'Connexion'} · Rusty Home</title></svelte:head>
+<svelte:head>
+	<title>{setup ? t('Premier compte') : t('Connexion')} · Rusty Home</title>
+</svelte:head>
 
 <!-- Un agent IA ne se connecte pas à la place de la personne. -->
 <main data-agent-hidden>
 	<header>
-		<h1>{setup ? 'Bienvenue chez toi' : 'Maison'}</h1>
+		<h1>{setup ? t('Bienvenue chez toi') : t('Maison')}</h1>
 		<p>
 			{setup
-				? 'Crée le premier compte. Il pourra dessiner le plan et ajouter les autres personnes.'
-				: 'Connecte-toi pour piloter la maison.'}
+				? t('Crée le premier compte. Il pourra dessiner le plan et ajouter les autres personnes.')
+				: t('Connecte-toi pour piloter la maison.')}
 		</p>
 	</header>
-	<Form action={setup ? 'Créer mon compte' : 'Me connecter'} onsubmit={enter}>
+	<Form action={setup ? t('Créer mon compte') : t('Me connecter')} onsubmit={enter}>
 		{#if setup}
 			<Field
-				label="Code d’installation"
-				hint="Il s’affiche dans la fenêtre où Rusty Home a été lancé."
+				label={t('Code d’installation')}
+				hint={t('Il s’affiche dans la fenêtre où Rusty Home a été lancé.')}
 				autocomplete="off"
 				autocapitalize="characters"
 				spellcheck="false"
@@ -44,16 +47,16 @@
 			/>
 		{/if}
 		<Field
-			label="Nom"
+			label={t('Nom')}
 			autocomplete="username"
 			autocapitalize="words"
 			maxlength={50}
 			bind:value={name}
 		/>
 		<Field
-			label="Mot de passe"
+			label={t('Mot de passe')}
 			type="password"
-			hint={setup ? 'Au moins 8 caractères.' : undefined}
+			hint={setup ? t('Au moins 8 caractères.') : undefined}
 			minlength={setup ? 8 : undefined}
 			autocomplete={setup ? 'new-password' : 'current-password'}
 			bind:value={password}

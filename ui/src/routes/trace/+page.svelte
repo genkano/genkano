@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import { browser } from '$app/env';
 	import { page } from '$app/state';
 	import { read } from '#lib/api.ts';
@@ -42,19 +43,19 @@
 			traces = latest;
 			problem = '';
 		} catch {
-			problem = 'Cette histoire n’a pas pu être lue.';
+			problem = t('Cette histoire n’a pas pu être lue.');
 		}
 	}
 
 	const now = () => new Date();
 </script>
 
-<svelte:head><title>{automation?.name ?? 'Histoire'} · Rusty Home</title></svelte:head>
+<svelte:head><title>{automation?.name ?? t('Histoire')} · Rusty Home</title></svelte:head>
 
 <main>
 	<PageHeader
-		title={automation?.name ?? 'Automatisation'}
-		back={{ href: '/automatisations/', label: 'Retour aux automatisations' }}
+		title={automation?.name ?? t('Automatisation')}
+		back={{ href: '/automatisations/', label: t('Retour aux automatisations') }}
 	/>
 
 	{#if problem}<p role="alert">{problem}</p>{/if}
@@ -63,8 +64,8 @@
 		{#if traces.length === 0}
 			<p>
 				{automation.enabled
-					? 'Rien ne l’a lancée depuis le démarrage du serveur ou sa dernière modification.'
-					: 'Elle est suspendue.'}
+					? t('Rien ne l’a lancée depuis le démarrage du serveur ou sa dernière modification.')
+					: t('Elle est suspendue.')}
 			</p>
 		{/if}
 		<ol>

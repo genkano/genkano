@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import Icon from './Icon.svelte';
 	import Link from './Link.svelte';
@@ -15,16 +16,16 @@
 	});
 </script>
 
-<nav aria-label="Tableaux">
+<nav aria-label={t('Tableaux')}>
 	{#if boards.length > 0}
-		<Link href="/" aria-current={current === undefined ? 'page' : undefined}>Plan</Link>
+		<Link href="/" aria-current={current === undefined ? 'page' : undefined}>{t('Plan')}</Link>
 		{#each boards as { id, name } (id)}
 			<Link href="/tableau/?id={id}" aria-current={id === current ? 'page' : undefined}>
 				{name}
 			</Link>
 		{/each}
 	{/if}
-	<Link class="new" href="/tableau/modifier/"><Icon name="plus" />Nouveau tableau</Link>
+	<Link class="new" href="/tableau/modifier/"><Icon name="plus" />{t('Nouveau tableau')}</Link>
 </nav>
 
 <style>

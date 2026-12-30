@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import { onMount } from 'svelte';
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import { getWall } from '#lib/wall.svelte.ts';
@@ -17,7 +18,7 @@
 	});
 
 	const views = $derived([
-		{ value: '', label: 'Le plan' },
+		{ value: '', label: t('Le plan') },
 		...(connection.boards ?? []).map(({ id, name }) => ({ value: String(id), label: name }))
 	]);
 
@@ -33,14 +34,15 @@
 
 <div class="line">
 	<div>
-		<h3>Tablette murale</h3>
+		<h3>{t('Tablette murale')}</h3>
 		<p>
-			Un accueil sans menu, à lire de loin, qui reste allumé. Connecte de préférence la tablette
-			avec un compte de membre : chacun peut la toucher.
+			{t(
+				'Un accueil sans menu, à lire de loin, qui reste allumé. Connecte de préférence la tablette avec un compte de membre : chacun peut la toucher.'
+			)}
 		</p>
 	</div>
 	<Switch
-		label="Tablette murale sur cet écran"
+		label={t('Tablette murale sur cet écran')}
 		checked={on}
 		onchange={(next) => wall.change({ on: next })}
 	/>
@@ -48,30 +50,31 @@
 
 {#if on}
 	<div class="field">
-		<span aria-hidden="true">À l’accueil</span>
+		<span aria-hidden="true">{t('À l’accueil')}</span>
 		<Picker
-			label="À l’accueil de la tablette"
+			label={t('À l’accueil de la tablette')}
 			value={views.some(({ value }) => value === String(board)) ? String(board) : ''}
 			options={views}
 			onchange={(value) => wall.change({ board: value ? Number(value) : null })}
 		/>
 	</div>
 	<Choice
-		label="Se met au repos après"
+		label={t('Se met au repos après')}
 		options={RESTS}
 		value={String(rest)}
 		onchange={(value) => wall.change({ rest: Number(value) })}
 	/>
 	{#if wall.light === 'refused'}
 		<p>
-			Ce navigateur ne laisse pas la page garder l’écran allumé. Règle la mise en veille de la
-			tablette sur « jamais ».
+			{t(
+				'Ce navigateur ne laisse pas la page garder l’écran allumé. Règle la mise en veille de la tablette sur « jamais ».'
+			)}
 		</p>
 	{/if}
 	{#if windowed}
 		<div>
 			<Button variant="outlined" onclick={() => document.documentElement.requestFullscreen()}>
-				Passer en plein écran
+				{t('Passer en plein écran')}
 			</Button>
 		</div>
 	{/if}

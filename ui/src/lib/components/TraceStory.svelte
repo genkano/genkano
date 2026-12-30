@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { LOCALE, t } from '#lib/i18n/index.ts';
 	import type { Names } from '#lib/automation.ts';
 	import type { Automation, Trace } from '#lib/model.ts';
 	import { cause, stepLines, verdictLines } from '#lib/trace.ts';
@@ -14,7 +15,7 @@
 
 	const steps = $derived(stepLines(automation, trace.steps, names));
 	const until = $derived(trace.steps.at(-1)?.until_ms);
-	const precise = new Intl.DateTimeFormat('fr', { timeStyle: 'medium' });
+	const precise = new Intl.DateTimeFormat(LOCALE, { timeStyle: 'medium' });
 </script>
 
 <div class="story">
@@ -39,7 +40,7 @@
 		</ol>
 	{/if}
 	{#if trace.outcome === 'running' && until}
-		<p>La suite à {precise.format(until)}.</p>
+		<p>{t('La suite à {value}.', { value: precise.format(until) })}</p>
 	{/if}
 </div>
 

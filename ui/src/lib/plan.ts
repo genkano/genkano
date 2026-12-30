@@ -1,3 +1,4 @@
+import { LOCALE, several, t } from './i18n';
 import type { Floor, Placement, Plan, Position, Rect, Room } from './model';
 
 /** Pas du dessin, en centimètres. */
@@ -13,14 +14,18 @@ const clamp = (value: number, min: number, max: number) => Math.min(Math.max(val
 
 /** « 3,5 m » */
 export function metres(centimetres: number): string {
-	return `${(centimetres / 100).toLocaleString('fr', { minimumFractionDigits: 1 })} m`;
+	return `${(centimetres / 100).toLocaleString(LOCALE, { minimumFractionDigits: 1 })} m`;
 }
 
 /** « 4 pièces, 62 m² » */
 export function planSummary(floor: Floor): string {
 	const area = floor.rooms.reduce((sum, { area }) => sum + area.width * area.length, 0);
 	const count = floor.rooms.length;
-	return `${count} ${count > 1 ? 'pièces' : 'pièce'}, ${Math.round(area / 10_000)} m²`;
+	return t('{count} {value}, {value2} m²', {
+		count,
+		value: several(count) ? t('pièces') : t('pièce'),
+		value2: Math.round(area / 10_000)
+	});
 }
 
 export function overlaps(a: Rect, b: Rect): boolean {
@@ -54,7 +59,10 @@ export function addFloor(plan: Plan): Floor {
 			'etage',
 			plan.floors.map(({ id }) => id)
 		),
-		name: plan.floors.length === 0 ? 'Rez-de-chaussée' : `Étage ${plan.floors.length}`,
+		name:
+			plan.floors.length === 0
+				? t('Rez-de-chaussée')
+				: t('Étage {length}', { length: plan.floors.length }),
 		width: model?.width ?? 1000,
 		length: model?.length ?? 1200,
 		rooms: []
@@ -85,7 +93,11 @@ export function addRoom(plan: Plan, floor: Floor): Room | null {
 			for (let x = 0; x + side <= floor.width; x += MIN_SIDE) {
 				const area = { x, y, width: side, length: side };
 				if (!fits(floor, area)) continue;
-				floor.rooms.push({ id, name: `Pièce ${id.slice('piece-'.length)}`, area });
+				floor.rooms.push({
+					id,
+					name: t('Pièce {value}', { value: id.slice('piece-'.length) }),
+					area
+				});
 				// L'élément du tableau, que Svelte suit, et non l'objet d'origine.
 				return floor.rooms[floor.rooms.length - 1];
 			}

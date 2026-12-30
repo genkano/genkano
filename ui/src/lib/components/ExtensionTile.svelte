@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import { request } from '#lib/api.ts';
 	import type { ExtensionCard } from '#lib/model.ts';
 	import Button from './Button.svelte';
@@ -44,7 +45,11 @@
 				<Button
 					variant="outlined"
 					aria-label="{label}, {card.title}, {card.name}"
-					confirm="Appuyer sur « {label} » dans la carte « {card.title} » de l’extension {card.name}."
+					confirm={t('Appuyer sur « {label} » dans la carte « {title} » de l’extension {name}.', {
+						label,
+						title: card.title,
+						name: card.name
+					})}
 					aria-busy={pressed === id}
 					onclick={() => press(id)}
 				>
