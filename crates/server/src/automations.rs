@@ -440,7 +440,7 @@ mod tests {
     #[tokio::test]
     async fn automations_and_scenes_survive_a_restart() {
         let path = std::env::temp_dir().join(format!("rusty-home-{}-automations.db", std::process::id()));
-        let open = || Hub::real(Arc::new(Store::open(&path).unwrap()), None, None).unwrap().0;
+        let open = || Hub::real(Arc::new(Store::open(&path).unwrap()), None, crate::Site::default()).unwrap().0;
         let named = |name| automation(name, json!({"do": "wait", "seconds": 1}));
         let hub = open();
         let first = hub.save_automation(None, named("A")).await.unwrap();
@@ -468,7 +468,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_used_scene_stays() {
-        let hub = Hub::real(Arc::new(Store::open(":memory:".as_ref()).unwrap()), None, None).unwrap().0;
+        let hub =
+            Hub::real(Arc::new(Store::open(":memory:".as_ref()).unwrap()), None, crate::Site::default()).unwrap().0;
         let film = automation("Soirée", json!({"do": "scene", "scene": 1}));
         assert!(matches!(hub.save_automation(None, film.clone()).await, Err(ChangeRefused::UnknownScene)));
         hub.save_scene(None, scene("Film")).await.unwrap();

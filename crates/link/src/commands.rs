@@ -68,6 +68,11 @@ impl Commands {
         fail(self.0.remove_entry(&id).into_iter().collect(), reason, now_ms)
     }
 
+    /// Aucune commande n'attend.
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
     /// L'appareil visé par une commande en attente.
     pub fn device(&self, id: CommandId) -> Option<&DeviceId> {
         self.0.get(&id).map(|pending| pending.record.device())

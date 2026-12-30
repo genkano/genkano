@@ -7,14 +7,23 @@
 mod cards;
 mod convert;
 mod manifest;
+mod mqtt;
 mod network;
+mod provider;
 mod runtime;
 mod signature;
 mod supervisor;
 
+/// Le chemin que `convert.rs` attend, ici comme dans le kit.
+mod interface {
+    pub(crate) use crate::runtime::bindings::rusty_home::extension::{provider, types};
+}
+
 pub use cards::{Card, CardId};
 pub use manifest::{Devices, ExtensionId, Grant, InvalidManifest, Manifest, Permissions};
+pub use mqtt::{Broker, Filter, InvalidFilter};
 pub use network::{Address, InvalidAddress};
+pub use provider::Courier;
 pub use runtime::{Failure, House, LoadError, MAX_PROGRAM, Program, Refusal, Runtime, SeenDevice, SeenRoom};
 pub use signature::{Author, SigningKey};
-pub use supervisor::{Extension, Health};
+pub use supervisor::{Extension, Health, Setup};

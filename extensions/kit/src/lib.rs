@@ -45,9 +45,21 @@ pub mod bindings {
 pub use wit_bindgen;
 
 pub use bindings::rusty_home::extension::types::{
-    Answer, Capability, Command, Device, Event, Header, Heating, Press, RequestFailure, Response, Room, State,
-    StateChange, Tap,
+    Answer, Ask, Capability, Command, Device, Event, Header, Heating, Message, Order, Press, Removal, Renaming,
+    RequestFailure, Response, Room, State, StateChange, Tap, Wish,
 };
+
+/// Le chemin que `convert.rs` attend, ici comme dans l'hôte.
+#[cfg(feature = "model")]
+mod interface {
+    pub(crate) use crate::bindings::rusty_home::extension::{provider, types};
+}
+
+#[cfg(feature = "model")]
+#[path = "../../../crates/extension/src/convert.rs"]
+mod convert;
+#[cfg(feature = "model")]
+mod model;
 
 /// Ce que l'extension montre. Un appui sur un bouton arrive dans
 /// [`Event::Tapped`](crate::Event::Tapped).
@@ -75,6 +87,23 @@ pub mod network {
     pub fn get(url: &str) -> Result<u32, Refusal> {
         fetch(&Request { method: Method::Get, url: url.into(), headers: Vec::new(), body: Vec::new() })
     }
+}
+
+/// Les appareils que l'extension apporte. Les commandes arrivent dans
+/// [`Event::Ordered`](crate::Event::Ordered), et les demandes sur le réseau dans
+/// [`Event::Asked`](crate::Event::Asked).
+pub mod provider {
+    pub use crate::bindings::rusty_home::extension::provider::{
+        Availability, Failure, Health, Network, Node, Offered, Progress, Refusal, Report, Thermostat, answer, describe,
+        failed, offer, reachable, sent, tell,
+    };
+}
+
+/// Le courtier MQTT de la maison, limité aux sujets de la fiche. Les messages
+/// arrivent dans [`Event::Message`](crate::Event::Message), après
+/// [`Event::Broker`](crate::Event::Broker).
+pub mod mqtt {
+    pub use crate::bindings::rusty_home::extension::mqtt::{Refusal, publish, subscribe};
 }
 
 /// Le journal de Rusty Home.

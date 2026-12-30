@@ -1,65 +1,30 @@
-//! Le réseau Zigbee : ses appareils physiques et les demandes qui le changent.
+//! Les demandes qui changent le réseau Zigbee, comme Zigbee2MQTT les attend.
 
-use rusty_home_link::Node;
+use rusty_home_link::Request;
 use serde_json::{Value, json};
 
 /// La durée d'ouverture du réseau, la plus longue que Zigbee permet.
 const OPEN_S: u32 = 254;
 const NAME_MAX: usize = 100;
 
-/// Le réseau Zigbee, tel que Zigbee2MQTT le décrit.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Network {
-    /// De nouveaux appareils peuvent entrer jusqu'à ce moment, en millisecondes
-    /// depuis l'époque Unix.
-    pub open_until_ms: Option<u64>,
-    /// Zigbee2MQTT contrôle lui-même la présence des appareils.
-    pub availability: bool,
-    /// Les appareils physiques, par adresse.
-    pub nodes: Vec<Node>,
-}
-
-/// Une demande à Zigbee2MQTT.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Request {
-    /// Ouvre le réseau aux nouveaux appareils pendant environ quatre minutes, ou le ferme.
-    Open(bool),
-    /// Change le nom d'un appareil.
-    Rename {
-        /// L'adresse de l'appareil.
-        address: String,
-        /// Son nouveau nom.
-        name: String,
-    },
-    /// Retire un appareil du réseau.
-    Remove {
-        /// L'adresse de l'appareil.
-        address: String,
-        /// L'oublie même s'il ne répond pas.
-        force: bool,
-    },
-}
-
-impl Request {
-    /// Le sujet, sous `bridge/request/`, et le contenu de la demande.
-    pub(crate) fn message(&self, transaction: &str) -> (&'static str, Value) {
-        match self {
-            Self::Open(open) => {
-                ("permit_join", json!({"time": if *open { OPEN_S } else { 0 }, "transaction": transaction}))
-            }
-            Self::Rename { address, name } => {
-                ("device/rename", json!({"from": address, "to": name.trim(), "transaction": transaction}))
-            }
-            Self::Remove { address, force } => {
-                ("device/remove", json!({"id": address, "force": force, "transaction": transaction}))
-            }
+/// Le sujet, sous `bridge/request/`, et le contenu d'une demande.
+pub(crate) fn message(request: &Request, transaction: &str) -> (&'static str, Value) {
+    match request {
+        Request::Open(open) => {
+            ("permit_join", json!({"time": if *open { OPEN_S } else { 0 }, "transaction": transaction}))
+        }
+        Request::Rename { address, name } => {
+            ("device/rename", json!({"from": address, "to": name.trim(), "transaction": transaction}))
+        }
+        Request::Remove { address, force } => {
+            ("device/remove", json!({"id": address, "force": force, "transaction": transaction}))
         }
     }
+}
 
-    /// Un appareil sur pile peut mettre longtemps à répondre à un retrait.
-    pub(crate) fn delay_ms(&self) -> u64 {
-        if matches!(self, Self::Remove { .. }) { 60_000 } else { 10_000 }
-    }
+/// Un appareil sur pile peut mettre longtemps à répondre à un retrait.
+pub(crate) fn delay_ms(request: &Request) -> u64 {
+    if matches!(request, Request::Remove { .. }) { 60_000 } else { 10_000 }
 }
 
 /// Les règles de Zigbee2MQTT. Le nom sert aussi de sujet MQTT, où `bridge` est réservé.

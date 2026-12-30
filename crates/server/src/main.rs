@@ -11,10 +11,9 @@ use axum::serve::ListenerExt;
 use axum_server::accept::NoDelayAcceptor;
 use axum_server::tls_rustls::{RustlsAcceptor, RustlsConfig};
 use rusty_home_server::{
-    Accounts, Api, Backups, Certificate, Store, back_up_nightly, finish_restore, own_certificate, private_file, real,
-    router, simulate,
+    Accounts, Api, Backups, Broker, Certificate, Site, Store, back_up_nightly, finish_restore, own_certificate,
+    private_file, real, router, simulate,
 };
-use rusty_home_zigbee::Credentials;
 use tokio::net::{TcpListener, TcpStream};
 
 const USAGE: &str = "Usage : rusty-home [options]
@@ -29,6 +28,7 @@ const USAGE: &str = "Usage : rusty-home [options]
   --key FICHIER            clé PEM de ce certificat
   --no-encryption          n'en crée pas un quand le serveur est ouvert au réseau
   --interface DOSSIER      interface compilée (ui/build par défaut)
+  --extensions DOSSIER     extensions livrées, compilées (extensions/target/wasm32-wasip2/release par défaut)
   --code-file FICHIER      y écrit le code du premier compte au lieu de l'afficher,
                            pour un service dont l'affichage part dans le journal
   --version                affiche la version
@@ -46,6 +46,7 @@ struct Options {
     key: Option<PathBuf>,
     plain: bool,
     interface: PathBuf,
+    extensions: PathBuf,
     code_file: Option<PathBuf>,
 }
 
@@ -89,6 +90,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
         key: None,
         plain: false,
         interface: "ui/build".into(),
+        extensions: "extensions/target/wasm32-wasip2/release".into(),
         code_file: None,
     };
     let mut args = args.iter();
@@ -107,6 +109,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
             "--key" => options.key = Some(value()?.into()),
             "--no-encryption" => options.plain = true,
             "--interface" => options.interface = value()?.into(),
+            "--extensions" => options.extensions = value()?.into(),
             "--code-file" => options.code_file = Some(value()?.into()),
             _ => return Err(format!("option inconnue : {name}")),
         }
@@ -124,6 +127,19 @@ fn host(text: &str, usual: u16) -> Result<(String, u16), String> {
         None => (text, usual),
     };
     if host.is_empty() { Err("le nom de l'hôte est vide".into()) } else { Ok((host.into(), port)) }
+}
+
+/// Crée au besoin un dossier où seul le serveur peut lire et écrire. Rend son
+/// chemin absolu.
+fn private_folder(path: &Path) -> std::io::Result<PathBuf> {
+    let mut folder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut folder, 0o700);
+    match folder.create(path) {
+        Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => return Err(error),
+        _ => {}
+    }
+    path.canonicalize()
 }
 
 /// Pourquoi le serveur s'arrête.
@@ -158,13 +174,12 @@ async fn run(options: Options) -> Result<End, Box<dyn Error>> {
         .await
         .map_err(|error| format!("impossible d'écouter sur {} : {error}", options.address))?;
     let address = listener.local_addr()?;
-    let zigbee = options.broker.clone().map(|(host, port)| {
-        let account = std::env::var("MQTT_USERNAME").ok().zip(std::env::var("MQTT_PASSWORD").ok());
-        let credentials = account.map(|(username, password)| Credentials { username, password });
-        rusty_home_zigbee::Config { port, credentials, ..rusty_home_zigbee::Config::new(host) }
+    let broker = options.broker.clone().map(|(host, port)| {
+        let credentials = std::env::var("MQTT_USERNAME").ok().zip(std::env::var("MQTT_PASSWORD").ok());
+        Broker { host, port, credentials }
     });
     let matter = options.matter.clone().map(|(host, port)| rusty_home_matter::Config { host, port });
-    let (hub, accounts, backups) = if zigbee.is_none() && matter.is_none() {
+    let (hub, accounts, backups) = if broker.is_none() && matter.is_none() {
         (simulate()?, None, None)
     } else {
         if finish_restore(&options.data)? {
@@ -174,7 +189,9 @@ async fn run(options: Options) -> Result<End, Box<dyn Error>> {
         let folder = options.backups.clone().unwrap_or_else(|| options.data.with_extension("backups"));
         let backups = Arc::new(Backups::new(options.data.clone(), folder));
         tokio::spawn(back_up_nightly(Arc::downgrade(&backups)));
-        (real(zigbee, matter, Arc::clone(&store))?, Some(Arc::new(Accounts::new(store)?)), Some(backups))
+        let cache = Some(private_folder(&options.data.with_extension("cache"))?);
+        let site = Site { broker, shipped: options.extensions.clone(), cache };
+        (real(matter, Arc::clone(&store), site)?, Some(Arc::new(Accounts::new(store)?)), Some(backups))
     };
     let certificate = certificate(&options, accounts.is_some())?;
 

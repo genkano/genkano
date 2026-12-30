@@ -6,30 +6,32 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use axum::extract::ws::Utf8Bytes;
 use rusty_home_automation::{AutomationId, Calendar, Engine, House, Origin, Place, Scene, SceneId};
-use rusty_home_link::{Node, Update};
+use rusty_home_extension::ExtensionId;
+use rusty_home_link::{Network, Node, Update};
 use rusty_home_matter::Matter;
 use rusty_home_model::{
     Capability, Command, CommandId, CommandStatus, Device, DeviceId, DeviceStates, Event, EventKind, Home, Plan, State,
     Theme,
 };
-use rusty_home_zigbee::Zigbee;
 use serde::Serialize;
 use tokio::sync::{broadcast, mpsc};
 
 use crate::automations::{Automations, Orders, Shelf};
-use crate::extensions::{Carried, Extensions};
+use crate::extensions::{Carried, Extensions, Site};
 use crate::history::{Measure, measured, now_s};
 use crate::store::{Store, StoreError};
 
 /// Messages gardés pour une interface lente. Au-delà, elle reçoit l'état complet.
 const BACKLOG: usize = 1024;
 
-/// Le programme qui relie des appareils.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+/// Ce qui relie des appareils.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Source {
+    /// L'extension livrée.
     Zigbee,
     Matter,
+    Extension(ExtensionId),
 }
 
 /// Un message pour l'interface.
@@ -105,8 +107,8 @@ impl<'a> From<&'a rusty_home_matter::Network> for MatterView<'a> {
     }
 }
 
-impl<'a> From<&'a rusty_home_zigbee::Network> for NetworkView<'a> {
-    fn from(network: &'a rusty_home_zigbee::Network) -> Self {
+impl<'a> From<&'a Network> for NetworkView<'a> {
+    fn from(network: &'a Network) -> Self {
         let now_ms = u64::try_from(now_s()).unwrap_or_default() * 1000;
         let open_s = network.open_until_ms.map(|end| end.saturating_sub(now_ms) / 1000).filter(|&left| left > 0);
         Self { open_s, availability: network.availability, nodes: &network.nodes }
@@ -131,7 +133,7 @@ pub(crate) struct World {
     actions: BTreeMap<DeviceId, LastAction>,
     /// D'où vient chaque appareil. Vide pour une maison simulée.
     sources: BTreeMap<DeviceId, Source>,
-    network: Option<rusty_home_zigbee::Network>,
+    network: Option<Network>,
     matter: Option<rusty_home_matter::Network>,
     pub(crate) scenes: BTreeMap<SceneId, Scene>,
     pub(crate) place: Option<Place>,
@@ -165,33 +167,35 @@ impl House for World {
 
 /// Le réseau d'une [`Source`], gardé dans l'état de la maison.
 pub(crate) trait SourceNetwork {
-    const SOURCE: Source;
-    /// Garde ce réseau et rend le message qui l'annonce.
-    fn keep(self, world: &mut World) -> Utf8Bytes;
+    /// Garde ce réseau et rend le message qui l'annonce, si l'interface le montre.
+    fn keep(self, source: &Source, world: &mut World) -> Option<Utf8Bytes>;
 }
 
-impl SourceNetwork for rusty_home_zigbee::Network {
-    const SOURCE: Source = Source::Zigbee;
-
-    fn keep(self, world: &mut World) -> Utf8Bytes {
+impl SourceNetwork for Network {
+    fn keep(self, source: &Source, world: &mut World) -> Option<Utf8Bytes> {
+        if *source != Source::Zigbee {
+            return None;
+        }
         let network = world.network.insert(self);
-        encode(&Message::Network { network: Some((&*network).into()) })
+        Some(encode(&Message::Network { network: Some((&*network).into()) }))
     }
 }
 
 impl SourceNetwork for rusty_home_matter::Network {
-    const SOURCE: Source = Source::Matter;
-
-    fn keep(self, world: &mut World) -> Utf8Bytes {
+    fn keep(self, _: &Source, world: &mut World) -> Option<Utf8Bytes> {
         let network = world.matter.insert(self);
-        encode(&Message::Matter { matter: Some((&*network).into()) })
+        Some(encode(&Message::Matter { matter: Some((&*network).into()) }))
     }
 }
 
 /// Où partent les commandes.
 enum Links {
     Simulated(mpsc::Sender<(DeviceId, Command)>),
-    Real { zigbee: Option<Zigbee>, matter: Option<Matter>, next: AtomicU64 },
+    /// Les autres appareils viennent d'extensions.
+    Real {
+        matter: Option<Matter>,
+        next: AtomicU64,
+    },
 }
 
 /// L'état de la maison et ses abonnés.
@@ -246,17 +250,14 @@ impl Hub {
             engine: Engine::default(),
             asked: BTreeMap::new(),
         };
-        Self::new(world, Links::Simulated(commands), store)
+        Self::new(world, Links::Simulated(commands), store, Site::default())
     }
 
     /// Une maison réelle, avec son plan enregistré. Les appareils arrivent ensuite.
-    pub(crate) fn real(
-        store: Arc<Store>,
-        zigbee: Option<Zigbee>,
-        matter: Option<Matter>,
-    ) -> Result<(Self, Orders), StoreError> {
+    pub(crate) fn real(store: Arc<Store>, matter: Option<Matter>, site: Site) -> Result<(Self, Orders), StoreError> {
         let (revision, plan) = store.plan()?.unwrap_or_default();
-        let used = [(Source::Zigbee, zigbee.is_some()), (Source::Matter, matter.is_some())];
+        let zigbee = site.broker.is_some();
+        let used = [(Source::Zigbee, zigbee), (Source::Matter, matter.is_some())];
         let mut world = World {
             simulated: false,
             offline: used.into_iter().filter_map(|(source, used)| used.then_some(source)).collect(),
@@ -267,7 +268,7 @@ impl Hub {
             unavailable: BTreeSet::new(),
             actions: BTreeMap::new(),
             sources: BTreeMap::new(),
-            network: zigbee.is_some().then(Default::default),
+            network: zigbee.then(Default::default),
             matter: matter.is_some().then(Default::default),
             scenes: BTreeMap::new(),
             place: None,
@@ -278,10 +279,10 @@ impl Hub {
             asked: BTreeMap::new(),
         };
         world.furnish(Vec::new());
-        Self::new(world, Links::Real { zigbee, matter, next: AtomicU64::new(1) }, store)
+        Self::new(world, Links::Real { matter, next: AtomicU64::new(1) }, store, site)
     }
 
-    fn new(mut world: World, links: Links, store: Arc<Store>) -> Result<(Self, Orders), StoreError> {
+    fn new(mut world: World, links: Links, store: Arc<Store>, site: Site) -> Result<(Self, Orders), StoreError> {
         let (automations, orders) = Automations::new();
         let now = automations.now();
         world.scenes = store.shelf(Shelf::Scenes)?.into_iter().map(|(id, scene)| (SceneId(id), scene)).collect();
@@ -307,7 +308,7 @@ impl Hub {
                 links,
                 store,
                 automations,
-                extensions: Extensions::default(),
+                extensions: Extensions::new(site),
                 saving,
             },
             orders,
@@ -361,27 +362,34 @@ impl Hub {
     }
 
     /// Enregistre un changement et le transmet aux interfaces.
-    pub(crate) fn apply<N: SourceNetwork>(&self, update: Update<N>) {
+    pub(crate) fn apply<N: SourceNetwork>(&self, source: &Source, update: Update<N>) {
         // Le verrou couvre l'envoi : l'ordre des messages est celui des changements.
         let mut world = self.world();
         let mut effects = Vec::new();
         let message = match update {
             Update::Online(online) => {
+                if matches!(source, Source::Extension(_)) {
+                    // Ses appareils disent déjà eux-mêmes s'ils sont joignables.
+                    return;
+                }
                 if online {
-                    world.offline.remove(&N::SOURCE);
+                    world.offline.remove(source);
                     if world.offline.is_empty() {
                         world.engine.ready(self.automations.now());
                     }
                 } else {
-                    world.offline.insert(N::SOURCE);
+                    world.offline.insert(source.clone());
                 }
                 encode(&Message::Offline { offline: &world.offline })
             }
             Update::Devices(devices) => {
-                world.set_devices(N::SOURCE, devices);
+                world.set_devices(source, devices);
                 world.snapshot()
             }
-            Update::Network(network) => network.keep(&mut world),
+            Update::Network(network) => match network.keep(source, &mut world) {
+                Some(message) => message,
+                None => return,
+            },
             Update::Event(event) => {
                 match &event.kind {
                     EventKind::StateChanged(state) => {
@@ -417,6 +425,31 @@ impl Hub {
         self.automations.follow(effects, &world.engine);
     }
 
+    /// Une extension commence ou cesse d'apporter des appareils.
+    pub(crate) fn supplied(&self, source: &Source, running: bool) {
+        let mut world = self.world();
+        let zigbee = *source == Source::Zigbee;
+        // Rien à montrer : elle n'apporte encore rien, ou n'a jamais rien apporté.
+        if !zigbee && (running || !world.sources.values().any(|known| known == source)) {
+            return;
+        }
+        if running {
+            world.offline.insert(Source::Zigbee);
+            world.network.get_or_insert_default();
+        } else {
+            world.set_devices(source, Vec::new());
+            world.offline.remove(source);
+            if zigbee {
+                world.network = None;
+            }
+            if world.offline.is_empty() {
+                world.engine.ready(self.automations.now());
+            }
+        }
+        let _ = self.messages.send(world.snapshot());
+        self.automations.follow(Vec::new(), &world.engine);
+    }
+
     /// Transmet une commande à l'appareil, ou explique le refus.
     ///
     /// `asker` est l'action d'automatisation qui la demande : un échec s'ajoute à sa trace.
@@ -428,7 +461,7 @@ impl Hub {
     ) -> Result<(), String> {
         let checked = {
             let world = self.world();
-            world.accepts(&device, command).map(|()| world.sources.get(&device).copied())
+            world.accepts(&device, command).map(|()| world.sources.get(&device).cloned())
         };
         let source = checked?;
         let numbered = |next| {
@@ -441,23 +474,16 @@ impl Hub {
         };
         let sent = match (&self.links, source) {
             (Links::Simulated(commands), _) => commands.send((device, command)).await.is_ok(),
-            (Links::Real { zigbee: Some(zigbee), next, .. }, Some(Source::Zigbee)) => {
-                zigbee.send(numbered(next), device, command).await.is_ok()
-            }
-            (Links::Real { matter: Some(matter), next, .. }, Some(Source::Matter)) => {
+            (Links::Real { matter: Some(matter), next }, Some(Source::Matter)) => {
                 matter.send(numbered(next), device, command).await.is_ok()
             }
-            (Links::Real { .. }, _) => false,
+            (Links::Real { next, .. }, Some(source)) => match self.extensions.courier(&source) {
+                Some(courier) => courier.send(numbered(next), device, command).await.is_ok(),
+                None => false,
+            },
+            (Links::Real { .. }, None) => false,
         };
         if sent { Ok(()) } else { Err("le serveur s'arrête".into()) }
-    }
-
-    /// Le réseau Zigbee, si la maison en a un.
-    pub(crate) fn zigbee(&self) -> Option<&Zigbee> {
-        match &self.links {
-            Links::Real { zigbee, .. } => zigbee.as_ref(),
-            Links::Simulated(_) => None,
-        }
     }
 
     /// Le réseau Matter, si la maison en a un.
@@ -530,11 +556,13 @@ impl World {
     }
 
     /// Remplace les appareils d'une source, sans toucher à ceux des autres.
-    fn set_devices(&mut self, source: Source, devices: Vec<Device>) {
-        let others = |device: &&Device| self.sources.get(&device.id).is_some_and(|&known| known != source);
+    fn set_devices(&mut self, source: &Source, mut devices: Vec<Device>) {
+        let others = |device: &&Device| self.sources.get(&device.id).is_some_and(|known| known != source);
         let mut all: Vec<_> = self.home.devices().filter(others).cloned().collect();
-        self.sources.retain(|_, known| *known != source);
-        self.sources.extend(devices.iter().map(|device| (device.id.clone(), source)));
+        self.sources.retain(|_, known| known != source);
+        // Le premier arrivé garde l'identifiant.
+        devices.retain(|device| !self.sources.contains_key(&device.id));
+        self.sources.extend(devices.iter().map(|device| (device.id.clone(), source.clone())));
         all.extend(devices);
         self.furnish(all);
     }
@@ -578,7 +606,6 @@ fn encode(message: &Message<'_>) -> Utf8Bytes {
 mod tests {
     use rusty_home_matter::Network as MatterNetwork;
     use rusty_home_model::{Capability, Floor, FloorId, Placement, Position, Rect, Room, RoomId};
-    use rusty_home_zigbee::{Network, Update as Zigbee};
     use serde_json::{Value, json};
 
     use super::*;
@@ -594,6 +621,8 @@ mod tests {
             actions: BTreeSet::new(),
         }
     }
+
+    type Zigbee = Update<Network>;
 
     fn event(id: &str, kind: EventKind) -> Zigbee {
         Update::Event(Event { at_ms: 1, device: DeviceId::new(id).unwrap(), kind })
@@ -620,10 +649,10 @@ mod tests {
     #[test]
     fn a_new_subscriber_gets_the_current_state() {
         let (hub, _commands) = hub();
-        hub.apply(Zigbee::Online(true));
-        hub.apply(event("a", EventKind::StateChanged(State::Power(true))));
-        hub.apply(event("b", EventKind::AvailabilityChanged(false)));
-        hub.apply(event("b", EventKind::ActionTriggered("single".into())));
+        hub.apply(&Source::Zigbee, Zigbee::Online(true));
+        hub.apply(&Source::Zigbee, event("a", EventKind::StateChanged(State::Power(true))));
+        hub.apply(&Source::Zigbee, event("b", EventKind::AvailabilityChanged(false)));
+        hub.apply(&Source::Zigbee, event("b", EventKind::ActionTriggered("single".into())));
         let snapshot = json(&hub.subscribe().0);
         assert_eq!(snapshot["type"], "snapshot");
         assert_eq!(snapshot["offline"], json!([]));
@@ -636,12 +665,12 @@ mod tests {
     fn only_current_measures_are_recorded() {
         let (hub, _commands) = hub();
         let warm = State::Temperature(rusty_home_model::Celsius::new(214).unwrap());
-        hub.apply(event("a", EventKind::StateChanged(warm)));
-        hub.apply(event("a", EventKind::StateChanged(State::Power(true))));
-        hub.apply(event("b", EventKind::StateChanged(warm)));
-        hub.apply(event("b", EventKind::AvailabilityChanged(false)));
+        hub.apply(&Source::Zigbee, event("a", EventKind::StateChanged(warm)));
+        hub.apply(&Source::Zigbee, event("a", EventKind::StateChanged(State::Power(true))));
+        hub.apply(&Source::Zigbee, event("b", EventKind::StateChanged(warm)));
+        hub.apply(&Source::Zigbee, event("b", EventKind::AvailabilityChanged(false)));
         assert_eq!(hub.measures(), [(DeviceId::new("a").unwrap(), Capability::Temperature, 214)]);
-        hub.apply(event("a", EventKind::AvailabilityChanged(false)));
+        hub.apply(&Source::Zigbee, event("a", EventKind::AvailabilityChanged(false)));
         assert!(hub.measures().is_empty());
     }
 
@@ -651,11 +680,11 @@ mod tests {
         assert_eq!(json(&hub.subscribe().0)["network"], Value::Null);
         let (_, mut messages) = hub.subscribe();
         let end = u64::try_from(now_s()).unwrap() * 1000 + 100_500;
-        hub.apply(Update::Network(Network { open_until_ms: Some(end), ..Network::default() }));
+        hub.apply(&Source::Zigbee, Update::Network(Network { open_until_ms: Some(end), ..Network::default() }));
         let message = json(&messages.try_recv().unwrap());
         assert_eq!(message["type"], "network");
         assert!((98..=100).contains(&message["network"]["open_s"].as_u64().unwrap()));
-        hub.apply(Update::Network(Network { open_until_ms: Some(1), ..Network::default() }));
+        hub.apply(&Source::Zigbee, Update::Network(Network { open_until_ms: Some(1), ..Network::default() }));
         assert_eq!(json(&hub.subscribe().0)["network"]["open_s"], Value::Null);
     }
 
@@ -663,7 +692,7 @@ mod tests {
     fn changes_reach_the_subscribers() {
         let (hub, _commands) = hub();
         let (_, mut messages) = hub.subscribe();
-        hub.apply(event("a", EventKind::StateChanged(State::Power(true))));
+        hub.apply(&Source::Zigbee, event("a", EventKind::StateChanged(State::Power(true))));
         let message = json(&messages.try_recv().unwrap());
         assert_eq!(message["type"], "event");
         assert_eq!(message["event"]["data"], json!({"capability": "power", "value": true}));
@@ -672,9 +701,9 @@ mod tests {
     #[test]
     fn devices_keep_their_place_when_the_list_changes() {
         let (hub, _commands) = hub();
-        hub.apply(event("a", EventKind::StateChanged(State::Power(true))));
-        hub.apply(event("b", EventKind::StateChanged(State::Power(true))));
-        hub.apply(Zigbee::Devices(vec![lamp("a", "Lustre"), lamp("c", "C")]));
+        hub.apply(&Source::Zigbee, event("a", EventKind::StateChanged(State::Power(true))));
+        hub.apply(&Source::Zigbee, event("b", EventKind::StateChanged(State::Power(true))));
+        hub.apply(&Source::Zigbee, Zigbee::Devices(vec![lamp("a", "Lustre"), lamp("c", "C")]));
         let snapshot = json(&hub.subscribe().0);
         let devices = &snapshot["home"]["devices"];
         assert_eq!(devices[0]["name"], "Lustre");
@@ -686,25 +715,25 @@ mod tests {
 
     #[test]
     fn each_source_keeps_its_own_devices() {
-        let hub = Hub::real(Arc::new(Store::open(":memory:".as_ref()).unwrap()), None, None).unwrap().0;
+        let hub = Hub::real(Arc::new(Store::open(":memory:".as_ref()).unwrap()), None, Site::default()).unwrap().0;
         type Matter = Update<MatterNetwork>;
         let ids = || -> Vec<_> {
             let snapshot = json(&hub.subscribe().0);
             let devices = snapshot["home"]["devices"].as_array().unwrap().clone();
             devices.into_iter().map(|device| device["id"].as_str().unwrap().to_owned()).collect()
         };
-        hub.apply(Matter::Devices(vec![lamp("m", "M")]));
-        hub.apply(Zigbee::Devices(vec![lamp("a", "A"), lamp("b", "B")]));
+        hub.apply(&Source::Matter, Matter::Devices(vec![lamp("m", "M")]));
+        hub.apply(&Source::Zigbee, Zigbee::Devices(vec![lamp("a", "A"), lamp("b", "B")]));
         assert_eq!(ids(), ["a", "b", "m"]);
-        hub.apply(Zigbee::Devices(vec![lamp("b", "B")]));
+        hub.apply(&Source::Zigbee, Zigbee::Devices(vec![lamp("b", "B")]));
         assert_eq!(ids(), ["b", "m"]);
-        hub.apply(Matter::Devices(Vec::new()));
+        hub.apply(&Source::Matter, Matter::Devices(Vec::new()));
         assert_eq!(ids(), ["b"]);
 
-        hub.apply(Matter::Online(false));
+        hub.apply(&Source::Matter, Matter::Online(false));
         assert_eq!(json(&hub.subscribe().0)["offline"], json!(["matter"]));
-        hub.apply(Matter::Online(true));
-        hub.apply(Matter::Network(MatterNetwork { bluetooth: true, nodes: Vec::new() }));
+        hub.apply(&Source::Matter, Matter::Online(true));
+        hub.apply(&Source::Matter, Matter::Network(MatterNetwork { bluetooth: true, nodes: Vec::new() }));
         let snapshot = json(&hub.subscribe().0);
         assert_eq!(snapshot["offline"], json!([]));
         assert_eq!(snapshot["matter"], json!({"bluetooth": true, "nodes": []}));
@@ -734,7 +763,7 @@ mod tests {
     #[tokio::test]
     async fn the_plan_survives_a_restart() {
         let path = std::env::temp_dir().join(format!("rusty-home-{}-plan.db", std::process::id()));
-        let open = || Hub::real(Arc::new(Store::open(&path).unwrap()), None, None).unwrap().0;
+        let open = || Hub::real(Arc::new(Store::open(&path).unwrap()), None, Site::default()).unwrap().0;
         let hub = open();
         hub.set_plan(0, plan("bureau", "a")).await.unwrap();
         drop(hub);
@@ -742,7 +771,7 @@ mod tests {
         let hub = open();
         // Un plan modifié avant l'arrivée des appareils ne perd pas leur place.
         hub.set_plan(1, plan("bureau", "autre")).await.unwrap();
-        hub.apply(Zigbee::Devices(vec![lamp("a", "A")]));
+        hub.apply(&Source::Zigbee, Zigbee::Devices(vec![lamp("a", "A")]));
         let snapshot = json(&hub.subscribe().0);
         assert_eq!(snapshot["revision"], 2);
         assert_eq!(snapshot["home"]["devices"][0]["placement"]["room"], "bureau");

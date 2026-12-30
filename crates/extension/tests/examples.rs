@@ -8,8 +8,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rusty_home_extension::{
-    Card, CardId, Devices, Extension, Grant, Health, House, Program, Refusal, Runtime, SeenDevice, SeenRoom,
+    Card, CardId, Devices, Extension, Grant, Health, House, Program, Refusal, Runtime, SeenDevice, SeenRoom, Setup,
 };
+use rusty_home_link::{Network, Update};
 use rusty_home_model::{Celsius, Command, DeviceId, DeviceStates, Event, EventKind, Percent, RoomId, State};
 use support::{built, replaced};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -94,6 +95,8 @@ impl House for Rooms {
         *self.cards.lock().unwrap() = cards;
     }
 
+    fn update(&self, _: Update<Network>) {}
+
     fn saved(&self) -> Vec<u8> {
         self.memory.lock().unwrap().clone()
     }
@@ -106,7 +109,8 @@ impl House for Rooms {
 async fn start(runtime: &Runtime, program: &Program, house: &Arc<Rooms>) -> Extension {
     let grant = Grant { permissions: program.manifest().permissions().clone(), devices: Devices::All };
     let house: Arc<dyn House> = Arc::<Rooms>::clone(house);
-    let extension = Extension::spawn(runtime.clone(), program.clone(), grant, house).unwrap();
+    let setup = Setup { grant, broker: None, prefix: String::new() };
+    let extension = Extension::spawn(runtime.clone(), program.clone(), setup, house).unwrap();
     extension.health().wait_for(|health| *health == Health::Running).await.unwrap();
     extension
 }
@@ -124,7 +128,7 @@ async fn ordered(sent: &mut Sent, device: &str, command: Command) {
 #[tokio::test(start_paused = true)]
 #[ignore = "demande la cible wasm32-wasip2"]
 async fn an_open_window_lowers_only_its_room() {
-    let runtime = Runtime::new().unwrap();
+    let runtime = Runtime::new(None).unwrap();
     let program = runtime.load(built("extensions/window-heating", "window_heating")).await.unwrap();
     let (house, mut sent) = Rooms::new(&[
         ("nord", "fenetre", State::Contact(false)),
@@ -194,7 +198,7 @@ async fn a_hot_day_closes_the_covers_once() {
     let program = built("extensions/heat-shield", "heat_shield");
     let program = replaced(&program, "\"https://api.open-meteo.com\"", &format!("\"{server}\"    "));
     let program = replaced(&program, "https://api.open-meteo.com/v1/", &format!("{server}/////v1/"));
-    let runtime = Runtime::new().unwrap();
+    let runtime = Runtime::new(None).unwrap();
     let program = runtime.load(program).await.unwrap();
     let cover = |level| State::CoverPosition(Percent::new(level).unwrap());
     let (house, mut sent) = Rooms::new(&[("nord", "ferme", cover(5)), ("nord", "ouvert", cover(80))]);

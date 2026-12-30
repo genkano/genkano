@@ -1,18 +1,22 @@
+use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
+use rusty_home_link::{Network, Update};
 use rusty_home_model::{Capability, Command, DeviceId, DeviceStates, Event, EventKind, RoomId};
 use thiserror::Error;
 use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep, timeout};
 use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
-use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder, UpdateDeadline};
+use wasmtime::{Cache, CacheConfig, Config, Engine, Store, StoreLimits, StoreLimitsBuilder, UpdateDeadline};
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
+use crate::mqtt::{Connection, Filter};
 use crate::network::{Prepared, client, public_roots};
+use crate::provider::Provider;
 use crate::signature::{self, Author};
 use crate::{Card, CardId, Grant, Manifest};
-use bindings::rusty_home::extension::{cards, home, host, network, types};
+use bindings::rusty_home::extension::{cards, home, host, mqtt, network, provider, types};
 
 pub(crate) mod bindings {
     #![allow(missing_docs)]
@@ -34,6 +38,8 @@ const START_TIME: Duration = Duration::from_secs(10);
 const EVENT_TIME: Duration = Duration::from_secs(2);
 /// Une extension qui calcule laisse la place aux autres à chaque battement.
 const BEAT: Duration = Duration::from_millis(10);
+/// Les extensions compilées gardées sur le disque. Les plus anciennes partent d'abord.
+const MAX_CACHE: u64 = 64 * 1024 * 1024;
 const MAX_LINE: usize = 500;
 /// Lignes de journal et commandes permises en une minute.
 const MAX_LINES: u32 = 60;
@@ -41,6 +47,9 @@ const MAX_COMMANDS: u32 = 60;
 /// Demandes au réseau permises en une minute, et à la fois.
 const MAX_REQUESTS: u32 = 60;
 const MAX_WAITING: usize = 4;
+/// Messages MQTT permis en une minute : un par appareil à la connexion, et plus.
+const MAX_PUBLISHED: u32 = 6_000;
+const MAX_PAYLOAD: usize = 64 * 1024;
 const MAX_SAVED: usize = 64 * 1024;
 const MINUTE: Duration = Duration::from_secs(60);
 
@@ -97,6 +106,8 @@ pub trait House: Send + Sync + 'static {
     fn save(&self, data: Vec<u8>);
     /// Remplace les cartes que l'extension montre.
     fn show(&self, cards: Vec<Card>);
+    /// Un changement des appareils que l'extension apporte, déjà vérifié.
+    fn update(&self, update: Update<Network>);
 }
 
 /// L'extension ne peut pas être chargée.
@@ -161,9 +172,18 @@ impl Program {
 
 impl Runtime {
     /// Prépare le moteur et le fil qui rythme les extensions.
-    pub fn new() -> Result<Self, LoadError> {
+    ///
+    /// Les extensions compilées sont gardées dans `cache`, un chemin absolu :
+    /// elles redémarrent en quelques millisecondes. Ce dossier contient du code
+    /// exécuté sans autre contrôle, seul le serveur doit pouvoir y écrire.
+    pub fn new(cache: Option<PathBuf>) -> Result<Self, LoadError> {
         let mut config = Config::new();
         config.epoch_interruption(true);
+        if let Some(folder) = cache {
+            let mut kept = CacheConfig::new();
+            kept.with_directory(folder).with_files_total_size_soft_limit(MAX_CACHE);
+            config.cache(Some(Cache::new(kept).map_err(incompatible)?));
+        }
         let engine = Engine::new(&config).map_err(incompatible)?;
         let mut linker = Linker::new(&engine);
         // Les bibliothèques standard en ont besoin. Le contexte donné reste vide.
@@ -198,6 +218,8 @@ impl Runtime {
         label: Arc<str>,
         grant: Arc<Grant>,
         house: Arc<dyn House>,
+        provider: Arc<Provider>,
+        broker: Option<Connection>,
     ) -> Result<Instance, Failure> {
         let limits = StoreLimitsBuilder::new()
             .memory_size(MAX_MEMORY)
@@ -222,6 +244,9 @@ impl Runtime {
             requests: Budget::new(MAX_REQUESTS),
             asked: 0,
             waiting: JoinSet::new(),
+            provider,
+            broker,
+            published: Budget::new(MAX_PUBLISHED),
         };
         let mut store = Store::new(&self.engine, guest);
         store.limiter(|guest| &mut guest.limits);
@@ -285,6 +310,14 @@ impl Instance {
         self.handle(types::Event::Tapped(types::Tap { card: card.into(), button: button.into() })).await
     }
 
+    /// Transmet un évènement qui ne concerne qu'elle.
+    pub(crate) async fn direct(&mut self, event: types::Event) -> Result<(), Failure> {
+        if let Some(broker) = &mut self.store.data_mut().broker {
+            broker.seen(&event);
+        }
+        self.handle(event).await
+    }
+
     /// Transmet un évènement, si l'extension a le droit de le connaître.
     pub(crate) async fn event(&mut self, event: Event) -> Result<(), Failure> {
         match visible(&self.store.data().grant, &*self.store.data().house, event) {
@@ -340,6 +373,9 @@ pub(crate) struct Guest {
     asked: u32,
     /// Les demandes en cours. Elles s'arrêtent avec l'extension.
     waiting: JoinSet<types::Answer>,
+    provider: Arc<Provider>,
+    broker: Option<Connection>,
+    published: Budget,
 }
 
 impl WasiView for Guest {
@@ -406,6 +442,74 @@ impl network::Host for Guest {
         let (request, client) = (self.asked, self.client.clone());
         self.waiting.spawn(async move { types::Answer { request, response: prepared.send(client).await } });
         Ok(request)
+    }
+}
+
+impl provider::Host for Guest {
+    fn offer(&mut self, devices: Vec<provider::Offered>) -> Result<(), provider::Refusal> {
+        self.provider()?.offer(devices)
+    }
+
+    fn reachable(&mut self, online: bool) {
+        if let Ok(provider) = self.provider() {
+            provider.reachable(online);
+        }
+    }
+
+    fn tell(&mut self, reports: Vec<provider::Report>) {
+        if let Ok(provider) = self.provider() {
+            provider.report(reports);
+        }
+    }
+
+    fn describe(&mut self, network: provider::Network) -> Result<(), provider::Refusal> {
+        self.provider()?.describe(network)
+    }
+
+    fn sent(&mut self, order: u64, expected: types::State) {
+        self.provider.sent(order, expected);
+    }
+
+    fn failed(&mut self, order: u64, reason: String) {
+        self.provider.failed(order, &shortened(&reason));
+    }
+
+    fn answer(&mut self, ask: u64, result: Result<(), provider::Failure>) {
+        self.provider.answer(ask, result);
+    }
+}
+
+impl Guest {
+    fn provider(&self) -> Result<&Provider, provider::Refusal> {
+        if self.grant.permissions.provide() { Ok(&self.provider) } else { Err(provider::Refusal::NotAllowed) }
+    }
+
+    /// Le courtier, si ces sujets sont permis.
+    fn broker(&self, asked: String) -> Result<(&Connection, Filter), mqtt::Refusal> {
+        let asked = Filter::try_from(asked).map_err(|_| mqtt::Refusal::Invalid)?;
+        if !self.grant.permissions.mqtt().iter().any(|accepted| accepted.covers(&asked)) {
+            return Err(mqtt::Refusal::NotAllowed);
+        }
+        let broker = self.broker.as_ref().filter(|broker| broker.is_online()).ok_or(mqtt::Refusal::Offline)?;
+        Ok((broker, asked))
+    }
+}
+
+impl mqtt::Host for Guest {
+    fn subscribe(&mut self, filter: String) -> Result<(), mqtt::Refusal> {
+        let (broker, filter) = self.broker(filter)?;
+        if broker.subscribe(filter) { Ok(()) } else { Err(mqtt::Refusal::TooMany) }
+    }
+
+    fn publish(&mut self, topic: String, payload: Vec<u8>) -> Result<(), mqtt::Refusal> {
+        if payload.len() > MAX_PAYLOAD || !self.published.spend() {
+            return Err(mqtt::Refusal::TooMany);
+        }
+        let (broker, topic) = self.broker(topic)?;
+        if !topic.is_topic() {
+            return Err(mqtt::Refusal::Invalid);
+        }
+        if broker.publish(topic, payload) { Ok(()) } else { Err(mqtt::Refusal::TooMany) }
     }
 }
 

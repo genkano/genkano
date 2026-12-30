@@ -1,28 +1,46 @@
 //! Les extensions installées : leur sauvegarde, l'accord donné et leur vie.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
 use rusty_home_extension::{
-    Author, Card, CardId, Extension, ExtensionId, Failure, Grant, Health, House, LoadError, Manifest, Permissions,
-    Program, Refusal, Runtime, SeenDevice, SeenRoom,
+    Author, Broker, Card, CardId, Courier, Devices, Extension, ExtensionId, Failure, Grant, Health, House, LoadError,
+    Manifest, Permissions, Program, Refusal, Runtime, SeenDevice, SeenRoom, Setup,
 };
+use rusty_home_link::{Network, Update};
 use rusty_home_model::{Command, Device, DeviceId, DeviceStates, Event};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, watch};
 use tokio::time::sleep;
 
 use crate::Hub;
-use crate::hub::World;
+use crate::hub::{Source, World};
 use crate::store::{Store, StoreError};
 
 const MAX_EXTENSIONS: usize = 30;
+/// L'extension livrée qui relie Zigbee.
+const ZIGBEE: &str = "zigbee";
+/// Les noms qu'une autre extension ne peut pas prendre.
+const RESERVED: [&str; 2] = [ZIGBEE, "matter"];
 /// Commandes d'une extension en attente d'envoi : toutes celles permises en une
 /// minute, pour qu'une grande maison ferme tous ses volets d'un coup.
 const QUEUE: usize = 60;
 /// Temps entre deux écritures de la mémoire d'une extension, pour ménager la carte SD.
 const SAVE_GAP: Duration = Duration::from_secs(10);
+
+/// Ce que le serveur donne aux extensions.
+#[derive(Debug, Default)]
+pub struct Site {
+    /// Le courtier MQTT de la maison. Sans lui, l'extension Zigbee reste absente.
+    pub broker: Option<Broker>,
+    /// Le dossier des extensions livrées avec Rusty Home.
+    pub shipped: PathBuf,
+    /// Le dossier des extensions compilées, un chemin absolu où seul le serveur
+    /// peut écrire.
+    pub cache: Option<PathBuf>,
+}
 
 /// Ce qu'une extension garde d'un démarrage à l'autre.
 type Memory = Arc<watch::Sender<Vec<u8>>>;
@@ -56,6 +74,10 @@ pub(crate) struct Choice {
 pub(crate) enum ExtensionRefused {
     #[error("Cette extension n'est pas installée.")]
     Unknown,
+    #[error("Ce nom est réservé à une extension livrée avec Rusty Home.")]
+    Reserved,
+    #[error("Cette extension est livrée avec Rusty Home. Elle s'arrête, mais ne se retire pas.")]
+    Shipped,
     #[error("Cette extension demande d'autres permissions que celles acceptées. Relis-les.")]
     Outdated,
     #[error(
@@ -101,6 +123,8 @@ pub(crate) struct Shown {
     /// L'accord donné, peut-être à une version plus ancienne.
     granted: Option<Grant>,
     enabled: bool,
+    /// Livrée avec Rusty Home : elle ne se retire pas et se met à jour avec lui.
+    shipped: bool,
     #[serde(flatten)]
     status: Status,
 }
@@ -138,6 +162,7 @@ impl Installed {
             author: self.program.author(),
             granted: self.granted.clone(),
             enabled: self.enabled,
+            shipped: is_shipped(self.program.manifest().id()),
             status,
         }
     }
@@ -157,9 +182,31 @@ pub(crate) struct Extensions {
     changing: tokio::sync::Mutex<()>,
     /// Annonce que des cartes ont changé.
     cards: watch::Sender<()>,
+    site: Site,
+}
+
+fn is_shipped(id: &ExtensionId) -> bool {
+    id.as_str() == ZIGBEE
+}
+
+impl From<&ExtensionId> for Source {
+    fn from(id: &ExtensionId) -> Self {
+        if is_shipped(id) { Self::Zigbee } else { Self::Extension(id.clone()) }
+    }
 }
 
 impl Extensions {
+    pub(crate) fn new(site: Site) -> Self {
+        Self { site, ..Self::default() }
+    }
+
+    /// De quoi commander les appareils d'une extension en marche.
+    pub(crate) fn courier(&self, source: &Source) -> Option<Courier> {
+        let all = self.all();
+        let (_, installed) = all.iter().find(|(id, _)| Source::from(*id) == *source)?;
+        installed.running.as_ref()?.courier()
+    }
+
     /// Transmet un évènement à qui peut le connaître, sans attendre.
     pub(crate) fn notify(&self, event: &Event) {
         for installed in self.all().values() {
@@ -200,7 +247,7 @@ impl Extensions {
         if let Some(runtime) = &*runtime {
             return Ok(runtime.clone());
         }
-        Ok(runtime.insert(Runtime::new()?).clone())
+        Ok(runtime.insert(Runtime::new(self.site.cache.clone())?).clone())
     }
 
     fn all(&self) -> MutexGuard<'_, BTreeMap<ExtensionId, Installed>> {
@@ -219,6 +266,9 @@ impl Hub {
         let _changing = self.extensions.changing.lock().await;
         let program = self.extensions.runtime()?.load(written.clone()).await?;
         let id = program.manifest().id().clone();
+        if RESERVED.contains(&id.as_str()) {
+            return Err(ExtensionRefused::Reserved);
+        }
         let known = {
             let all = self.extensions.all();
             match all.get(&id) {
@@ -255,11 +305,15 @@ impl Hub {
 
     pub(crate) async fn uninstall(&self, id: &ExtensionId) -> Result<(), ExtensionRefused> {
         let _changing = self.extensions.changing.lock().await;
+        if is_shipped(id) {
+            return Err(ExtensionRefused::Shipped);
+        }
         if !self.extensions.all().contains_key(id) {
             return Err(ExtensionRefused::Unknown);
         }
         self.store().remove_extension(id).await?;
-        self.extensions.all().remove(id);
+        self.stop(id);
+        self.supplied(&id.into(), false);
         self.extensions.cards.send_replace(());
         Ok(())
     }
@@ -269,6 +323,14 @@ impl Hub {
         let (memory, changed) = watch::channel(data);
         tokio::spawn(save_memory(Arc::clone(self.store()), id.clone(), changed));
         Arc::new(memory)
+    }
+
+    /// Arrête une extension, et l'oublie jusqu'à son prochain démarrage.
+    fn stop(&self, id: &ExtensionId) {
+        let stopped = self.extensions.all().remove(id);
+        // Hors du verrou : l'extension peut être en train d'annoncer un
+        // changement, et son arrêt attend qu'elle ait fini.
+        drop(stopped);
     }
 
     /// Met une extension à sa place, en marche si elle peut l'être.
@@ -281,9 +343,13 @@ impl Hub {
         memory: Memory,
     ) -> Result<Shown, LoadError> {
         let runtime = self.extensions.runtime()?;
-        let mut all = self.extensions.all();
+        let source = Source::from(&id);
         // L'ancienne s'arrête avant que la nouvelle démarre.
-        all.remove(&id);
+        self.stop(&id);
+        let provides = |grant: &Grant| grant.permissions.provide() && program.manifest().permissions().provide();
+        let starts = enabled && granted.as_ref().is_some_and(provides);
+        self.supplied(&source, starts);
+        let mut all = self.extensions.all();
         // Un ancien programme qui finit son dernier geste garde ses propres cartes, que personne ne montre.
         let cards = Shelf::default();
         let running = granted.clone().filter(|_| enabled).and_then(|grant| {
@@ -294,8 +360,11 @@ impl Hub {
                 orders,
                 memory: Arc::clone(&memory),
                 cards: Arc::clone(&cards),
+                source,
             });
-            Extension::spawn(runtime, program.clone(), grant, house)
+            let prefix = if is_shipped(&id) { String::new() } else { format!("{}:", id.as_str()) };
+            let setup = Setup { grant, broker: self.extensions.site.broker.clone(), prefix };
+            Extension::spawn(runtime, program.clone(), setup, house)
         });
         let installed = Installed { program, granted, enabled, memory, cards, running };
         let shown = installed.shown();
@@ -326,7 +395,12 @@ pub(crate) async fn start_extensions(hub: Weak<Hub>) {
         Ok(stored) => stored,
         Err(error) => return tracing::error!(%error, "extensions illisibles, aucune ne démarre"),
     };
-    for id in stored {
+    if hub.extensions.site.broker.is_some()
+        && let Err(reason) = start_shipped(&hub, ZIGBEE, &stored).await
+    {
+        tracing::error!(reason, "l'extension Zigbee ne démarre pas, ses appareils sont absents");
+    }
+    for id in stored.into_iter().filter(|id| !RESERVED.contains(&id.as_str())) {
         let restored = async {
             let (written, granted, enabled, data) = hub.store().extension(id.clone()).await?;
             let program = hub.extensions.runtime()?.load(written).await?;
@@ -338,6 +412,30 @@ pub(crate) async fn start_extensions(hub: Weak<Hub>) {
             tracing::error!(extension = id, %error, "extension ignorée");
         }
     }
+}
+
+/// Démarre une extension livrée, déjà acceptée avec Rusty Home. Son programme
+/// reste dans son dossier : seuls le choix de l'arrêter et sa mémoire sont
+/// enregistrés.
+async fn start_shipped(hub: &Arc<Hub>, name: &str, stored: &[String]) -> Result<(), String> {
+    let path = hub.extensions.site.shipped.join(name).with_extension("wasm");
+    let written = tokio::fs::read(&path).await.map_err(|error| format!("{} : {error}", path.display()))?;
+    let started = async {
+        let program = hub.extensions.runtime()?.load(written).await?;
+        let id = program.manifest().id().clone();
+        let grant = Grant { permissions: program.manifest().permissions().clone(), devices: Devices::All };
+        let (enabled, data) = if stored.iter().any(|known| known == id.as_str()) {
+            let (_, _, enabled, data) = hub.store().extension(id.as_str().to_owned()).await?;
+            (enabled, data)
+        } else {
+            hub.store().save_extension(&id, Vec::new()).await?;
+            hub.store().save_choice(&id, &grant, true).await?;
+            (true, Vec::new())
+        };
+        let memory = hub.remember(&id, data);
+        hub.settle(id, program, Some(grant), enabled, memory).map_err(ExtensionRefused::from)
+    };
+    started.await.map(drop).map_err(|error| error.to_string())
 }
 
 /// Envoie les commandes d'une extension, jusqu'à son arrêt.
@@ -371,6 +469,7 @@ struct Residence {
     orders: mpsc::Sender<(DeviceId, Command)>,
     memory: Memory,
     cards: Shelf,
+    source: Source,
 }
 
 fn seen(world: &World, device: &Device) -> SeenDevice {
@@ -401,6 +500,12 @@ impl House for Residence {
 
     fn place(&self) -> Option<(f64, f64)> {
         self.hub.upgrade()?.place().map(|place| place.coordinates())
+    }
+
+    fn update(&self, update: Update<Network>) {
+        if let Some(hub) = self.hub.upgrade() {
+            hub.apply(&self.source, update);
+        }
     }
 
     fn saved(&self) -> Vec<u8> {
@@ -552,7 +657,7 @@ mod tests {
     async fn works(hub: &Hub, sent: &mut Sent) {
         let cold = EventKind::StateChanged(State::Temperature(Celsius::new(185).unwrap()));
         let event = Event { at_ms: 1, device: DeviceId::new("sensor").unwrap(), kind: cold };
-        hub.apply(rusty_home_zigbee::Update::Event(event));
+        hub.apply(&Source::Zigbee, Update::<Network>::Event(event));
         let order = timeout(Duration::from_secs(5), sent.recv()).await.unwrap().unwrap();
         assert_eq!(order, (DeviceId::new("lamp").unwrap(), Command::SetPower(true)));
     }
@@ -608,11 +713,14 @@ mod tests {
         // Ses cartes arrivent sur les écrans, et leurs boutons répondent.
         let (_, mut messages) = hub.subscribe();
         let lamp = DeviceId::new("lamp").unwrap();
-        hub.apply(rusty_home_zigbee::Update::Event(Event {
-            at_ms: 2,
-            device: lamp,
-            kind: EventKind::ActionTriggered("cards".into()),
-        }));
+        hub.apply(
+            &Source::Zigbee,
+            Update::<Network>::Event(Event {
+                at_ms: 2,
+                device: lamp,
+                kind: EventKind::ActionTriggered("cards".into()),
+            }),
+        );
         let cards = next_cards(&mut messages).await;
         assert_eq!((&cards[0]["name"], &cards[0]["title"]), (&json!("Essai"), &json!("Essai")));
         let snapshot: serde_json::Value = serde_json::from_str(&hub.subscribe().0).unwrap();

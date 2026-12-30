@@ -4,11 +4,13 @@
 //! [`Node`] et suit ses commandes avec [`Commands`].
 
 mod commands;
+mod network;
 mod node;
 
 use std::fmt;
 
 pub use commands::Commands;
+pub use network::{Network, Request};
 pub use node::{Health, Node, Progress};
 use rusty_home_model::{Device, Event};
 

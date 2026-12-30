@@ -2,7 +2,7 @@
 ///
 /// Encore expérimental : cette interface peut changer tant que la version
 /// commence par 0. Une extension compilée pour une autre version est refusée.
-package rusty-home:extension@0.4.0;
+package rusty-home:extension@0.5.0;
 
 interface types {
     /// Ce qu'un appareil sait faire ou mesurer.
@@ -142,6 +142,47 @@ interface types {
         button: string,
     }
 
+    /// Une commande pour un appareil de l'extension.
+    record order {
+        /// À rendre avec `sent` ou `failed`.
+        id: u64,
+        device: string,
+        command: command,
+    }
+
+    record renaming {
+        address: string,
+        name: string,
+    }
+
+    record removal {
+        address: string,
+        /// L'oublier même s'il ne répond pas.
+        force: bool,
+    }
+
+    /// Un changement du réseau demandé par un administrateur.
+    variant wish {
+        /// Accueillir de nouveaux appareils, ou ne plus en accueillir.
+        open(bool),
+        rename(renaming),
+        remove(removal),
+    }
+
+    record ask {
+        /// À rendre avec `answer`. Il ne resservira jamais.
+        id: u64,
+        wish: wish,
+    }
+
+    /// Un message du courtier MQTT.
+    record message {
+        topic: string,
+        payload: list<u8>,
+        /// Le courtier l'avait gardé : il peut être ancien.
+        retained: bool,
+    }
+
     variant event {
         state-changed(state-change),
         /// Un appui sur le bouton d'un appareil visible.
@@ -151,7 +192,141 @@ interface types {
         /// La suite d'une demande faite avec `fetch`.
         answered(answer),
         tapped(tap),
+        /// Le courtier MQTT est joint, ou perdu. Les sujets sont à suivre de
+        /// nouveau à chaque fois.
+        broker(bool),
+        message(message),
+        ordered(order),
+        asked(ask),
     }
+}
+
+/// Les appareils que l'extension apporte à la maison. Elle ne peut parler que
+/// des siens. Rusty Home suit lui-même chaque commande jusqu'à la valeur
+/// attendue, et la fait échouer si l'extension s'arrête.
+interface provider {
+    use types.{capability, heating, press, state, state-change};
+
+    /// Les limites d'un chauffage, en dixièmes de degré Celsius.
+    record thermostat {
+        min: s16,
+        max: s16,
+        /// L'écart entre deux consignes, au moins 1.
+        step: u16,
+        /// Vide sans choix de mode.
+        modes: list<heating>,
+    }
+
+    record offered {
+        /// Ne doit jamais changer : le plan et les automatisations le gardent.
+        id: string,
+        name: string,
+        capabilities: list<capability>,
+        thermostat: option<thermostat>,
+        /// Les gestes de ses boutons.
+        actions: list<string>,
+    }
+
+    record availability {
+        device: string,
+        online: bool,
+    }
+
+    variant report {
+        /// À donner même si la valeur est connue : elle confirme une commande.
+        state(state-change),
+        pressed(press),
+        available(availability),
+    }
+
+    enum progress {
+        joining,
+        ready,
+        failed,
+        unsupported,
+    }
+
+    record health {
+        silent: bool,
+        /// En millisecondes depuis l'époque Unix.
+        last-heard-ms: option<u64>,
+        battery: option<u8>,
+        weak-battery: bool,
+        weak-link: bool,
+    }
+
+    /// Un appareil physique, qui donne un ou plusieurs appareils.
+    record node {
+        address: string,
+        name: string,
+        /// La marque et le modèle.
+        product: option<string>,
+        progress: progress,
+        devices: list<string>,
+        health: health,
+    }
+
+    record network {
+        /// De nouveaux appareils peuvent entrer jusqu'à ce moment, en
+        /// millisecondes depuis l'époque Unix.
+        open-until-ms: option<u64>,
+        /// La présence des appareils est contrôlée.
+        availability: bool,
+        nodes: list<node>,
+    }
+
+    enum refusal {
+        /// L'extension n'a pas le droit d'apporter des appareils.
+        not-allowed,
+        /// Un identifiant sert deux fois ou est vide, un nombre est hors des bornes.
+        invalid,
+        /// Plus de 2 000 appareils, ou un texte de plus de 200 caractères.
+        too-many,
+    }
+
+    /// Pourquoi une demande n'a pas abouti.
+    enum failure {
+        offline,
+        unknown-node,
+        invalid-name,
+        name-taken,
+        refused,
+        no-answer,
+    }
+
+    /// Remplace la liste des appareils. Après un refus, la précédente reste.
+    offer: func(devices: list<offered>) -> result<_, refusal>;
+    /// Dit si les appareils peuvent être joints.
+    reachable: func(online: bool);
+    /// Ce qu'ils annoncent. Une valeur impossible est ignorée.
+    tell: func(reports: list<report>);
+    /// Décrit le réseau. Rusty Home ne montre pour l'instant que celui de Zigbee.
+    describe: func(network: network) -> result<_, refusal>;
+    /// La commande est partie, et l'appareil devrait annoncer cette valeur.
+    sent: func(order: u64, expected: state);
+    /// La commande n'est pas partie, ou l'appareil l'a refusée.
+    failed: func(order: u64, reason: string);
+    answer: func(ask: u64, outcome: result<_, failure>);
+}
+
+/// Le courtier MQTT de la maison, limité aux sujets acceptés. Rusty Home garde
+/// la connexion et le mot de passe.
+interface mqtt {
+    enum refusal {
+        /// Ce sujet n'est pas dans les permissions acceptées.
+        not-allowed,
+        /// Le courtier n'est pas joint.
+        offline,
+        /// Le sujet est mal écrit.
+        invalid,
+        /// Trop de messages en une minute, ou un message de plus de 64 Ko.
+        too-many,
+    }
+
+    /// Suit un sujet, où `+` remplace un niveau et `#` tous les suivants. Ses
+    /// messages arrivent dans l'évènement `message`.
+    subscribe: func(filter: string) -> result<_, refusal>;
+    publish: func(topic: string, payload: list<u8>) -> result<_, refusal>;
 }
 
 /// Ce que l'extension montre à toute la maison. Rusty Home dessine les cartes,
@@ -288,7 +463,9 @@ world extension {
     import cards;
     import home;
     import host;
+    import mqtt;
     import network;
+    import provider;
 
     /// Prépare l'extension. Une erreur la relance plus tard.
     export start: func() -> result<_, string>;

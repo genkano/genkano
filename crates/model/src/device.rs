@@ -57,6 +57,21 @@ impl Thermostat {
     ) -> Result<Self, InvalidThermostat> {
         if min < max { Ok(Self { min, max, step, modes }) } else { Err(InvalidThermostat) }
     }
+
+    /// La consigne la plus basse, puis la plus haute.
+    pub fn range(&self) -> (Celsius, Celsius) {
+        (self.min, self.max)
+    }
+
+    /// L'écart entre deux consignes, en dixièmes de degré.
+    pub fn step(&self) -> NonZeroU16 {
+        self.step
+    }
+
+    /// Les modes acceptés.
+    pub fn modes(&self) -> &BTreeSet<HeatingMode> {
+        &self.modes
+    }
 }
 
 /// Un appareil de la maison.

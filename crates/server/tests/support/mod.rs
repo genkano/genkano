@@ -2,6 +2,9 @@
 // Chaque essai n'utilise qu'une partie de ce fichier.
 #![allow(clippy::unwrap_used, dead_code)]
 
+#[path = "../../../extension/tests/support/mod.rs"]
+mod extensions;
+
 use std::io::{BufRead, BufReader};
 use std::net::TcpListener;
 use std::path::PathBuf;
@@ -69,9 +72,11 @@ pub fn free_port() -> u16 {
     TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
 }
 
-/// Lance le programme avec un courtier.
+/// Lance le programme avec un courtier et l'extension Zigbee livrée.
 pub fn start_server(broker: u16, folder: &Folder, first: bool) -> (Running, String, String) {
-    start_server_with(&["--zigbee2mqtt", &format!("127.0.0.1:{broker}")], folder, first)
+    let shipped = extensions::shipped("zigbee");
+    let sources = ["--zigbee2mqtt", &format!("127.0.0.1:{broker}"), "--extensions", shipped.to_str().unwrap()];
+    start_server_with(&sources, folder, first)
 }
 
 /// Lance le programme. Rend l'adresse en direct et le code du premier compte.

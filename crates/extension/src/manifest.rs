@@ -4,13 +4,14 @@ use rusty_home_model::{Capability, Command, DeviceId};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::Address;
+use crate::{Address, Filter};
 
 const MAX_ID: usize = 50;
 const MAX_NAME: usize = 100;
 const MAX_VERSION: usize = 30;
 const MAX_DESCRIPTION: usize = 300;
 const MAX_ADDRESSES: usize = 10;
+const MAX_FILTERS: usize = 10;
 /// La section du programme qui contient sa fiche, en JSON.
 const SECTION: &str = "rusty-home:manifest";
 
@@ -32,6 +33,9 @@ pub enum InvalidManifest {
     /// Trop d'adresses pour être lues avant d'accepter.
     #[error("une extension joint {MAX_ADDRESSES} adresses au plus")]
     TooManyAddresses,
+    /// Trop de sujets pour être lus avant d'accepter.
+    #[error("une extension utilise {MAX_FILTERS} sujets MQTT au plus")]
+    TooManyFilters,
     /// Un capteur ne se commande pas.
     #[error("rien ne se commande avec la capacité {0:?}")]
     NotControllable(Capability),
@@ -80,6 +84,9 @@ pub struct Permissions {
     control: BTreeSet<Capability>,
     network: BTreeSet<Address>,
     place: bool,
+    /// Absents des accords donnés avant l'interface 0.5.
+    mqtt: BTreeSet<Filter>,
+    provide: bool,
 }
 
 #[derive(Deserialize)]
@@ -93,18 +100,26 @@ struct RawPermissions {
     network: BTreeSet<Address>,
     #[serde(default)]
     place: bool,
+    #[serde(default)]
+    mqtt: BTreeSet<Filter>,
+    #[serde(default)]
+    provide: bool,
 }
 
 impl TryFrom<RawPermissions> for Permissions {
     type Error = InvalidManifest;
 
-    fn try_from(RawPermissions { read, control, network, place }: RawPermissions) -> Result<Self, InvalidManifest> {
+    fn try_from(raw: RawPermissions) -> Result<Self, InvalidManifest> {
+        let RawPermissions { read, control, network, place, mqtt, provide } = raw;
         if network.len() > MAX_ADDRESSES {
             return Err(InvalidManifest::TooManyAddresses);
         }
+        if mqtt.len() > MAX_FILTERS {
+            return Err(InvalidManifest::TooManyFilters);
+        }
         match control.iter().find(|capability| !controllable(**capability)) {
             Some(&capability) => Err(InvalidManifest::NotControllable(capability)),
-            None => Ok(Self { read, control, network, place }),
+            None => Ok(Self { read, control, network, place, mqtt, provide }),
         }
     }
 }
@@ -156,9 +171,21 @@ impl Permissions {
         self.place
     }
 
+    /// Les sujets suivis et publiés sur le courtier MQTT de la maison.
+    pub fn mqtt(&self) -> &BTreeSet<Filter> {
+        &self.mqtt
+    }
+
+    /// Le droit d'apporter ses propres appareils.
+    pub fn provide(&self) -> bool {
+        self.provide
+    }
+
     /// Tout ce qui est demandé ici est déjà permis par `other`.
     pub fn within(&self, other: &Self) -> bool {
         self.place <= other.place
+            && self.provide <= other.provide
+            && self.mqtt.is_subset(&other.mqtt)
             && self.read.is_subset(&other.read)
             && self.control.is_subset(&other.control)
             && self.network.is_subset(&other.network)
@@ -320,6 +347,7 @@ mod tests {
             (r#"["target_temperature"]"#, r#"["temperature"]"#),
             (r#""read""#, r#""files""#),
             (r#""read":["temperature"]"#, r#""network":["ftp://a.example"]"#),
+            (r#""read":["temperature"]"#, r##""mqtt":["a/#/b"]"##),
             (r#""temperature""#, r#""everything""#),
         ] {
             let written = WRITTEN.replacen(right, wrong, 1);

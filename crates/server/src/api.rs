@@ -14,10 +14,9 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, delete, get, post, put};
 use rusty_home_extension::{CardId, ExtensionId, MAX_PROGRAM};
-use rusty_home_link::RequestError;
+use rusty_home_link::{Request, RequestError};
 use rusty_home_matter::{Code, Request as MatterRequest};
 use rusty_home_model::{Capability, Command, DeviceId, Plan};
-use rusty_home_zigbee::Request;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast::error::RecvError;
@@ -32,7 +31,7 @@ use crate::boards::{Asker, BoardRefused};
 use crate::energy::Edges;
 use crate::extensions::ExtensionRefused;
 use crate::history::{Period, now_s, recorded};
-use crate::hub::{Hub, PlanRefused, alive, rejected};
+use crate::hub::{Hub, PlanRefused, Source, alive, rejected};
 use crate::store::{Store, StoreError};
 
 const COOKIE: &str = "rusty_home_session";
@@ -202,9 +201,11 @@ impl From<ExtensionRefused> for Refused {
         let status = match &error {
             ExtensionRefused::Unknown | ExtensionRefused::CardGone => StatusCode::NOT_FOUND,
             ExtensionRefused::Busy => StatusCode::SERVICE_UNAVAILABLE,
-            ExtensionRefused::Outdated | ExtensionRefused::OtherAuthor | ExtensionRefused::TooMany => {
-                StatusCode::CONFLICT
-            }
+            ExtensionRefused::Outdated
+            | ExtensionRefused::OtherAuthor
+            | ExtensionRefused::TooMany
+            | ExtensionRefused::Reserved
+            | ExtensionRefused::Shipped => StatusCode::CONFLICT,
             ExtensionRefused::Load(_) => StatusCode::UNPROCESSABLE_ENTITY,
             ExtensionRefused::Store(_) => {
                 tracing::error!(?error, "extension non enregistrée");
@@ -370,7 +371,7 @@ impl Api {
     async fn request(&self, headers: &HeaderMap, request: Request) -> Result<StatusCode, Refused> {
         self.visitor(headers).await?.admin()?;
         let no_network = || Refused(StatusCode::NOT_FOUND, "Cette maison n'a pas de réseau Zigbee.".into());
-        let zigbee = self.hub.zigbee().ok_or_else(no_network)?;
+        let zigbee = self.hub.extensions.courier(&Source::Zigbee).ok_or_else(no_network)?;
         zigbee.request(request).await.map_err(zigbee_refusal)?;
         Ok(StatusCode::NO_CONTENT)
     }

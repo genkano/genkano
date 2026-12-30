@@ -1,9 +1,11 @@
-//! Passe du modèle à l'interface des extensions, et retour.
+//! Passe du modèle à l'interface des extensions, et retour. Le kit utilise aussi
+//! ce fichier, de l'autre côté de l'interface.
 
+use rusty_home_link as link;
 use rusty_home_model as model;
 use rusty_home_model::OutOfRange;
 
-use crate::runtime::bindings::rusty_home::extension::types;
+use crate::interface::{provider, types};
 
 impl From<model::Capability> for types::Capability {
     fn from(capability: model::Capability) -> Self {
@@ -94,5 +96,110 @@ impl TryFrom<types::Command> for model::Command {
             C::SetHeatingMode(mode) => Self::SetHeatingMode(mode.into()),
             C::SetLock(locked) => Self::SetLock(locked),
         })
+    }
+}
+
+impl From<types::Capability> for model::Capability {
+    fn from(capability: types::Capability) -> Self {
+        use types::Capability as C;
+        match capability {
+            C::Power => Self::Power,
+            C::Brightness => Self::Brightness,
+            C::ColorTemperature => Self::ColorTemperature,
+            C::CoverPosition => Self::CoverPosition,
+            C::TargetTemperature => Self::TargetTemperature,
+            C::HeatingMode => Self::HeatingMode,
+            C::Lock => Self::Lock,
+            C::Heating => Self::Heating,
+            C::LockJammed => Self::LockJammed,
+            C::Temperature => Self::Temperature,
+            C::Humidity => Self::Humidity,
+            C::Occupancy => Self::Occupancy,
+            C::Contact => Self::Contact,
+            C::Smoke => Self::Smoke,
+            C::CarbonMonoxide => Self::CarbonMonoxide,
+            C::WaterLeak => Self::WaterLeak,
+            C::Illuminance => Self::Illuminance,
+            C::Consumption => Self::Consumption,
+            C::Battery => Self::Battery,
+        }
+    }
+}
+
+impl TryFrom<types::State> for model::State {
+    type Error = OutOfRange;
+
+    fn try_from(state: types::State) -> Result<Self, OutOfRange> {
+        use types::State as S;
+        Ok(match state {
+            S::Power(on) => Self::Power(on),
+            S::Brightness(level) => Self::Brightness(model::Percent::new(level)?),
+            S::ColorTemperature(mired) => Self::ColorTemperature(model::Mired::new(mired)?),
+            S::CoverPosition(open) => Self::CoverPosition(model::Percent::new(open)?),
+            S::TargetTemperature(target) => Self::TargetTemperature(model::Celsius::new(target)?),
+            S::HeatingMode(mode) => Self::HeatingMode(mode.into()),
+            S::Lock(locked) => Self::Lock(locked),
+            S::Heating(heating) => Self::Heating(heating),
+            S::LockJammed(jammed) => Self::LockJammed(jammed),
+            S::Temperature(temperature) => Self::Temperature(model::Celsius::new(temperature)?),
+            S::Humidity(humidity) => Self::Humidity(model::Percent::new(humidity)?),
+            S::Occupancy(present) => Self::Occupancy(present),
+            S::Contact(open) => Self::Contact(open),
+            S::Smoke(smoke) => Self::Smoke(smoke),
+            S::CarbonMonoxide(gas) => Self::CarbonMonoxide(gas),
+            S::WaterLeak(leak) => Self::WaterLeak(leak),
+            S::Illuminance(lux) => Self::Illuminance(model::Lux::new(lux)?),
+            S::Consumption(watts) => Self::Consumption(model::Watts::new(watts)?),
+            S::Battery(level) => Self::Battery(model::Percent::new(level)?),
+        })
+    }
+}
+
+impl From<model::Command> for types::Command {
+    fn from(command: model::Command) -> Self {
+        use model::Command as C;
+        match command {
+            C::SetPower(on) => Self::SetPower(on),
+            C::SetBrightness(level) => Self::SetBrightness(level.get()),
+            C::SetColorTemperature(mired) => Self::SetColorTemperature(mired.get()),
+            C::SetCoverPosition(open) => Self::SetCoverPosition(open.get()),
+            C::SetTargetTemperature(target) => Self::SetTargetTemperature(target.get()),
+            C::SetHeatingMode(mode) => Self::SetHeatingMode(mode.into()),
+            C::SetLock(locked) => Self::SetLock(locked),
+        }
+    }
+}
+
+impl From<link::Request> for types::Wish {
+    fn from(request: link::Request) -> Self {
+        match request {
+            link::Request::Open(open) => Self::Open(open),
+            link::Request::Rename { address, name } => Self::Rename(types::Renaming { address, name }),
+            link::Request::Remove { address, force } => Self::Remove(types::Removal { address, force }),
+        }
+    }
+}
+
+impl From<provider::Failure> for link::RequestError {
+    fn from(failure: provider::Failure) -> Self {
+        match failure {
+            provider::Failure::Offline => Self::Offline,
+            provider::Failure::UnknownNode => Self::UnknownNode,
+            provider::Failure::InvalidName => Self::InvalidName,
+            provider::Failure::NameTaken => Self::NameTaken,
+            provider::Failure::Refused => Self::Refused,
+            provider::Failure::NoAnswer => Self::NoAnswer,
+        }
+    }
+}
+
+impl From<provider::Progress> for link::Progress {
+    fn from(progress: provider::Progress) -> Self {
+        match progress {
+            provider::Progress::Joining => Self::Joining,
+            provider::Progress::Ready => Self::Ready,
+            provider::Progress::Failed => Self::Failed,
+            provider::Progress::Unsupported => Self::Unsupported,
+        }
     }
 }

@@ -5,7 +5,9 @@ use std::cell::Cell;
 use rusty_home::extension::cards::{Button, Card, Line, Refusal as Hidden, show};
 use rusty_home::extension::home::{devices, place, send, states};
 use rusty_home::extension::host::{Level, log, save, saved, wake_in};
+use rusty_home::extension::mqtt;
 use rusty_home::extension::network::{Method, Refusal, Request, fetch};
+use rusty_home::extension::provider;
 use rusty_home::extension::types::{Command, Header, RequestFailure, State};
 
 wit_bindgen::generate!({ path: "../../wit" });
@@ -107,6 +109,16 @@ impl Guest for Trial {
                     ];
                     answer(refused.into_iter().filter(|refused| *refused).count());
                 }
+                // Sa fiche ne demande ni appareils ni courtier.
+                "provide" => {
+                    provider::reachable(true);
+                    let refused = [
+                        provider::offer(&[]) == Err(provider::Refusal::NotAllowed),
+                        mqtt::subscribe("a/#") == Err(mqtt::Refusal::NotAllowed),
+                        mqtt::publish("a/b", b"1") == Err(mqtt::Refusal::NotAllowed),
+                    ];
+                    answer(refused.into_iter().filter(|refused| *refused).count());
+                }
                 "wake" => wake_in(1),
                 "loop" => loop {
                     std::hint::black_box(0);
@@ -134,6 +146,7 @@ impl Guest for Trial {
                 }
                 _ => {}
             },
+            Event::Broker(_) | Event::Message(_) | Event::Ordered(_) | Event::Asked(_) => {}
         }
     }
 }

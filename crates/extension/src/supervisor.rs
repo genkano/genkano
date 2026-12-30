@@ -4,13 +4,18 @@ use std::time::Duration;
 use rusty_home_model::{Event, EventKind};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
-use tokio::time::{Instant, sleep, sleep_until};
+use tokio::time::{Instant, MissedTickBehavior, interval, sleep, sleep_until};
 
+use crate::mqtt::Connection;
+use crate::provider::Provider;
 use crate::runtime::Instance;
-use crate::{CardId, Failure, Grant, House, Program, Runtime};
+use crate::runtime::bindings::rusty_home::extension::types;
+use crate::{Broker, CardId, Courier, Failure, Grant, House, Program, Runtime};
 
 /// Évènements gardés pour une extension lente. Au-delà, elle en perd.
 const BACKLOG: usize = 256;
+/// Temps entre deux recherches de commandes sans réponse.
+const CLOCK: Duration = Duration::from_millis(500);
 const FIRST_RETRY: Duration = Duration::from_secs(1);
 const LONGEST_RETRY: Duration = Duration::from_secs(5 * 60);
 /// Après ce temps sans échec, l'attente repart de zéro.
@@ -33,15 +38,31 @@ pub enum Health {
 }
 
 /// Ce que l'extension attend dans l'ordre.
-enum Incoming {
+pub(crate) enum Incoming {
     Home(Event),
-    Tapped { card: CardId, button: CardId },
+    Tapped {
+        card: CardId,
+        button: CardId,
+    },
+    /// Ce qui ne concerne qu'elle.
+    Direct(types::Event),
+}
+
+/// Ce que la maison donne à une extension.
+#[derive(Debug, Clone)]
+pub struct Setup {
+    /// L'accord d'un administrateur.
+    pub grant: Grant,
+    /// Le courtier MQTT, si la maison en a un.
+    pub broker: Option<Broker>,
+    /// Le début des identifiants de ses propres appareils.
+    pub prefix: String,
 }
 
 /// Une extension surveillée. Elle s'arrête quand cette valeur disparaît.
 pub struct Extension {
     grant: Arc<Grant>,
-    events: mpsc::Sender<Incoming>,
+    courier: Courier,
     health: watch::Receiver<Health>,
     task: JoinHandle<()>,
 }
@@ -50,18 +71,22 @@ impl Extension {
     /// Lance une extension et la relance si elle tombe.
     ///
     /// Rend `None` si elle demande plus que ce qui a été accepté.
-    pub fn spawn(runtime: Runtime, program: Program, grant: Grant, house: Arc<dyn House>) -> Option<Self> {
+    pub fn spawn(runtime: Runtime, program: Program, setup: Setup, house: Arc<dyn House>) -> Option<Self> {
+        let Setup { grant, broker, prefix } = setup;
         let manifest = program.manifest();
         if !manifest.permissions().within(&grant.permissions) {
             return None;
         }
         // Une mise à jour qui demande moins perd le reste.
         let grant = Arc::new(Grant { permissions: manifest.permissions().clone(), devices: grant.devices });
-        let label = Arc::from(manifest.id().as_str());
+        let label: Arc<str> = Arc::from(manifest.id().as_str());
+        let provider = Arc::new(Provider::new(Arc::clone(&house), prefix));
+        let broker = broker.filter(|_| !grant.permissions.mqtt().is_empty());
         let (events, received) = mpsc::channel(BACKLOG);
         let (report, health) = watch::channel(Health::Starting);
-        let life = Life { runtime, program, label, grant: Arc::clone(&grant), house, report };
-        Some(Self { grant, events, health, task: tokio::spawn(life.run(received)) })
+        let courier = Courier { provider: Arc::clone(&provider), events };
+        let life = Life { runtime, program, label, grant: Arc::clone(&grant), house, provider, broker, report };
+        Some(Self { grant, courier, health, task: tokio::spawn(life.run(received)) })
     }
 
     /// Transmet un évènement sans jamais attendre l'extension.
@@ -72,14 +97,19 @@ impl Extension {
             EventKind::ActionTriggered(_) => true,
             EventKind::AvailabilityChanged(_) | EventKind::CommandUpdated { .. } => false,
         };
-        if wanted && self.events.try_send(Incoming::Home(event.clone())).is_err() {
+        if wanted && self.courier.events.try_send(Incoming::Home(event.clone())).is_err() {
             tracing::debug!("évènement perdu par une extension trop lente");
         }
     }
 
     /// Transmet un appui sur le bouton d'une carte. Rend faux si l'extension est trop occupée.
     pub fn tap(&self, card: CardId, button: CardId) -> bool {
-        self.events.try_send(Incoming::Tapped { card, button }).is_ok()
+        self.courier.events.try_send(Incoming::Tapped { card, button }).is_ok()
+    }
+
+    /// De quoi commander les appareils qu'elle apporte.
+    pub fn courier(&self) -> Option<Courier> {
+        self.grant.permissions.provide().then(|| self.courier.clone())
     }
 
     /// Suit l'état de l'extension.
@@ -91,6 +121,7 @@ impl Extension {
 impl Drop for Extension {
     fn drop(&mut self) {
         self.task.abort();
+        self.courier.provider.retire();
     }
 }
 
@@ -100,6 +131,8 @@ struct Life {
     label: Arc<str>,
     grant: Arc<Grant>,
     house: Arc<dyn House>,
+    provider: Arc<Provider>,
+    broker: Option<Broker>,
     report: watch::Sender<Health>,
 }
 
@@ -108,10 +141,16 @@ impl Life {
         let mut delay = FIRST_RETRY;
         loop {
             self.report.send_replace(Health::Starting);
+            if self.grant.permissions.provide() {
+                self.provider.begin();
+            }
             let since = Instant::now();
             let Err(failure) = self.live(&mut events).await else { return };
             // Ses cartes ne sont plus à jour, et leurs boutons ne font plus rien.
             self.house.show(Vec::new());
+            if self.grant.permissions.provide() {
+                self.provider.fall();
+            }
             if since.elapsed() >= HEALTHY {
                 delay = FIRST_RETRY;
             }
@@ -127,19 +166,35 @@ impl Life {
     /// Fait vivre l'extension jusqu'à son échec, ou jusqu'à la fin de la maison.
     async fn live(&self, events: &mut mpsc::Receiver<Incoming>) -> Result<(), Failure> {
         let (label, grant, house) = (Arc::clone(&self.label), Arc::clone(&self.grant), Arc::clone(&self.house));
-        let mut instance: Instance = self.runtime.launch(&self.program, label, grant, house).await?;
+        let name = format!("rusty-home-{label}");
+        let (broker, mut messages) = self.broker.clone().map(|broker| Connection::open(broker, name)).unzip();
+        let provider = Arc::clone(&self.provider);
+        let mut instance: Instance = self.runtime.launch(&self.program, label, grant, house, provider, broker).await?;
         self.report.send_replace(Health::Running);
+        let mut clock = interval(CLOCK);
+        clock.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             let wake = instance.wake();
             tokio::select! {
                 event = events.recv() => match event {
                     Some(Incoming::Home(event)) => instance.event(event).await?,
                     Some(Incoming::Tapped { card, button }) => instance.tapped(card, button).await?,
+                    Some(Incoming::Direct(event)) => instance.direct(event).await?,
                     None => return Ok(()),
                 },
+                Some(event) = next(&mut messages) => instance.direct(event).await?,
+                _ = clock.tick(), if self.provider.is_waiting() => self.provider.tick(),
                 Some(answer) = instance.answer() => instance.answered(answer).await?,
                 () = sleep_until(wake.unwrap_or_else(Instant::now)), if wake.is_some() => instance.timer().await?,
             }
         }
+    }
+}
+
+/// Le prochain message du courtier, ou rien sans courtier.
+async fn next(messages: &mut Option<mpsc::Receiver<types::Event>>) -> Option<types::Event> {
+    match messages {
+        Some(messages) => messages.recv().await,
+        None => None,
     }
 }

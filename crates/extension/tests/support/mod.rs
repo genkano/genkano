@@ -2,7 +2,7 @@
 // Chaque essai n'utilise qu'une partie de ce fichier.
 #![allow(clippy::unwrap_used, dead_code)]
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
 
@@ -24,6 +24,13 @@ pub fn built(folder: &str, name: &str) -> Vec<u8> {
         .unwrap();
     assert!(done.success(), "installe la cible : rustup target add wasm32-wasip2");
     std::fs::read(target.join(format!("wasm32-wasip2/release/{name}.wasm"))).unwrap()
+}
+
+/// Compile une extension livrée et rend le dossier où elle se trouve.
+pub fn shipped(name: &str) -> PathBuf {
+    static BUILT: OnceLock<()> = OnceLock::new();
+    BUILT.get_or_init(|| drop(built(&format!("extensions/{name}"), name)));
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/guest/wasm32-wasip2/release")
 }
 
 /// Le même programme, avec un autre texte de même longueur.

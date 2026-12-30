@@ -8,7 +8,9 @@ use std::time::Duration;
 
 use rusty_home_extension::{
     Card, CardId, Devices, Extension, Failure, Grant, Health, House, LoadError, Refusal, Runtime, SeenDevice, SeenRoom,
+    Setup,
 };
+use rusty_home_link::{Network, Update};
 use rusty_home_model::{
     Capability, Celsius, Command, DeviceId, DeviceStates, Event, EventKind, Percent, RoomId, State,
 };
@@ -67,6 +69,8 @@ impl House for SmallHouse {
         *self.cards.lock().unwrap() = cards;
     }
 
+    fn update(&self, _: Update<Network>) {}
+
     fn saved(&self) -> Vec<u8> {
         self.memory.lock().unwrap().clone()
     }
@@ -99,7 +103,13 @@ impl Trial {
         let grant = Grant { permissions: program.manifest().permissions().clone(), devices };
         let (sent, received) = mpsc::unbounded_channel();
         let house = Arc::new(SmallHouse { sent, refusing, memory: Mutex::default(), cards: Mutex::default() });
-        let extension = Extension::spawn(runtime.clone(), program, grant, house.clone()).unwrap();
+        let extension = Extension::spawn(
+            runtime.clone(),
+            program,
+            Setup { grant, broker: None, prefix: "essai:".into() },
+            house.clone(),
+        )
+        .unwrap();
         Self { extension, house, received }
     }
 
@@ -145,7 +155,7 @@ impl Trial {
 #[tokio::test]
 #[ignore = "demande la cible wasm32-wasip2"]
 async fn an_extension_sees_and_does_only_what_was_accepted() {
-    let mut trial = Trial::start(&Runtime::new().unwrap(), false).await;
+    let mut trial = Trial::start(&Runtime::new(None).unwrap(), false).await;
     trial.running().await;
 
     // La température est permise, la présence non : aucun évènement n'arrive.
@@ -161,6 +171,7 @@ async fn an_extension_sees_and_does_only_what_was_accepted() {
     assert_eq!(trial.answer("capabilities").await, 4);
     assert_eq!(trial.answer("states").await, 1);
     assert_eq!(trial.answer("refusals").await, 5);
+    assert_eq!(trial.answer("provide").await, 3);
     assert_eq!(trial.answer("outside").await, 0);
     // 48,8566° est arrondi à 48,9°.
     assert_eq!(trial.answer("place").await, 89);
@@ -182,7 +193,7 @@ async fn an_extension_sees_and_does_only_what_was_accepted() {
 #[tokio::test]
 #[ignore = "demande la cible wasm32-wasip2"]
 async fn a_quiet_extension_answers_at_once() {
-    let mut trial = Trial::start(&Runtime::new().unwrap(), false).await;
+    let mut trial = Trial::start(&Runtime::new(None).unwrap(), false).await;
     trial.running().await;
     let mut delays = Vec::new();
     for _ in 0..21 {
@@ -200,7 +211,7 @@ async fn a_quiet_extension_answers_at_once() {
 #[tokio::test]
 #[ignore = "demande la cible wasm32-wasip2"]
 async fn a_bad_extension_falls_alone_and_returns() {
-    let runtime = Runtime::new().unwrap();
+    let runtime = Runtime::new(None).unwrap();
     let mut good = Trial::start(&runtime, false).await;
     good.running().await;
     let try_action = async |action: &str| {
@@ -253,7 +264,7 @@ async fn a_bad_extension_falls_alone_and_returns() {
 #[tokio::test]
 #[ignore = "demande la cible wasm32-wasip2"]
 async fn commands_are_counted_and_a_refused_start_is_explained() {
-    let runtime = Runtime::new().unwrap();
+    let runtime = Runtime::new(None).unwrap();
     let mut trial = Trial::start(&runtime, false).await;
     trial.running().await;
     // La réponse elle-même est la commande de trop : l'extension tombe.
@@ -309,7 +320,7 @@ async fn web() -> (u16, Arc<Mutex<String>>) {
 async fn an_extension_reaches_only_accepted_servers() {
     let (port, last) = web().await;
     let program = replaced(&guest(), "55555", &format!("{port:05}"));
-    let mut trial = Trial::start_program(&Runtime::new().unwrap(), false, program).await;
+    let mut trial = Trial::start_program(&Runtime::new(None).unwrap(), false, program).await;
     trial.running().await;
     assert_eq!(trial.answer("/hello").await, 4);
     let asked = last.lock().unwrap().clone();
@@ -325,7 +336,7 @@ async fn an_extension_reaches_only_accepted_servers() {
 
 #[tokio::test]
 async fn other_programs_are_refused() {
-    let runtime = Runtime::new().unwrap();
+    let runtime = Runtime::new(None).unwrap();
     for program in [b"ceci n'est pas une extension".to_vec(), b"\0asm\x01\0\0\0".to_vec()] {
         assert!(matches!(runtime.load(program).await, Err(LoadError::Manifest(_))));
     }

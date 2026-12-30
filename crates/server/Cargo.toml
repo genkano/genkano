@@ -26,7 +26,6 @@ rusty-home-link.workspace = true
 rusty-home-matter.workspace = true
 rusty-home-model.workspace = true
 rusty-home-sim.workspace = true
-rusty-home-zigbee.workspace = true
 rustls-pki-types.workspace = true
 serde.workspace = true
 serde_json.workspace = true
