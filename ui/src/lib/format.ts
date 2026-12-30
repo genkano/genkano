@@ -1,20 +1,39 @@
-import type { HeatingMode, LastAction, MeasureCapability, State } from './model';
+import type { HeatingMode, LastAction, MeasureCapability, State, Unit } from './model';
 
 const decimal = new Intl.NumberFormat('fr', {
 	minimumFractionDigits: 1,
 	maximumFractionDigits: 1
 });
 
-/** Une mesure et son unité, par exemple « 48 % ». */
-export function amount(capability: MeasureCapability, value: number): string {
-	switch (capability) {
+const whole = new Intl.NumberFormat('fr', { maximumFractionDigits: 0 });
+const short = new Intl.NumberFormat('fr', { maximumFractionDigits: 1 });
+
+/** L'unité de chaque mesure gardée dans l'historique. */
+export const UNITS: Record<MeasureCapability, Unit> = {
+	temperature: 'temperature',
+	humidity: 'humidity',
+	consumption: 'power'
+};
+
+/** Une valeur et son unité, par exemple « 48 % ». */
+export function amount(unit: Unit, value: number): string {
+	switch (unit) {
 		case 'temperature':
 			return `${decimal.format(value / 10)} °C`;
 		case 'humidity':
 			return `${value} %`;
-		case 'consumption':
-			return `${value} W`;
+		case 'power':
+			return `${whole.format(value)} W`;
+		case 'energy':
+			return energy(value);
 	}
+}
+
+/** Une énergie avec trois chiffres au plus d'utiles, par exemple « 8,2 kWh ». */
+function energy(joules: number): string {
+	const hours = joules / 3600;
+	if (hours < 999.5) return `${whole.format(hours)}\u00a0Wh`;
+	return `${(hours < 99_950 ? short : whole).format(hours / 1000)}\u00a0kWh`;
 }
 
 export const MODES: Record<HeatingMode, string> = {
@@ -58,9 +77,9 @@ export function describe(state: State): string {
 			return `Consigne ${decimal.format(state.value / 10)} °C`;
 		case 'temperature':
 		case 'consumption':
-			return amount(state.capability, state.value);
+			return amount(UNITS[state.capability], state.value);
 		case 'humidity':
-			return `Humidité ${amount(state.capability, state.value)}`;
+			return `Humidité ${amount('humidity', state.value)}`;
 		case 'battery':
 			return `Pile ${state.value} %`;
 	}

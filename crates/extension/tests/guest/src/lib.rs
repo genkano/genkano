@@ -2,14 +2,18 @@
 
 use std::cell::Cell;
 
+use rusty_home::extension::automation;
 use rusty_home::extension::cards::{Button, Card, Line, Refusal as Hidden, show};
+use rusty_home::extension::clock::day_start;
+use rusty_home::extension::history::{self, energy, measures};
 use rusty_home::extension::home::{devices, place, send, states};
 use rusty_home::extension::host::{Level, log, save, saved, wake_in};
 use rusty_home::extension::matter;
 use rusty_home::extension::mqtt;
 use rusty_home::extension::network::{Method, Refusal, Request, fetch};
 use rusty_home::extension::provider;
-use rusty_home::extension::types::{Command, Header, RequestFailure, State};
+use rusty_home::extension::screens::{self, Arrangement, Content, Figure, Page, Section};
+use rusty_home::extension::types::{Capability, Command, Header, RequestFailure, State, Visit};
 
 wit_bindgen::generate!({ path: "../../wit" });
 
@@ -32,6 +36,35 @@ fn answer(value: usize) {
     send("answer", Command::SetBrightness(value.min(100) as u8)).unwrap();
 }
 
+/// Répond par le nombre de refus et de tranches, ou avec un titre interdit.
+fn visited(visit: &Visit) {
+    let read = |device, capability, end, step| measures(device, capability, 0, end, step);
+    let refused = [
+        read("lock", Capability::Temperature, 600, 300).err() == Some(history::Refusal::NotAllowed),
+        read("sensor", Capability::Occupancy, 600, 300).err() == Some(history::Refusal::Invalid),
+        read("sensor", Capability::Temperature, 600, 299).err() == Some(history::Refusal::Invalid),
+        read("sensor", Capability::Temperature, i64::MAX, 300).err() == Some(history::Refusal::Invalid),
+        energy(&[0, 3600]).err() == Some(history::Refusal::NotAllowed),
+        day_start(2026, 13, 1, "nulle-part").is_none(),
+    ];
+    let points = read("sensor", Capability::Temperature, 600, 300).unwrap();
+    let value = format!("{} {} {}", refused.into_iter().filter(|refused| *refused).count(), points.len(), visit.zone);
+    let empty = visit.settings.iter().any(|setting| setting.name == "wrong");
+    let figure = Content::Figure(Figure { value: if empty { String::new() } else { value }, detail: String::new() });
+    let section = Section { title: None, label: "Essai".into(), controls: Vec::new(), contents: vec![figure] };
+    let page = Page {
+        text: None,
+        now: None,
+        controls: Vec::new(),
+        arrangement: Arrangement::Grid,
+        sections: vec![section],
+        note: None,
+        settings: visit.settings.clone(),
+    };
+    assert_eq!(screens::answer(visit.id, &page), if empty { Err(screens::Refusal::Empty) } else { Ok(()) });
+    assert_eq!(screens::answer(visit.id, &page), Err(screens::Refusal::Gone));
+}
+
 impl Guest for Trial {
     fn start() -> Result<(), String> {
         log(Level::Info, "prête");
@@ -41,6 +74,7 @@ impl Guest for Trial {
     fn handle(event: Event) {
         match event {
             Event::Timer => answer(42),
+            Event::Visited(visit) => visited(&visit),
             Event::Tapped(tap) => answer(if tap.card == "a" && tap.button == "ok" { 61 } else { 0 }),
             Event::Answered(answered) => match answered.response {
                 Ok(response) => {
@@ -110,7 +144,7 @@ impl Guest for Trial {
                     ];
                     answer(refused.into_iter().filter(|refused| *refused).count());
                 }
-                // Sa fiche ne demande ni appareils ni courtier.
+                // Sa fiche ne demande ni appareils, ni courtier, ni automatisations.
                 "provide" => {
                     provider::reachable(true);
                     let refused = [
@@ -118,6 +152,7 @@ impl Guest for Trial {
                         mqtt::subscribe("a/#") == Err(mqtt::Refusal::NotAllowed),
                         mqtt::publish("a/b", b"1") == Err(mqtt::Refusal::NotAllowed),
                         matter::send("{}") == Err(matter::Refusal::NotAllowed),
+                        automation::tell("{}") == Err(automation::Refusal::NotAllowed),
                     ];
                     answer(refused.into_iter().filter(|refused| *refused).count());
                 }
@@ -153,7 +188,8 @@ impl Guest for Trial {
             | Event::Matter(_)
             | Event::MatterMessage(_)
             | Event::Ordered(_)
-            | Event::Asked(_) => {}
+            | Event::Asked(_)
+            | Event::Automation(_) => {}
         }
     }
 }

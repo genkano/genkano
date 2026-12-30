@@ -1,5 +1,6 @@
 import type {
 	ExtensionCard,
+	ExtensionScreen,
 	HeatingMode,
 	LastAction,
 	MatterNetwork,
@@ -33,6 +34,10 @@ export interface LiveHome extends Snapshot {
 	theme: Theme | null;
 	/** Ce que montrent les extensions. */
 	cards: ExtensionCard[];
+	/** Les écrans que les extensions ajoutent. */
+	screens: ExtensionScreen[];
+	/** Une extension exécute les automatisations. */
+	automated: boolean;
 	/** Le dernier problème à montrer. */
 	problem: string | null;
 }
@@ -64,6 +69,9 @@ export function emptyHome(): LiveHome {
 		matter: null,
 		theme: null,
 		cards: [],
+		screens: [],
+		// Presque toujours vrai : la navigation ne bouge pas pendant la connexion.
+		automated: true,
 		problem: null
 	};
 }
@@ -77,6 +85,8 @@ export function apply(live: LiveHome, message: ServerMessage): void {
 			live.matter = matter;
 			live.theme = message.theme;
 			live.cards = message.cards;
+			live.screens = message.screens;
+			live.automated = message.automated;
 			live.pending = {};
 			live.network = message.network && received(message.network);
 			return;
@@ -95,6 +105,12 @@ export function apply(live: LiveHome, message: ServerMessage): void {
 			return;
 		case 'cards':
 			live.cards = message.cards;
+			return;
+		case 'screens':
+			live.screens = message.screens;
+			return;
+		case 'automated':
+			live.automated = message.automated;
 			return;
 		case 'rejected':
 			live.problem = `Commande refusée : ${message.reason}.`;
@@ -192,6 +208,13 @@ export function numberOf(
 		if (state.capability === capability) return state.value as number;
 	}
 	return undefined;
+}
+
+/** Le total d'une mesure dans la maison, sans les appareils injoignables. */
+export function totalOf(live: LiveHome, capability: NumberCapability): number {
+	return live.home.devices
+		.filter(({ id }) => !live.unavailable.includes(id))
+		.reduce((sum, { id }) => sum + (numberOf(live, id, capability) ?? 0), 0);
 }
 
 export function heatingModeOf({ states }: Snapshot, device: string): HeatingMode | undefined {

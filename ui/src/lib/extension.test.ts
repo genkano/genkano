@@ -7,6 +7,8 @@ const permissions: Permissions = {
 	control: ['lock'],
 	network: ['https://api.example.com', 'http://192.168.1.4'],
 	place: false,
+	history: false,
+	automation: false,
 	mqtt: [],
 	matter: false,
 	provide: false
@@ -66,6 +68,10 @@ describe('permissions d’une extension', () => {
 		expect(
 			rightsOf(extension({ permissions: placed, granted: earlier }))[0]?.rights[2]
 		).toMatchObject({ key: 'place', fresh: true, serious: true });
+		const past = { ...permissions, history: true };
+		expect(
+			rightsOf(extension({ permissions: past, granted: earlier }))[0]?.rights[2]
+		).toMatchObject({ key: 'history', fresh: true });
 		// Une première installation n'a rien de nouveau à signaler.
 		expect(
 			rightsOf(extension()).flatMap(({ rights }) => rights.map(({ fresh }) => fresh))
@@ -92,6 +98,14 @@ describe('permissions d’une extension', () => {
 			],
 			[{ key: 'provide', text: 'ses propres appareils', fresh: true, serious: false }]
 		]);
+	});
+
+	it('préviennent qu’un moteur d’automatisations commande tout', () => {
+		const none = { ...permissions, read: [], control: [], network: [] };
+		const groups = rightsOf(extension({ permissions: { ...none, automation: true } }));
+		expect(groups.map(({ title }) => title)).toEqual(['Exécuter']);
+		expect(groups[0]?.rights[0]).toMatchObject({ key: 'automation', serious: true });
+		expect(leaks({ ...none, network: ['https://api.example.com'], automation: true })).toBe(true);
 	});
 
 	it('préviennent quand une valeur peut sortir de la maison', () => {

@@ -1,3 +1,5 @@
+use std::ops::Range;
+use std::pin::Pin;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
@@ -15,13 +17,20 @@ use crate::matter::Connection as MatterConnection;
 use crate::mqtt::{Connection, Filter};
 use crate::network::{Prepared, client, public_roots};
 use crate::provider::Provider;
+use crate::screens::{Visit, Visits};
 use crate::signature::{self, Author};
 use crate::{Card, CardId, Grant, Manifest};
-use bindings::rusty_home::extension::{cards, home, host, matter, mqtt, network, provider, types};
+use bindings::rusty_home::extension::{
+    automation, cards, clock, history, home, host, matter, mqtt, network, provider, screens, types,
+};
 
 pub(crate) mod bindings {
     #![allow(missing_docs)]
-    wasmtime::component::bindgen!({ path: "wit", exports: { default: async } });
+    wasmtime::component::bindgen!({
+        path: "wit",
+        imports: { "rusty-home:extension/history": async },
+        exports: { default: async },
+    });
 }
 
 /// Un programme plus gros est refusé avant d'être compilé.
@@ -37,6 +46,8 @@ const MAX_RESOURCES: usize = 1_000;
 /// Le temps donné à l'extension pour se préparer, puis pour chaque évènement.
 const START_TIME: Duration = Duration::from_secs(10);
 const EVENT_TIME: Duration = Duration::from_secs(2);
+/// Un écran lit parfois deux ans de mesures sur une carte SD.
+pub(crate) const VISIT_TIME: Duration = Duration::from_secs(10);
 /// Une extension qui calcule laisse la place aux autres à chaque battement.
 const BEAT: Duration = Duration::from_millis(10);
 const MAX_LINE: usize = 500;
@@ -49,7 +60,17 @@ const MAX_WAITING: usize = 4;
 /// Messages MQTT et Matter permis en une minute : un par appareil à la connexion, et plus.
 const MAX_PUBLISHED: u32 = 6_000;
 const MAX_PAYLOAD: usize = 64 * 1024;
+/// Commandes et réponses d'un moteur d'automatisations permises en une minute :
+/// une grande maison peut tout éteindre plusieurs fois.
+const MAX_TOLD: u32 = 12_000;
+const MAX_WISH: usize = 4 * 1024 * 1024;
+const SHORTEST_WAKE: Duration = Duration::from_millis(5);
 const MAX_SAVED: usize = 64 * 1024;
+/// Le passé est rangé par tranches de cinq minutes.
+const MIN_STEP_S: u32 = 300;
+const MAX_POINTS: i64 = 1000;
+/// Un mois jour par jour, ou une journée heure par heure, tiennent largement.
+const MAX_EDGES: usize = 61;
 const MINUTE: Duration = Duration::from_secs(60);
 
 /// Une pièce telle que la maison la montre.
@@ -74,6 +95,36 @@ pub struct SeenDevice {
     pub capabilities: Vec<Capability>,
 }
 
+/// Une tranche du passé d'une mesure, dans l'unité brute du modèle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Measure {
+    /// Le début de la tranche.
+    pub at_s: i64,
+    /// La valeur la plus basse.
+    pub low: i64,
+    /// La moyenne.
+    pub mean: i64,
+    /// La valeur la plus haute.
+    pub high: i64,
+}
+
+/// L'énergie d'un appareil.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Used {
+    /// L'appareil, peut-être retiré depuis.
+    pub device: DeviceId,
+    /// En joules, pour chaque durée demandée.
+    pub joules: Vec<i64>,
+}
+
+/// Le passé n'a pas pu être lu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error("historique illisible")]
+pub struct HistoryError;
+
+/// Une réponse lue sur le disque.
+pub type Gathered<T> = Pin<Box<dyn Future<Output = Result<Vec<T>, HistoryError>> + Send>>;
+
 /// La maison refuse une commande déjà permise à l'extension.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum Refusal {
@@ -89,7 +140,7 @@ pub enum Refusal {
 }
 
 /// La maison vue par le moteur. Les droits sont vérifiés avant chaque appel.
-/// Aucune de ces fonctions ne doit attendre.
+/// Aucune de ces fonctions ne doit attendre, sauf celles qui rendent un futur.
 pub trait House: Send + Sync + 'static {
     /// Tous les appareils.
     fn devices(&self) -> Vec<SeenDevice>;
@@ -103,10 +154,32 @@ pub trait House: Send + Sync + 'static {
     fn saved(&self) -> Vec<u8>;
     /// Remplace la mémoire de l'extension.
     fn save(&self, data: Vec<u8>);
+    /// Le passé d'une mesure, par tranches de `step_s` secondes. La mesure en a un.
+    fn measures(&self, device: DeviceId, capability: Capability, range: Range<i64>, step_s: i64) -> Gathered<Measure>;
+    /// L'énergie de chaque appareil entre ces dates, qui se suivent.
+    fn energy(&self, edges: Vec<i64>) -> Gathered<Used>;
     /// Remplace les cartes que l'extension montre.
     fn show(&self, cards: Vec<Card>);
     /// Un changement des appareils que l'extension apporte, déjà vérifié.
     fn update(&self, update: Update);
+}
+
+/// Ce message n'a pas de sens pour la maison.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error("message illisible")]
+pub struct Unreadable;
+
+/// Les automatisations, côté maison. L'extension qui les exécute reçoit ses
+/// nouvelles dans l'ordre.
+pub trait Rules: Send + Sync + 'static {
+    /// Une extension est prête : elle attend d'abord toute la maison.
+    fn begin(&self);
+    /// La prochaine nouvelle. Ce futur peut être abandonné sans rien perdre.
+    fn news(&self) -> Pin<Box<dyn Future<Output = String> + Send>>;
+    /// Ce que l'extension demande.
+    fn heard(&self, message: String) -> Result<(), Unreadable>;
+    /// L'extension s'est arrêtée.
+    fn end(&self);
 }
 
 /// L'extension ne peut pas être chargée.
@@ -239,6 +312,8 @@ impl Runtime {
             provider,
             connections,
             published: Budget::new(MAX_PUBLISHED),
+            visits: Visits::default(),
+            told: Budget::new(MAX_TOLD),
         };
         let mut store = Store::new(&self.engine, guest);
         store.limiter(|guest| &mut guest.limits);
@@ -322,12 +397,30 @@ impl Instance {
         }
     }
 
+    /// Demande un écran. La réponse part d'elle-même vers la personne.
+    pub(crate) async fn visited(&mut self, visit: Visit) -> Result<(), Failure> {
+        match self.store.data_mut().visits.open(visit) {
+            Some(visit) => self.handle_within(types::Event::Visited(visit), VISIT_TIME).await,
+            None => Ok(()),
+        }
+    }
+
+    /// Transmet une nouvelle au moteur d'automatisations. La première contient
+    /// toute la maison : elle peut prendre plus de temps.
+    pub(crate) async fn news(&mut self, news: String) -> Result<(), Failure> {
+        self.handle_within(types::Event::Automation(news), VISIT_TIME).await
+    }
+
     async fn handle(&mut self, event: types::Event) -> Result<(), Failure> {
+        self.handle_within(event, EVENT_TIME).await
+    }
+
+    async fn handle_within(&mut self, event: types::Event, time: Duration) -> Result<(), Failure> {
         // Le temps passé à attendre ne compte pas : sans cela, chaque évènement
         // commencerait par une pause.
         self.store.set_epoch_deadline(2);
         let _beating = self.pulse.beat();
-        finished(timeout(EVENT_TIME, self.extension.call_handle(&mut self.store, &event)).await)
+        finished(timeout(time, self.extension.call_handle(&mut self.store, &event)).await)
     }
 }
 
@@ -357,6 +450,7 @@ fn shown(grant: &Grant, SeenDevice { id, name, room, capabilities }: SeenDevice)
 pub(crate) struct Connections {
     pub(crate) broker: Option<Connection>,
     pub(crate) matter: Option<MatterConnection>,
+    pub(crate) rules: Option<Arc<dyn Rules>>,
 }
 
 /// Ce que l'hôte garde pour une extension.
@@ -378,6 +472,8 @@ pub(crate) struct Guest {
     provider: Arc<Provider>,
     connections: Connections,
     published: Budget,
+    visits: Visits,
+    told: Budget,
 }
 
 impl WasiView for Guest {
@@ -525,6 +621,83 @@ impl matter::Host for Guest {
             self.connections.matter.as_ref().filter(|server| server.is_online()).ok_or(matter::Refusal::Offline)?;
         let fits = message.len() <= MAX_PAYLOAD && self.published.spend();
         if fits && server.send(message) { Ok(()) } else { Err(matter::Refusal::TooMany) }
+    }
+}
+
+impl automation::Host for Guest {
+    fn tell(&mut self, message: String) -> Result<(), automation::Refusal> {
+        let rules = self.connections.rules.as_ref().ok_or(automation::Refusal::NotAllowed)?;
+        if message.len() > MAX_WISH || !self.told.spend() {
+            return Err(automation::Refusal::TooMany);
+        }
+        rules.heard(message).map_err(|Unreadable| automation::Refusal::Invalid)
+    }
+
+    fn wake_in_ms(&mut self, milliseconds: u32) {
+        if self.connections.rules.is_some() {
+            self.wake = Some(Instant::now() + Duration::from_millis(milliseconds.into()).max(SHORTEST_WAKE));
+        }
+    }
+}
+
+impl history::Host for Guest {
+    async fn measures(
+        &mut self,
+        device: String,
+        capability: types::Capability,
+        start_s: i64,
+        end_s: i64,
+        step_s: u32,
+    ) -> Result<Vec<history::Point>, history::Refusal> {
+        let device = DeviceId::new(device).map_err(|_| history::Refusal::NotAllowed)?;
+        let measured = [Capability::Temperature, Capability::Humidity, Capability::Consumption];
+        let capability = measured
+            .into_iter()
+            .find(|&one| types::Capability::from(one) == capability)
+            .ok_or(history::Refusal::Invalid)?;
+        if !self.grant.permissions.history() || !self.grant.may_read(&device, capability) {
+            return Err(history::Refusal::NotAllowed);
+        }
+        let step = i64::from(step_s);
+        let length = end_s.checked_sub(start_s).filter(|&length| length > 0).ok_or(history::Refusal::Invalid)?;
+        if step_s < MIN_STEP_S || length / step > MAX_POINTS {
+            return Err(history::Refusal::Invalid);
+        }
+        let points = self.house.measures(device, capability, start_s..end_s, step).await;
+        let points = points.map_err(|HistoryError| history::Refusal::Unavailable)?;
+        Ok(points
+            .into_iter()
+            .map(|Measure { at_s, low, mean, high }| history::Point { at_s, low, mean, high })
+            .collect())
+    }
+
+    async fn energy(&mut self, edges: Vec<i64>) -> Result<Vec<history::Used>, history::Refusal> {
+        let permissions = &self.grant.permissions;
+        if !permissions.history() || !permissions.read().contains(&Capability::Consumption) {
+            return Err(history::Refusal::NotAllowed);
+        }
+        if !(2..=MAX_EDGES).contains(&edges.len()) || !edges.is_sorted_by(|a, b| a < b) {
+            return Err(history::Refusal::Invalid);
+        }
+        let all = self.house.energy(edges).await.map_err(|HistoryError| history::Refusal::Unavailable)?;
+        let own = all.into_iter().filter(|used| self.grant.includes(&used.device));
+        Ok(own.map(|Used { device, joules }| history::Used { device: device.into(), joules }).collect())
+    }
+}
+
+impl clock::Host for Guest {
+    fn local(&mut self, at_s: i64, zone: String) -> Option<clock::Moment> {
+        crate::clock::local(at_s, &zone)
+    }
+
+    fn day_start(&mut self, year: i16, month: i32, day: i32, zone: String) -> Option<i64> {
+        crate::clock::day_start(year, month, day, &zone)
+    }
+}
+
+impl screens::Host for Guest {
+    fn answer(&mut self, visit: u64, page: screens::Page) -> Result<(), screens::Refusal> {
+        self.visits.answer(visit, page)
     }
 }
 

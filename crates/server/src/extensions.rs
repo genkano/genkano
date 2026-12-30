@@ -1,27 +1,38 @@
 //! Les extensions installées : leur sauvegarde, l'accord donné et leur vie.
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
 use rusty_home_extension::{
-    Author, Broker, Card, CardId, Courier, Devices, Extension, ExtensionId, Failure, Grant, Health, House, Kept,
-    LoadError, Manifest, MatterServer, Permissions, Program, Refusal, Runtime, SeenDevice, SeenRoom, Setup,
+    Author, Broker, Card, CardId, Courier, Devices, Extension, ExtensionId, Failure, Gathered, Grant, Health,
+    HistoryError, House, Kept, LoadError, Manifest, MatterServer, Measure, Permissions, Program, Refusal, Rules,
+    Runtime, Screen, SeenDevice, SeenRoom, Setup, Used, Visitor,
 };
 use rusty_home_link::Update;
-use rusty_home_model::{Command, Device, DeviceId, DeviceStates, Event};
+use rusty_home_model::{Capability, Command, Device, DeviceId, DeviceStates, Event};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, watch};
 use tokio::time::sleep;
 
 use crate::Hub;
+use crate::automations::Seat;
+use crate::history::recorded;
 use crate::hub::{Source, World};
 use crate::store::{Store, StoreError};
 
 const MAX_EXTENSIONS: usize = 30;
-/// Les extensions livrées. Aucune autre ne peut prendre leur nom.
-const SHIPPED: [(&str, Source); 2] = [("zigbee", Source::Zigbee), ("matter", Source::Matter)];
+/// Les extensions livrées, avec ce qu'elles relient. Aucune autre ne peut prendre leur nom.
+const SHIPPED: [(&str, Option<Source>); 5] = [
+    // En premier : elle doit voir arriver les appareils.
+    ("automation", None),
+    ("zigbee", Some(Source::Zigbee)),
+    ("matter", Some(Source::Matter)),
+    ("energy", None),
+    ("history", None),
+];
 /// Commandes d'une extension en attente d'envoi : toutes celles permises en une
 /// minute, pour qu'une grande maison ferme tous ses volets d'un coup.
 const QUEUE: usize = 60;
@@ -60,6 +71,17 @@ pub(crate) struct Carried {
     card: Card,
 }
 
+/// Un écran et l'extension qui le décrit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct CarriedScreen {
+    extension: ExtensionId,
+    /// Le nom de l'extension, écrit sur l'écran si elle n'est pas livrée avec Rusty Home.
+    name: String,
+    shipped: bool,
+    #[serde(flatten)]
+    screen: Screen,
+}
+
 /// Le choix d'un administrateur.
 #[derive(Debug, Deserialize)]
 pub(crate) struct Choice {
@@ -89,6 +111,8 @@ pub(crate) enum ExtensionRefused {
     Load(#[from] LoadError),
     #[error("Cette carte a changé. Regarde-la de nouveau.")]
     CardGone,
+    #[error("« {0} » exécute déjà les automatisations. Arrête-la d'abord.")]
+    Automated(String),
     #[error("Cette extension est trop occupée. Réessaie dans un instant.")]
     Busy,
     #[error("Le changement n'a pas pu être enregistré sur le disque.")]
@@ -161,9 +185,13 @@ impl Installed {
             author: self.program.author(),
             granted: self.granted.clone(),
             enabled: self.enabled,
-            shipped: is_shipped(self.program.manifest().id()),
+            shipped: is_shipped(self.program.manifest().id().as_str()),
             status,
         }
+    }
+
+    fn automates(&self) -> bool {
+        self.program.manifest().permissions().automation()
     }
 
     fn accepted(&self) -> bool {
@@ -185,28 +213,25 @@ pub(crate) struct Extensions {
 }
 
 impl Site {
-    /// Ce que cette extension livrée relie est utilisé par la maison.
-    fn uses(&self, source: &Source) -> bool {
+    /// La maison utilise ce que cette extension livrée relie.
+    fn uses(&self, source: Option<&Source>) -> bool {
         match source {
-            Source::Zigbee => self.broker.is_some(),
-            Source::Matter => self.matter.is_some(),
-            Source::Extension(_) => false,
+            Some(Source::Zigbee) => self.broker.is_some(),
+            Some(Source::Matter) => self.matter.is_some(),
+            // Un essai sans dossier n'a pas d'extension livrée.
+            Some(Source::Extension(_)) | None => !self.shipped.as_os_str().is_empty(),
         }
     }
 }
 
-/// Ce que relie une extension livrée, ou rien si elle ne l'est pas.
-fn shipped(id: &str) -> Option<Source> {
-    SHIPPED.into_iter().find(|(name, _)| *name == id).map(|(_, source)| source)
-}
-
-fn is_shipped(id: &ExtensionId) -> bool {
-    shipped(id.as_str()).is_some()
+fn is_shipped(id: &str) -> bool {
+    SHIPPED.iter().any(|(name, _)| *name == id)
 }
 
 impl From<&ExtensionId> for Source {
     fn from(id: &ExtensionId) -> Self {
-        shipped(id.as_str()).unwrap_or_else(|| Self::Extension(id.clone()))
+        let shipped = SHIPPED.into_iter().find(|(name, _)| *name == id.as_str());
+        shipped.and_then(|(_, source)| source).unwrap_or_else(|| Self::Extension(id.clone()))
     }
 }
 
@@ -246,6 +271,35 @@ impl Extensions {
         cards.collect()
     }
 
+    /// Les écrans des extensions en marche.
+    fn screens(&self) -> Vec<CarriedScreen> {
+        let all = self.all();
+        let running = all.iter().filter(|(_, installed)| installed.running.is_some());
+        let screens = running.flat_map(|(id, installed)| {
+            let manifest = installed.program.manifest();
+            manifest.screens().iter().map(move |screen| CarriedScreen {
+                extension: id.clone(),
+                name: manifest.name().to_owned(),
+                shipped: is_shipped(id.as_str()),
+                screen: screen.clone(),
+            })
+        });
+        screens.collect()
+    }
+
+    /// Une extension en marche exécute les automatisations.
+    pub(crate) fn automates(&self) -> bool {
+        self.all().values().any(|installed| installed.running.is_some() && installed.automates())
+    }
+
+    /// De quoi demander un écran, s'il existe et que son extension est en marche.
+    pub(crate) fn visitor(&self, id: &ExtensionId, screen: &CardId) -> Option<Visitor> {
+        let all = self.all();
+        let installed = all.get(id)?;
+        let known = installed.program.manifest().screens().iter().any(|known| known.id == *screen);
+        installed.running.as_ref().filter(|_| known).map(Extension::visitor)
+    }
+
     /// Transmet un appui sur un bouton que les écrans montrent encore.
     pub(crate) fn tap(&self, id: &ExtensionId, card: CardId, button: CardId) -> Result<(), ExtensionRefused> {
         let all = self.all();
@@ -281,7 +335,7 @@ impl Hub {
         let _changing = self.extensions.changing.lock().await;
         let program = self.extensions.runtime()?.load(written.clone()).await?;
         let id = program.manifest().id().clone();
-        if is_shipped(&id) {
+        if is_shipped(id.as_str()) {
             return Err(ExtensionRefused::Reserved);
         }
         let known = {
@@ -314,13 +368,20 @@ impl Hub {
         if grant.permissions != *program.manifest().permissions() {
             return Err(ExtensionRefused::Outdated);
         }
+        if enabled && grant.permissions.automation() {
+            let all = self.extensions.all();
+            let other = all.iter().find(|(other, known)| *other != id && known.enabled && known.automates());
+            if let Some((_, other)) = other {
+                return Err(ExtensionRefused::Automated(other.program.manifest().name().to_owned()));
+            }
+        }
         self.store().save_choice(id, &grant, enabled).await?;
         self.settle(id.clone(), program, Some(grant), enabled, memory).map_err(Into::into)
     }
 
     pub(crate) async fn uninstall(&self, id: &ExtensionId) -> Result<(), ExtensionRefused> {
         let _changing = self.extensions.changing.lock().await;
-        if is_shipped(id) {
+        if is_shipped(id.as_str()) {
             return Err(ExtensionRefused::Shipped);
         }
         if !self.extensions.all().contains_key(id) {
@@ -377,9 +438,10 @@ impl Hub {
                 cards: Arc::clone(&cards),
                 source,
             });
-            let prefix = if is_shipped(&id) { String::new() } else { format!("{}:", id.as_str()) };
+            let prefix = if is_shipped(id.as_str()) { String::new() } else { format!("{}:", id.as_str()) };
             let Site { broker, matter, .. } = &self.extensions.site;
-            let setup = Setup { grant, broker: broker.clone(), matter: matter.clone(), prefix };
+            let rules: Arc<dyn Rules> = Arc::new(Seat(Arc::downgrade(self)));
+            let setup = Setup { grant, broker: broker.clone(), matter: matter.clone(), rules: Some(rules), prefix };
             Extension::spawn(runtime, program.clone(), setup, house)
         });
         let installed = Installed { program, granted, enabled, memory, cards, running };
@@ -395,7 +457,8 @@ async fn follow_cards(hub: Weak<Hub>, mut changed: watch::Receiver<()>) {
     while changed.changed().await.is_ok() {
         {
             let Some(hub) = hub.upgrade() else { return };
-            hub.show(hub.extensions.carried());
+            let extensions = &hub.extensions;
+            hub.show(extensions.carried(), extensions.screens(), extensions.automates());
         }
         sleep(SHOW_GAP).await;
     }
@@ -411,12 +474,12 @@ pub(crate) async fn start_extensions(hub: Weak<Hub>) {
         Ok(stored) => stored,
         Err(error) => return tracing::error!(%error, "extensions illisibles, aucune ne démarre"),
     };
-    for (name, _) in SHIPPED.iter().filter(|(_, source)| hub.extensions.site.uses(source)) {
+    for (name, _) in SHIPPED.iter().filter(|(_, source)| hub.extensions.site.uses(source.as_ref())) {
         if let Err(reason) = start_shipped(&hub, name, &stored).await {
-            tracing::error!(extension = name, reason, "extension livrée absente, et ses appareils avec elle");
+            tracing::error!(extension = name, reason, "extension livrée absente");
         }
     }
-    for id in stored.into_iter().filter(|id| shipped(id).is_none()) {
+    for id in stored.into_iter().filter(|id| !is_shipped(id)) {
         let restored = async {
             let (written, granted, enabled, data) = hub.store().extension(id.clone()).await?;
             let program = hub.extensions.runtime()?.load(written).await?;
@@ -500,6 +563,11 @@ fn seen(world: &World, device: &Device) -> SeenDevice {
     SeenDevice { id: device.id.clone(), name: device.name.clone(), room, capabilities }
 }
 
+fn unread(error: StoreError) -> HistoryError {
+    tracing::error!(%error, "historique illisible pour une extension");
+    HistoryError
+}
+
 impl House for Residence {
     fn devices(&self) -> Vec<SeenDevice> {
         let Some(hub) = self.hub.upgrade() else { return Vec::new() };
@@ -534,6 +602,19 @@ impl House for Residence {
             *known = data;
             changed
         });
+    }
+
+    fn measures(&self, device: DeviceId, capability: Capability, range: Range<i64>, step_s: i64) -> Gathered<Measure> {
+        let store = self.hub.upgrade().map(|hub| Arc::clone(hub.store()));
+        Box::pin(async move {
+            let (store, measure) = store.zip(recorded(capability)).ok_or(HistoryError)?;
+            store.measures(device, measure, range, step_s).await.map_err(unread)
+        })
+    }
+
+    fn energy(&self, edges: Vec<i64>) -> Gathered<Used> {
+        let store = self.hub.upgrade().map(|hub| Arc::clone(hub.store()));
+        Box::pin(async move { store.ok_or(HistoryError)?.energy(edges).await.map_err(unread) })
     }
 
     fn show(&self, cards: Vec<Card>) {
@@ -632,7 +713,7 @@ mod tests {
 
     use axum::extract::ws::Utf8Bytes;
     use rusty_home_extension::SigningKey;
-    use rusty_home_model::{Capability, Celsius, EventKind, Home, Percent, State};
+    use rusty_home_model::{Celsius, EventKind, Home, Percent, State};
     use serde_json::json;
     use tokio::time::{sleep, timeout};
 
@@ -657,7 +738,7 @@ mod tests {
             .unwrap();
         }
         let (commands, sent) = mpsc::channel(4);
-        (Arc::new(Hub::simulated(Arc::clone(store), home, BTreeMap::new(), commands).unwrap().0), sent)
+        (Arc::new(Hub::simulated(Arc::clone(store), home, BTreeMap::new(), commands, Site::default()).unwrap().0), sent)
     }
 
     async fn reaches(hub: &Hub, wanted: &str) {
@@ -777,5 +858,34 @@ mod tests {
         assert!(hub.extensions.list().is_empty());
         assert!(matches!(hub.uninstall(&id).await, Err(ExtensionRefused::Unknown)));
         assert!(store.extensions().await.unwrap().is_empty());
+    }
+
+    /// Deux moteurs lanceraient chaque automatisation deux fois.
+    #[tokio::test]
+    #[ignore = "demande la cible wasm32-wasip2"]
+    async fn a_single_extension_runs_the_automations() {
+        let store = Arc::new(Store::open(":memory:".as_ref()).unwrap());
+        let (hub, _sent) = house(&store);
+        let engine = std::fs::read(support::shipped().join("automation.wasm")).unwrap();
+        assert!(matches!(hub.install(engine.clone()).await, Err(ExtensionRefused::Reserved)));
+        let choice = |enabled| {
+            let choice = json!({"permissions": {"automation": true}, "devices": "all", "enabled": enabled});
+            serde_json::from_value(choice).unwrap()
+        };
+        let mut both = Vec::new();
+        for name in ["automation1", "automation2"] {
+            let (known, other) = (r#""id": "automation","#, format!(r#""id":"{name}","#));
+            let shown = hub.install(support::replaced(&engine, known, &other)).await.unwrap();
+            both.push(shown.manifest.id().clone());
+        }
+        assert!(!hub.extensions.automates());
+        hub.choose(&both[0], choice(true)).await.unwrap();
+        reaches(&hub, "running").await;
+        assert!(hub.extensions.automates());
+        let refused = hub.choose(&both[1], choice(true)).await;
+        assert!(matches!(refused, Err(ExtensionRefused::Automated(name)) if name == "Automatisations"));
+        hub.choose(&both[0], choice(false)).await.unwrap();
+        hub.choose(&both[1], choice(true)).await.unwrap();
+        assert!(hub.extensions.automates());
     }
 }

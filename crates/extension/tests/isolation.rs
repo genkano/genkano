@@ -3,12 +3,14 @@
 
 mod support;
 
+use std::ops::Range;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rusty_home_extension::{
-    Card, CardId, Devices, Extension, Failure, Grant, Health, House, LoadError, Refusal, Runtime, SeenDevice, SeenRoom,
-    Setup,
+    Card, CardId, Devices, Extension, Failure, Gathered, Grant, Health, HistoryError, House, LoadError, Measure,
+    Refusal, Rules, Runtime, SeenDevice, SeenRoom, Settings, Setup, Unreadable, Used,
 };
 use rusty_home_link::Update;
 use rusty_home_model::{
@@ -22,6 +24,23 @@ use tokio::time::{Instant, sleep, timeout};
 
 fn id(text: &str) -> DeviceId {
     DeviceId::new(text).unwrap()
+}
+
+/// Des automatisations que l'extension d'essai n'a pas le droit d'exécuter.
+struct Closed;
+
+impl Rules for Closed {
+    fn begin(&self) {}
+
+    fn news(&self) -> Pin<Box<dyn Future<Output = String> + Send>> {
+        Box::pin(async { "{}".into() })
+    }
+
+    fn heard(&self, _: String) -> Result<(), Unreadable> {
+        Ok(())
+    }
+
+    fn end(&self) {}
 }
 
 /// Une lampe, un capteur, une serrure et un appareil qui reçoit les réponses.
@@ -65,6 +84,16 @@ impl House for SmallHouse {
         Some((48.8566, 2.3522))
     }
 
+    fn measures(&self, device: DeviceId, _: Capability, range: Range<i64>, step_s: i64) -> Gathered<Measure> {
+        assert_eq!((device.as_str(), step_s), ("sensor", 300));
+        let measure = |at_s| Measure { at_s, low: 190, mean: 200, high: 210 };
+        Box::pin(async move { Ok(vec![measure(range.start), measure(range.start + 300)]) })
+    }
+
+    fn energy(&self, _: Vec<i64>) -> Gathered<Used> {
+        Box::pin(async { Err(HistoryError) })
+    }
+
     fn show(&self, cards: Vec<Card>) {
         *self.cards.lock().unwrap() = cards;
     }
@@ -106,7 +135,7 @@ impl Trial {
         let extension = Extension::spawn(
             runtime.clone(),
             program,
-            Setup { grant, broker: None, matter: None, prefix: "essai:".into() },
+            Setup { grant, broker: None, matter: None, rules: Some(Arc::new(Closed)), prefix: "essai:".into() },
             house.clone(),
         )
         .unwrap();
@@ -171,7 +200,7 @@ async fn an_extension_sees_and_does_only_what_was_accepted() {
     assert_eq!(trial.answer("capabilities").await, 4);
     assert_eq!(trial.answer("states").await, 1);
     assert_eq!(trial.answer("refusals").await, 5);
-    assert_eq!(trial.answer("provide").await, 4);
+    assert_eq!(trial.answer("provide").await, 5);
     assert_eq!(trial.answer("outside").await, 0);
     // 48,8566° est arrondi à 48,9°.
     assert_eq!(trial.answer("place").await, 89);
@@ -343,4 +372,24 @@ async fn other_programs_are_refused() {
     // Un composant vide n'a pas de fiche.
     assert!(matches!(runtime.load(b"\0asm\x0d\0\x01\0".to_vec()).await, Err(LoadError::Manifest(_))));
     assert!(matches!(runtime.load(vec![0; 17 * 1024 * 1024]).await, Err(LoadError::TooBig)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "demande la cible wasm32-wasip2"]
+async fn a_screen_is_checked_before_it_is_shown() {
+    let trial = Trial::start(&Runtime::new(None).unwrap(), false).await;
+    let screen = CardId::try_from("trial".to_owned()).unwrap();
+    let visit = async |written: &[(&str, &str)]| {
+        let settings: Vec<_> = written.iter().map(|&(name, value)| (name.into(), value.into())).collect();
+        let settings = Settings::try_from(settings).unwrap();
+        trial.extension.visitor().visit(&screen, settings, "UTC".into(), 0).await
+    };
+    let page = serde_json::to_value(visit(&[("span", "week")]).await.unwrap()).unwrap();
+    assert_eq!(page["sections"][0]["contents"][0]["value"], "6 2 UTC");
+    assert_eq!(page["settings"]["span"], "week");
+    // Un écran refusé est annoncé tout de suite, sans attendre le délai.
+    let start = Instant::now();
+    assert!(visit(&[("wrong", "")]).await.is_none());
+    assert!(start.elapsed() < Duration::from_secs(5));
+    assert!(visit(&[]).await.is_some());
 }

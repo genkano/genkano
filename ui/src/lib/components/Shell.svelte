@@ -1,11 +1,13 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { Menu, MenuContent, MenuItem, MenuTrigger } from '@ui-sdk/svelte/menu';
+	import { browser } from '$app/env';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import { concerns } from '#lib/health.ts';
 	import { membersOf } from '#lib/live.ts';
+	import { addressOf, SCREEN, screensOf, wantedScreen } from '#lib/screen.ts';
 	import Icon, { type IconName } from './Icon.svelte';
 	import Link from './Link.svelte';
 
@@ -28,15 +30,17 @@
 	const connection = getConnection();
 	const { live, admin } = $derived(connection);
 	const troubled = $derived(membersOf(live).filter((node) => concerns(node).length > 0).length);
-	const measured = $derived(
-		live.home.devices.some(({ capabilities }) => capabilities.includes('consumption'))
-	);
+	const screens = $derived(screensOf(live));
 	const path = $derived(page.url.pathname);
+	/** L'adresse complète n'existe que dans le navigateur, pas à la compilation. */
+	const screen = $derived(
+		browser && path === SCREEN ? addressOf(wantedScreen(page.url.searchParams)) : undefined
+	);
 
 	const places = $derived.by(() => {
 		const all: (Place | false)[] = [
 			{ href: '/', name: 'Maison', icon: 'home', inside: ['/piece/', '/tableau/'] },
-			{
+			live.automated && {
 				href: '/automatisations/',
 				name: 'Automatisations',
 				icon: 'automation',
@@ -49,8 +53,11 @@
 					icon: 'device',
 					badge: troubled
 				},
-			measured && { href: '/energie/', name: 'Énergie', icon: 'energy' },
-			{ href: '/historique/', name: 'Historique', icon: 'history' },
+			...screens.map((screen) => ({
+				href: addressOf(screen),
+				name: screen.title,
+				icon: screen.icon
+			})),
 			admin && { href: '/plan/', name: 'Dessiner le plan', short: 'Dessiner', icon: 'draw' },
 			admin && { href: '/extensions/', name: 'Extensions', icon: 'extension' },
 			connection.account !== null && { href: '/comptes/', name: 'Comptes', icon: 'people' },
@@ -63,7 +70,7 @@
 	const rest = $derived(places.slice(SHORT));
 
 	const isCurrent = ({ href, inside = [] }: Place) =>
-		path === href || inside.some((start) => path.startsWith(start));
+		(screen ?? path) === href || inside.some((start) => path.startsWith(start));
 </script>
 
 <div class="shell">

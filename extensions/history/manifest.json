@@ -1,0 +1,8 @@
+{
+  "id": "history",
+  "name": "Historique",
+  "version": "0.1.0",
+  "description": "Compare les températures, l'humidité et la consommation de toute la maison.",
+  "permissions": { "read": ["temperature", "humidity", "consumption"], "history": true },
+  "screens": [{ "id": "history", "title": "Historique", "icon": "history" }]
+}

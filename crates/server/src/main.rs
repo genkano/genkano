@@ -200,7 +200,7 @@ async fn run(options: Options) -> Result<End, Box<dyn Error>> {
     });
     let matter = options.matter.clone().map(|(host, port)| MatterServer { host, port });
     let (hub, accounts, backups) = if broker.is_none() && matter.is_none() {
-        (simulate()?, None, None)
+        (simulate(Site { shipped: options.extensions.clone(), ..Site::default() })?, None, None)
     } else {
         if finish_restore(&options.data)? {
             println!("La copie choisie est en place.");

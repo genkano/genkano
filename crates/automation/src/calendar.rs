@@ -174,6 +174,13 @@ impl Calendar {
         Self { zone: TimeZone::system(), coordinates: None }
     }
 
+    /// L'heure d'un fuseau, comme `America/Toronto` ou `EST5EDT,M3.2.0,M11.1.0`,
+    /// sans savoir où est le soleil. Un fuseau inconnu donne l'heure universelle.
+    pub fn zone(name: &str) -> Self {
+        let zone = TimeZone::get(name).or_else(|_| TimeZone::posix(name)).unwrap_or(TimeZone::UTC);
+        Self { zone, coordinates: None }
+    }
+
     fn local(&self, now: Timestamp) -> DateTime {
         self.zone.to_datetime(now)
     }

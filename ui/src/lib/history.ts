@@ -1,6 +1,5 @@
 import { amount } from './format';
-import { numberOf, type LiveHome } from './live';
-import type { Curve, Device, MeasureCapability, Period } from './model';
+import type { Curve, Device, MeasureCapability, Period, Unit } from './model';
 
 /** Une mesure d'un appareil dont on peut montrer la courbe. */
 export interface Measure {
@@ -17,17 +16,12 @@ const NAMES: Record<MeasureCapability, string> = {
 };
 
 /** L'écart le plus petit montré, pour qu'un frémissement ne ressemble pas à une montagne. */
-const SMALLEST_SPAN: Record<MeasureCapability, number> = {
+const SMALLEST_SPAN: Record<Unit, number> = {
 	temperature: 20,
 	humidity: 10,
-	consumption: 10
+	power: 10,
+	energy: 100 * 3600
 };
-
-/** Les mesures qui ont une courbe, dans l'ordre où elles se montrent. */
-export const MEASURES = Object.entries(NAMES).map(([value, name]) => ({
-	value: value as MeasureCapability,
-	name
-}));
 
 /** Les courbes d'une pièce. La première est celle du capteur de climat. */
 export function measuresOf(devices: Device[]): Measure[] {
@@ -51,38 +45,39 @@ function climate({ capabilities }: Device): number {
 }
 
 /** Des graduations rondes qui couvrent toutes les valeurs, de bas en haut. */
-export function valueTicks({ points }: Curve, capability: MeasureCapability): number[] {
-	let low = Math.min(...points.map(([, low]) => low));
-	let high = Math.max(...points.map(([, , , high]) => high));
-	// Une puissance se lit depuis zéro.
-	if (capability === 'consumption') low = Math.min(low, 0);
-	const missing = SMALLEST_SPAN[capability] - (high - low);
+export function valueTicks({ points }: Pick<Curve, 'points'>, unit: Unit): number[] {
+	const low = Math.min(...points.map(([, low]) => low));
+	const high = Math.max(...points.map(([, , , high]) => high));
+	return ticksOf(low, high, unit);
+}
+
+/** Les graduations qui couvrent ces deux valeurs. */
+export function ticksOf(low: number, high: number, unit: Unit): number[] {
+	// Une puissance ou une énergie se lit depuis zéro.
+	const fromZero = unit === 'power' || unit === 'energy';
+	if (fromZero) low = Math.min(low, 0);
+	const missing = SMALLEST_SPAN[unit] - (high - low);
 	if (missing > 0) {
-		if (capability !== 'consumption') low -= missing / 2;
-		high = low + SMALLEST_SPAN[capability];
+		if (!fromZero) low -= missing / 2;
+		high = low + SMALLEST_SPAN[unit];
 	}
-	return roundTicks(low, high);
+	// Une énergie se compte en joules et se lit en watts-heures.
+	const grain = unit === 'energy' ? 3600 : 1;
+	return roundTicks(low / grain, high / grain).map((tick) => tick * grain);
 }
 
-/** Une échelle commune : à hauteur égale, valeur égale. */
-export function commonTicks(curves: Curve[], capability: MeasureCapability): number[] {
-	const [first] = curves.filter(({ points }) => points.length > 0);
-	if (!first) return [];
-	return valueTicks({ ...first, points: curves.flatMap(({ points }) => points) }, capability);
-}
-
-/** Les courbes montrées d'abord : les plus gros consommateurs, ou les premiers capteurs. */
-export function firstChoice(measures: Measure[], live: LiveHome): string[] {
-	const power = ({ device, capability }: Measure) =>
-		capability === 'consumption' ? (numberOf(live, device, capability) ?? 0) : 0;
-	return [...measures]
-		.sort((a, b) => power(b) - power(a))
-		.slice(0, 4)
-		.map(({ key }) => key);
+/** Une échelle par unité : à hauteur égale, valeur égale. */
+export function commonTicks(curves: ({ unit: Unit } & Pick<Curve, 'points'>)[]) {
+	const ticks: Partial<Record<Unit, number[]>> = {};
+	for (const { unit } of curves) {
+		const points = curves.filter((curve) => curve.unit === unit).flatMap(({ points }) => points);
+		if (points.length > 0) ticks[unit] ??= valueTicks({ points }, unit);
+	}
+	return ticks;
 }
 
 /** Environ quatre graduations rondes, d'au moins `low` à au moins `high`. */
-export function roundTicks(low: number, high: number): number[] {
+function roundTicks(low: number, high: number): number[] {
 	const rough = (high - low) / 4;
 	const power = 10 ** Math.floor(Math.log10(rough));
 	const step = [1, 2, 5, 10].map((n) => n * power).find((step) => step >= rough) ?? rough;
@@ -102,8 +97,18 @@ const MOMENT = new Intl.DateTimeFormat('fr', {
 	minute: '2-digit'
 });
 
+const DAY_S = 24 * 3600;
+
+/** La façon d'écrire les moments d'une courbe, selon sa longueur. */
+export function periodOf({ start_s, end_s }: Curve): Period {
+	const days = (end_s - start_s) / DAY_S;
+	return days < 2 ? 'day' : days < 10 ? 'week' : 'month';
+}
+
 /** Les repères de temps, à l'heure de la maison : toutes les 6 heures, chaque jour ou tous les 5 jours. */
-export function timeTicks({ start_s, end_s }: Curve, period: Period) {
+export function timeTicks(curve: Curve) {
+	const { start_s, end_s } = curve;
+	const period = periodOf(curve);
 	const ticks: { at_s: number; label: string }[] = [];
 	const at = new Date(start_s * 1000);
 	at.setMinutes(0, 0, 0);
@@ -137,10 +142,10 @@ export function runs({ points, step_s }: Curve): Curve['points'][] {
 }
 
 /** La courbe en une phrase. */
-export function summarize({ points }: Curve, capability: MeasureCapability): string {
+export function summarize({ points }: Curve, unit: Unit): string {
 	const low = Math.min(...points.map(([, low]) => low));
 	const high = Math.max(...points.map(([, , , high]) => high));
 	const mean = Math.round(points.reduce((sum, [, , mean]) => sum + mean, 0) / points.length);
-	const [from, to, middle] = [low, high, mean].map((value) => amount(capability, value));
+	const [from, to, middle] = [low, high, mean].map((value) => amount(unit, value));
 	return `De ${from} à ${to}, ${middle} en moyenne`;
 }

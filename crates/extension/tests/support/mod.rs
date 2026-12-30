@@ -14,22 +14,27 @@ pub fn guest() -> Vec<u8> {
 
 /// Compile une extension de ce dépôt.
 pub fn built(folder: &str, name: &str) -> Vec<u8> {
+    std::fs::read(compiled(folder, &[]).join(format!("{name}.wasm"))).unwrap()
+}
+
+/// Compile un dossier d'extensions et rend celui de leurs programmes.
+fn compiled(folder: &str, packages: &[&str]) -> PathBuf {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let target = root.join("target/guest");
     let done = Command::new(env!("CARGO"))
         .args(["build", "--release", "--locked", "--quiet", "--target", "wasm32-wasip2", "--target-dir"])
         .arg(&target)
+        .args(packages)
         .current_dir(root.join(folder))
         .status()
         .unwrap();
     assert!(done.success(), "installe la cible : rustup target add wasm32-wasip2");
-    std::fs::read(target.join(format!("wasm32-wasip2/release/{name}.wasm"))).unwrap()
+    target.join("wasm32-wasip2/release")
 }
 
-/// Compile une extension livrée et rend le dossier où elle se trouve.
-pub fn shipped(name: &str) -> PathBuf {
-    built(&format!("extensions/{name}"), name);
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/guest/wasm32-wasip2/release")
+/// Compile les extensions livrées et rend le dossier où elles se trouvent.
+pub fn shipped() -> PathBuf {
+    compiled("extensions", &["-p", "zigbee", "-p", "matter", "-p", "automation", "-p", "energy", "-p", "history"])
 }
 
 /// Le même programme, avec un autre texte de même longueur.

@@ -13,7 +13,7 @@ use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, delete, get, post, put};
-use rusty_home_extension::{CardId, ExtensionId, MAX_PROGRAM};
+use rusty_home_extension::{CardId, ExtensionId, MAX_PROGRAM, Settings};
 use rusty_home_link::{Code, Request, RequestError};
 use rusty_home_model::{Capability, Command, DeviceId, Plan};
 use serde::de::DeserializeOwned;
@@ -27,7 +27,6 @@ use crate::accounts::{Account, AccountError, Accounts, NewAccount, Role, Token};
 use crate::automations::ChangeRefused;
 use crate::backups::{BackupError, BackupId, Backups, Kind};
 use crate::boards::{Asker, BoardRefused};
-use crate::energy::Edges;
 use crate::extensions::ExtensionRefused;
 use crate::history::{Period, now_s, recorded};
 use crate::hub::{Hub, PlanRefused, Source, alive, rejected};
@@ -83,7 +82,6 @@ pub fn router(api: Api, interface: &Path) -> Router {
         .route("/live", get(live))
         .route("/plan", put(save_plan))
         .route("/history", get(history))
-        .route("/energy", get(energy))
         .route("/network", put(open_network))
         .route("/network/{address}", put(rename_node).delete(remove_node))
         .route("/matter", post(add_matter))
@@ -100,6 +98,7 @@ pub fn router(api: Api, interface: &Path) -> Router {
         .route("/extensions", get(list_extensions).post(install_extension))
         .route("/extensions/{id}", put(choose_extension).delete(remove_extension))
         .route("/extensions/{id}/cards/{card}/{button}", post(tap_card))
+        .route("/extensions/{id}/screens/{screen}", get(visit_screen))
         .route("/backups", get(list_backups).post(create_backup))
         .route("/backups/import", post(import_backup))
         .route("/backups/{id}", get(download_backup).delete(remove_backup))
@@ -170,6 +169,8 @@ impl From<ChangeRefused> for Refused {
         let status = match &error {
             ChangeRefused::Unknown => StatusCode::NOT_FOUND,
             ChangeRefused::UnknownScene | ChangeRefused::Unplayable(_) => StatusCode::UNPROCESSABLE_ENTITY,
+            ChangeRefused::Stopped => StatusCode::CONFLICT,
+            ChangeRefused::Silent => StatusCode::BAD_GATEWAY,
             ChangeRefused::SceneUsed(_) => StatusCode::CONFLICT,
             ChangeRefused::Store(_) => {
                 tracing::error!(?error, "changement non enregistré");
@@ -204,7 +205,8 @@ impl From<ExtensionRefused> for Refused {
             | ExtensionRefused::OtherAuthor
             | ExtensionRefused::TooMany
             | ExtensionRefused::Reserved
-            | ExtensionRefused::Shipped => StatusCode::CONFLICT,
+            | ExtensionRefused::Shipped
+            | ExtensionRefused::Automated(_) => StatusCode::CONFLICT,
             ExtensionRefused::Load(_) => StatusCode::UNPROCESSABLE_ENTITY,
             ExtensionRefused::Store(_) => {
                 tracing::error!(?error, "extension non enregistrée");
@@ -514,13 +516,13 @@ async fn list_traces(
     headers: HeaderMap,
 ) -> Result<Response, Refused> {
     api.visitor(&headers).await?;
-    Ok(json(&api.hub.traces(id).ok_or(ChangeRefused::Unknown)?))
+    Ok(json(&api.hub.traces(id).await?))
 }
 
 /// Réservé à qui peut enregistrer l'automatisation ensuite.
 async fn play_automation(State(api): State<Api>, headers: HeaderMap, body: Bytes) -> Result<Response, Refused> {
     api.visitor(&headers).await?.admin()?;
-    Ok(json(&api.hub.play(read(&body)?)?))
+    Ok(json(&api.hub.play(read(&body)?).await?))
 }
 
 async fn list_scenes(State(api): State<Api>, headers: HeaderMap) -> Result<Response, Refused> {
@@ -634,6 +636,27 @@ async fn remove_extension(
     api.visitor(&headers).await?.admin()?;
     api.hub.uninstall(&extension(id)?).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Un écran décrit par une extension. Ouvert aux membres, comme ses cartes. Le
+/// fuseau horaire est dans `zone`, tout le reste règle l'écran.
+async fn visit_screen(
+    State(api): State<Api>,
+    UrlPath((id, screen)): UrlPath<(String, String)>,
+    Query(written): Query<Vec<(String, String)>>,
+    headers: HeaderMap,
+) -> Result<Response, Refused> {
+    api.visitor(&headers).await?;
+    let gone = || Refused(StatusCode::NOT_FOUND, "L'extension de cet écran est arrêtée ou retirée.".into());
+    let (zones, settings): (Vec<_>, Vec<_>) = written.into_iter().partition(|(name, _)| name == "zone");
+    let settings = Settings::try_from(settings)
+        .map_err(|_| Refused(StatusCode::UNPROCESSABLE_ENTITY, "Ce réglage est illisible.".into()))?;
+    let zone = zones.into_iter().next().map(|(_, zone)| zone).filter(|zone| zone.len() <= 64).unwrap_or("UTC".into());
+    let named = |id| CardId::try_from(id).map_err(|_| gone());
+    let screen = named(screen)?;
+    let visitor = api.hub.extensions.visitor(&extension(id)?, &screen).ok_or_else(gone)?;
+    let silent = || Refused(StatusCode::BAD_GATEWAY, "L'extension n'a pas pu préparer cet écran.".into());
+    Ok(json(&visitor.visit(&screen, settings, zone, now_s()).await.ok_or_else(silent)?))
 }
 
 /// Ouvert aux membres : l'extension garde les seuls droits donnés par un administrateur.
@@ -774,21 +797,6 @@ async fn restore_backup(
     let backups = api.backups(&headers).await?;
     backups.restore(backup(&id)?).await?;
     Ok(StatusCode::ACCEPTED)
-}
-
-/// Les durées dont on veut l'énergie.
-#[derive(Deserialize)]
-struct WantedEnergy {
-    edges: Edges,
-}
-
-async fn energy(
-    State(api): State<Api>,
-    headers: HeaderMap,
-    Query(WantedEnergy { edges }): Query<WantedEnergy>,
-) -> Result<Response, Refused> {
-    api.visitor(&headers).await?;
-    Ok(json(&api.hub.store().energy(edges).await?))
 }
 
 /// Ce que l'interface doit montrer en s'ouvrant.

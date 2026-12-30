@@ -5,19 +5,20 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use axum::extract::ws::Utf8Bytes;
-use rusty_home_automation::{AutomationId, Calendar, Engine, House, Origin, Place, Scene, SceneId};
+use rusty_home_automation::{
+    Automation, AutomationId, Known, News, Origin, Pending, Place, Scene, SceneId, Surroundings,
+};
 use rusty_home_extension::ExtensionId;
 use rusty_home_link::{Network, Node, Update};
 use rusty_home_model::{
-    Capability, Command, CommandId, CommandStatus, Device, DeviceId, DeviceStates, Event, EventKind, Home, Plan, State,
-    Theme,
+    Command, CommandId, CommandStatus, Device, DeviceId, DeviceStates, Event, EventKind, Home, Plan, State, Theme,
 };
 use serde::Serialize;
 use tokio::sync::{broadcast, mpsc};
 
-use crate::automations::{Automations, Orders, Shelf};
-use crate::extensions::{Carried, Extensions, Site};
-use crate::history::{Measure, measured, now_s};
+use crate::automations::{Automations, Feed, Orders, Shelf, system_zone};
+use crate::extensions::{Carried, CarriedScreen, Extensions, Site};
+use crate::history::{Sample, measured, now_s};
 use crate::store::{Store, StoreError};
 
 /// Messages gardés pour une interface lente. Au-delà, elle reçoit l'état complet.
@@ -56,6 +57,8 @@ enum Message<'a> {
         matter: Option<MatterView<'a>>,
         theme: Theme,
         cards: &'a [Carried],
+        screens: &'a [CarriedScreen],
+        automated: bool,
     },
     Theme {
         theme: Theme,
@@ -75,6 +78,14 @@ enum Message<'a> {
     /// Toutes les cartes des extensions.
     Cards {
         cards: &'a [Carried],
+    },
+    /// Tous les écrans des extensions.
+    Screens {
+        screens: &'a [CarriedScreen],
+    },
+    /// Une extension exécute les automatisations, ou plus aucune.
+    Automated {
+        automated: bool,
     },
     Rejected {
         reason: &'a str,
@@ -139,29 +150,18 @@ pub(crate) struct World {
     theme: Theme,
     /// Ce que montrent les extensions.
     cards: Vec<Carried>,
+    screens: Vec<CarriedScreen>,
     /// Quelqu'un est à la maison, ou `None` sans aucun compte.
     pub(crate) occupied: Option<bool>,
-    pub(crate) engine: Engine,
+    /// Exécutées par une extension, qui suit la maison par `feed`.
+    pub(crate) automations: BTreeMap<AutomationId, Automation>,
+    /// Ce qu'elles ont en cours.
+    pub(crate) pending: BTreeMap<AutomationId, Pending>,
+    pub(crate) feed: Feed,
+    /// Une extension exécute les automatisations.
+    automated: bool,
     /// Les commandes d'automatisations dont le résultat est attendu.
-    asked: BTreeMap<CommandId, (AutomationId, Origin)>,
-}
-
-impl House for World {
-    fn state(&self, device: &DeviceId, capability: Capability) -> Option<State> {
-        self.states.get(device)?.get(capability)
-    }
-
-    fn available(&self, device: &DeviceId) -> Option<bool> {
-        self.home.device(device).map(|_| !self.unavailable.contains(device))
-    }
-
-    fn occupied(&self) -> Option<bool> {
-        self.occupied
-    }
-
-    fn scene(&self, id: SceneId) -> Option<&Scene> {
-        self.scenes.get(&id)
-    }
+    pub(crate) asked: BTreeMap<CommandId, (AutomationId, Origin)>,
 }
 
 /// Où partent les commandes.
@@ -201,6 +201,7 @@ impl Hub {
         home: Home,
         states: BTreeMap<DeviceId, DeviceStates>,
         commands: mpsc::Sender<(DeviceId, Command)>,
+        site: Site,
     ) -> Result<(Self, Orders), StoreError> {
         let plan = Plan::from(&home);
         let world = World {
@@ -219,11 +220,15 @@ impl Hub {
             place: None,
             theme: Theme::default(),
             cards: Vec::new(),
+            screens: Vec::new(),
             occupied: Some(true),
-            engine: Engine::default(),
+            automations: BTreeMap::new(),
+            pending: BTreeMap::new(),
+            feed: Feed::default(),
+            automated: false,
             asked: BTreeMap::new(),
         };
-        Self::new(world, Links::Simulated(commands), store, Site::default())
+        Self::new(world, Links::Simulated(commands), store, site)
     }
 
     /// Une maison réelle, avec son plan enregistré. Les appareils arrivent ensuite.
@@ -247,8 +252,12 @@ impl Hub {
             place: None,
             theme: Theme::default(),
             cards: Vec::new(),
+            screens: Vec::new(),
             occupied: store.occupied()?,
-            engine: Engine::default(),
+            automations: BTreeMap::new(),
+            pending: BTreeMap::new(),
+            feed: Feed::default(),
+            automated: false,
             asked: BTreeMap::new(),
         };
         world.furnish(Vec::new());
@@ -257,21 +266,15 @@ impl Hub {
 
     fn new(mut world: World, links: Links, store: Arc<Store>, site: Site) -> Result<(Self, Orders), StoreError> {
         let (automations, orders) = Automations::new();
-        let now = automations.now();
         world.scenes = store.shelf(Shelf::Scenes)?.into_iter().map(|(id, scene)| (SceneId(id), scene)).collect();
         world.place = store.place()?;
         world.theme = store.theme()?;
-        world.engine.set_calendar(world.place.as_ref().map_or_else(Calendar::system, Calendar::from), now);
-        for (id, automation) in store.shelf(Shelf::Automations)? {
-            world.with_engine(|engine, world| engine.set(AutomationId(id), automation, now, world));
-        }
-        for (id, pending) in store.pending()? {
-            world.engine.restore(id, pending, now);
-        }
-        if world.offline.is_empty() {
-            world.engine.ready(now);
-        }
-        automations.follow(Vec::new(), &world.engine);
+        world.automations = store
+            .shelf(Shelf::Automations)?
+            .into_iter()
+            .map(|(id, automation)| (AutomationId(id), automation))
+            .collect();
+        world.pending = store.pending()?;
         let messages = broadcast::channel(BACKLOG).0;
         let saving = tokio::sync::Mutex::new(());
         Ok((
@@ -319,12 +322,20 @@ impl Hub {
         Ok(())
     }
 
-    /// Montre les cartes des extensions sur tous les écrans.
-    pub(crate) fn show(&self, cards: Vec<Carried>) {
+    /// Annonce les cartes et les écrans des extensions, et si l'une exécute les automatisations.
+    pub(crate) fn show(&self, cards: Vec<Carried>, screens: Vec<CarriedScreen>, automated: bool) {
         let mut world = self.world();
+        if world.automated != automated {
+            let _ = self.messages.send(encode(&Message::Automated { automated }));
+            world.automated = automated;
+        }
         if world.cards != cards {
             let _ = self.messages.send(encode(&Message::Cards { cards: &cards }));
             world.cards = cards;
+        }
+        if world.screens != screens {
+            let _ = self.messages.send(encode(&Message::Screens { screens: &screens }));
+            world.screens = screens;
         }
     }
 
@@ -338,7 +349,6 @@ impl Hub {
     pub(crate) fn apply(&self, source: &Source, update: Update) {
         // Le verrou couvre l'envoi : l'ordre des messages est celui des changements.
         let mut world = self.world();
-        let mut effects = Vec::new();
         let message = match update {
             Update::Online(online) => {
                 if matches!(source, Source::Extension(_)) {
@@ -348,7 +358,7 @@ impl Hub {
                 if online {
                     world.offline.remove(source);
                     if world.offline.is_empty() {
-                        world.engine.ready(self.automations.now());
+                        self.automations.tell(&mut world, News::Ready);
                     }
                 } else {
                     world.offline.insert(source.clone());
@@ -357,6 +367,8 @@ impl Hub {
             }
             Update::Devices(devices) => {
                 world.set_devices(source, devices);
+                let known = world.known();
+                self.automations.tell(&mut world, News::Devices(known));
                 world.snapshot()
             }
             Update::Network(network) => match source {
@@ -388,7 +400,8 @@ impl Hub {
                     }
                     EventKind::CommandUpdated { id, status: CommandStatus::Failed { reason } } => {
                         if let Some((automation, origin)) = world.asked.remove(id) {
-                            world.engine.failed(automation, origin, event.device.clone(), reason.clone());
+                            let (device, reason) = (event.device.clone(), reason.clone());
+                            self.automations.tell(&mut world, News::Failed { automation, origin, device, reason });
                         }
                     }
                     EventKind::CommandUpdated { id, status: CommandStatus::Confirmed } => {
@@ -397,13 +410,14 @@ impl Hub {
                     EventKind::CommandUpdated { .. } => {}
                 }
                 self.extensions.notify(&event);
-                effects = world.with_engine(|engine, world| engine.event(&event, self.automations.now(), world));
+                if !matches!(event.kind, EventKind::CommandUpdated { .. }) {
+                    self.automations.tell(&mut world, News::Event(event.clone()));
+                }
                 encode(&Message::Event { event: &event })
             }
         };
         // Une erreur veut dire qu'aucune interface n'est ouverte.
         let _ = self.messages.send(message);
-        self.automations.follow(effects, &world.engine);
     }
 
     /// Une extension commence ou cesse d'apporter des appareils.
@@ -424,13 +438,14 @@ impl Hub {
             world.offline.insert(source.clone());
         } else {
             world.set_devices(source, Vec::new());
+            let known = world.known();
+            self.automations.tell(&mut world, News::Devices(known));
             world.offline.remove(source);
             if world.offline.is_empty() {
-                world.engine.ready(self.automations.now());
+                self.automations.tell(&mut world, News::Ready);
             }
         }
         let _ = self.messages.send(world.snapshot());
-        self.automations.follow(Vec::new(), &world.engine);
     }
 
     /// Transmet une commande à l'appareil, ou explique le refus.
@@ -468,7 +483,7 @@ impl Hub {
 
     /// Les mesures actuelles à garder dans l'historique. Une valeur qui n'est
     /// plus à jour n'y entre pas.
-    pub(crate) fn measures(&self) -> Vec<Measure> {
+    pub(crate) fn measures(&self) -> Vec<Sample> {
         let world = self.world();
         let present = world.states.iter().filter(|(id, _)| !world.unavailable.contains(*id));
         present
@@ -487,12 +502,28 @@ impl Hub {
 }
 
 impl World {
-    /// Prête la maison au moteur, qui en fait lui-même partie.
-    pub(crate) fn with_engine<T>(&mut self, work: impl FnOnce(&mut Engine, &Self) -> T) -> T {
-        let mut engine = std::mem::take(&mut self.engine);
-        let result = work(&mut engine, self);
-        self.engine = engine;
-        result
+    /// Les appareils, tels que les automatisations les voient.
+    fn known(&self) -> Vec<Known> {
+        let devices = self.home.devices().map(|device| Known {
+            device: device.clone(),
+            states: self.states.get(&device.id).map(|states| states.iter().collect()).unwrap_or_default(),
+            available: !self.unavailable.contains(&device.id),
+        });
+        devices.collect()
+    }
+
+    /// Tout ce qu'il faut pour exécuter les automatisations.
+    pub(crate) fn surroundings(&self) -> Surroundings {
+        Surroundings {
+            zone: system_zone(),
+            place: self.place.clone(),
+            occupied: self.occupied,
+            ready: self.offline.is_empty(),
+            devices: self.known(),
+            scenes: self.scenes.clone(),
+            automations: self.automations.clone(),
+            pending: self.pending.clone(),
+        }
     }
 
     /// Vérifie qu'un appareil sait exécuter une commande, ou explique le refus.
@@ -524,6 +555,8 @@ impl World {
             matter: self.matter.as_ref().map(MatterView::from),
             theme: self.theme,
             cards: &self.cards,
+            screens: &self.screens,
+            automated: self.automated,
         })
     }
 
@@ -608,7 +641,7 @@ mod tests {
         home.add_device(lamp("b", "B")).unwrap();
         let (commands, received) = mpsc::channel(4);
         let store = Arc::new(Store::open(":memory:".as_ref()).unwrap());
-        (Hub::simulated(store, home, BTreeMap::new(), commands).unwrap().0, received)
+        (Hub::simulated(store, home, BTreeMap::new(), commands, Site::default()).unwrap().0, received)
     }
 
     fn json(message: &Utf8Bytes) -> Value {

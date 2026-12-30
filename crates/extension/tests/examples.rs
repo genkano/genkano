@@ -4,14 +4,18 @@
 mod support;
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rusty_home_extension::{
-    Card, CardId, Devices, Extension, Grant, Health, House, Program, Refusal, Runtime, SeenDevice, SeenRoom, Setup,
+    Card, CardId, Devices, Extension, Gathered, Grant, Health, HistoryError, House, Measure, Program, Refusal, Runtime,
+    SeenDevice, SeenRoom, Setup, Used,
 };
 use rusty_home_link::Update;
-use rusty_home_model::{Celsius, Command, DeviceId, DeviceStates, Event, EventKind, Percent, RoomId, State};
+use rusty_home_model::{
+    Capability, Celsius, Command, DeviceId, DeviceStates, Event, EventKind, Percent, RoomId, State,
+};
 use support::{built, replaced};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -91,6 +95,14 @@ impl House for Rooms {
         self.orders.send((device, command)).map_err(|_| Refusal::Busy)
     }
 
+    fn measures(&self, _: DeviceId, _: Capability, _: Range<i64>, _: i64) -> Gathered<Measure> {
+        Box::pin(async { Err(HistoryError) })
+    }
+
+    fn energy(&self, _: Vec<i64>) -> Gathered<Used> {
+        Box::pin(async { Err(HistoryError) })
+    }
+
     fn show(&self, cards: Vec<Card>) {
         *self.cards.lock().unwrap() = cards;
     }
@@ -109,7 +121,7 @@ impl House for Rooms {
 async fn start(runtime: &Runtime, program: &Program, house: &Arc<Rooms>) -> Extension {
     let grant = Grant { permissions: program.manifest().permissions().clone(), devices: Devices::All };
     let house: Arc<dyn House> = Arc::<Rooms>::clone(house);
-    let setup = Setup { grant, broker: None, matter: None, prefix: String::new() };
+    let setup = Setup { grant, broker: None, matter: None, rules: None, prefix: String::new() };
     let extension = Extension::spawn(runtime.clone(), program.clone(), setup, house).unwrap();
     extension.health().wait_for(|health| *health == Health::Running).await.unwrap();
     extension

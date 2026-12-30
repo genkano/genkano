@@ -62,6 +62,12 @@
 		<Notices />
 	</div>
 	{#if problem}<p role="alert">{problem}</p>{/if}
+	{#if !connection.live.automated}
+		<p role="status">
+			Les automatisations sont arrêtées : rien ne se fait tout seul.
+			{#if admin}<Link href="/extensions/">Remettre leur extension en marche</Link>{/if}
+		</p>
+	{/if}
 
 	{#if automations}
 		<section>

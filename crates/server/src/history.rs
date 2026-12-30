@@ -4,10 +4,12 @@
 //! pas user une carte SD. Une coupure perd donc cinq minutes au plus.
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 use std::sync::{Arc, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::Connection;
+use rusty_home_extension::Measure;
 use rusty_home_model::{Capability, DeviceId, State};
 use serde::{Deserialize, Serialize};
 use tokio::time::{MissedTickBehavior, interval};
@@ -27,7 +29,7 @@ const DETAIL_S: i64 = 31 * DAY_S;
 const KEEP_S: i64 = 2 * 365 * DAY_S;
 
 /// Une mesure relevée, dans l'unité brute du modèle.
-pub(crate) type Measure = (DeviceId, Capability, i64);
+pub(crate) type Sample = (DeviceId, Capability, i64);
 
 /// Le nom d'une mesure gardée dans l'historique, ou `None` pour le reste.
 pub(crate) fn recorded(capability: Capability) -> Option<&'static str> {
@@ -77,7 +79,7 @@ pub(crate) struct Recorder {
 
 impl Recorder {
     /// Ajoute un relevé. Rend la tranche précédente quand elle est terminée.
-    pub(crate) fn sample(&mut self, now_s: i64, measures: Vec<Measure>) -> Option<(i64, Slots)> {
+    pub(crate) fn sample(&mut self, now_s: i64, measures: Vec<Sample>) -> Option<(i64, Slots)> {
         let at_s = now_s - now_s.rem_euclid(SLOT_S);
         let finished = (at_s != self.at_s).then(|| (self.at_s, std::mem::take(&mut self.slots)));
         self.at_s = at_s;
@@ -234,19 +236,32 @@ impl Store {
         let (length, step_s) = period.seconds();
         let start_s = now_s - length;
         let start_s = start_s - start_s.rem_euclid(step_s);
+        let points = self.measures(device, measure, start_s..now_s + 1, step_s).await?;
+        let points = points.into_iter().map(|Measure { at_s, low, mean, high }| (at_s, low, mean, high)).collect();
+        Ok(Curve { start_s, end_s: now_s, step_s, points })
+    }
+
+    /// Une mesure, par tranches de `step_s` secondes depuis le début demandé.
+    pub(crate) async fn measures(
+        self: &Arc<Self>,
+        device: DeviceId,
+        measure: &'static str,
+        range: Range<i64>,
+        step_s: i64,
+    ) -> Result<Vec<Measure>, StoreError> {
         self.run(move |connection| {
             let mut query = connection.prepare_cached(
-                "SELECT at_s - at_s % ?1, min(low), CAST(round(avg(mean)) AS INTEGER), max(high) FROM measure
-                 WHERE at_s >= ?2 AND at_s <= ?3
+                "SELECT at_s - (at_s - ?2) % ?1, min(low), CAST(round(avg(mean)) AS INTEGER), max(high) FROM measure
+                 WHERE at_s >= ?2 AND at_s < ?3
                    AND series = (SELECT id FROM series WHERE device = ?4 AND capability = ?5)
                  GROUP BY 1 ORDER BY 1",
             )?;
             let points = query
-                .query_map((step_s, start_s, now_s, device.as_str(), measure), |row| {
-                    Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                .query_map((step_s, range.start, range.end, device.as_str(), measure), |row| {
+                    Ok(Measure { at_s: row.get(0)?, low: row.get(1)?, mean: row.get(2)?, high: row.get(3)? })
                 })?
                 .collect::<Result<_, _>>()?;
-            Ok(Curve { start_s, end_s: now_s, step_s, points })
+            Ok(points)
         })
         .await
     }

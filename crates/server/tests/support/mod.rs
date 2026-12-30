@@ -76,7 +76,7 @@ pub fn free_port() -> u16 {
 
 /// Lance le programme avec un courtier et l'extension Zigbee livrée.
 pub fn start_server(broker: u16, folder: &Folder, first: bool) -> (Running, String, String) {
-    let shipped = shipped("zigbee");
+    let shipped = shipped();
     let sources = ["--zigbee2mqtt", &format!("127.0.0.1:{broker}"), "--extensions", shipped.to_str().unwrap()];
     start_server_with(&sources, folder, first)
 }
@@ -133,6 +133,12 @@ pub async fn http(url: &str, method: &str, path: &str, cookie: &str, body: &Valu
     let status = response.split(' ').nth(1).unwrap().parse().unwrap();
     let cookie = response.lines().find_map(|line| line.strip_prefix("set-cookie: ")).unwrap_or_default();
     (status, cookie.split(';').next().unwrap().to_owned())
+}
+
+/// Envoie une requête et lit sa réponse JSON.
+pub async fn post(url: &str, path: &str, body: &Value) -> Value {
+    let response = exchange(url, "POST", path, "", body).await;
+    serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap()
 }
 
 /// Lit une réponse JSON.

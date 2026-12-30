@@ -14,7 +14,7 @@ use tokio::time::{MissedTickBehavior, interval};
 use crate::Hub;
 use crate::automations::follow_automations;
 use crate::extensions::{Site, start_extensions};
-use crate::history::{Measure, Recorder, measured, record};
+use crate::history::{Recorder, Sample, measured, record};
 use crate::hub::Source;
 use crate::store::{Store, StoreError};
 
@@ -52,7 +52,7 @@ fn simulated_energy(simulation: &SimulatedHome, before_s: i64) -> Vec<(DeviceId,
         .collect()
 }
 
-fn simulated_measures(simulation: &SimulatedHome) -> Vec<Measure> {
+fn simulated_measures(simulation: &SimulatedHome) -> Vec<Sample> {
     let devices = simulation.home().devices();
     devices
         .flat_map(|device| device.capabilities.iter().map(move |&capability| (&device.id, capability)))
@@ -61,7 +61,7 @@ fn simulated_measures(simulation: &SimulatedHome) -> Vec<Measure> {
 }
 
 /// Démarre une maison simulée.
-pub fn simulate() -> Result<Arc<Hub>, Box<dyn Error>> {
+pub fn simulate(site: Site) -> Result<Arc<Hub>, Box<dyn Error>> {
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
     let now = u64::try_from(now)?;
     let store = Arc::new(Store::open(":memory:".as_ref())?);
@@ -88,7 +88,7 @@ pub fn simulate() -> Result<Arc<Hub>, Box<dyn Error>> {
         states.insert(device.id.clone(), known);
     }
     let (commands, mut requested) = mpsc::channel(QUEUE);
-    let (hub, orders) = Hub::simulated(store, simulation.home().clone(), states, commands)?;
+    let (hub, orders) = Hub::simulated(store, simulation.home().clone(), states, commands, site)?;
     let hub = Arc::new(hub);
     tokio::spawn(follow_automations(Arc::downgrade(&hub), orders));
     tokio::spawn(record(Arc::downgrade(&hub)));

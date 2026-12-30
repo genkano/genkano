@@ -4,9 +4,24 @@
   "version": "0.1.0",
   "description": "Se comporte bien ou mal, selon le geste reçu.",
   "permissions": {
-    "read": ["temperature"],
-    "control": ["power", "brightness", "lock"],
+    "read": [
+      "temperature"
+    ],
+    "control": [
+      "power",
+      "brightness",
+      "lock"
+    ],
     "place": true,
-    "network": ["http://127.0.0.1:55555"]
-  }
+    "network": [
+      "http://127.0.0.1:55555"
+    ],
+    "history": true
+  },
+  "screens": [
+    {
+      "id": "trial",
+      "title": "Essai"
+    }
+  ]
 }

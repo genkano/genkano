@@ -4,7 +4,8 @@ use rusty_home_model::{Capability, Command, DeviceId};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::{Address, Filter};
+use crate::cards::clean;
+use crate::{Address, CardId, Filter};
 
 const MAX_ID: usize = 50;
 const MAX_NAME: usize = 100;
@@ -12,6 +13,9 @@ const MAX_VERSION: usize = 30;
 const MAX_DESCRIPTION: usize = 300;
 const MAX_ADDRESSES: usize = 10;
 const MAX_FILTERS: usize = 10;
+/// La navigation reste courte.
+const MAX_SCREENS: usize = 3;
+const MAX_TITLE: usize = 20;
 /// La section du programme qui contient sa fiche, en JSON.
 const SECTION: &str = "rusty-home:manifest";
 
@@ -36,6 +40,11 @@ pub enum InvalidManifest {
     /// Trop de sujets pour être lus avant d'accepter.
     #[error("une extension utilise {MAX_FILTERS} sujets MQTT au plus")]
     TooManyFilters,
+    /// La navigation n'a pas la place.
+    #[error(
+        "une extension a {MAX_SCREENS} écrans au plus, avec chacun son identifiant et un titre de 1 à {MAX_TITLE} caractères"
+    )]
+    Screens,
     /// Un capteur ne se commande pas.
     #[error("rien ne se commande avec la capacité {0:?}")]
     NotControllable(Capability),
@@ -89,6 +98,10 @@ pub struct Permissions {
     provide: bool,
     /// Absent des accords donnés avant l'interface 0.6.
     matter: bool,
+    /// Absent des accords donnés avant l'interface 0.7.
+    history: bool,
+    /// Absent des accords donnés avant l'interface 0.8.
+    automation: bool,
 }
 
 #[derive(Deserialize)]
@@ -108,13 +121,17 @@ struct RawPermissions {
     provide: bool,
     #[serde(default)]
     matter: bool,
+    #[serde(default)]
+    history: bool,
+    #[serde(default)]
+    automation: bool,
 }
 
 impl TryFrom<RawPermissions> for Permissions {
     type Error = InvalidManifest;
 
     fn try_from(raw: RawPermissions) -> Result<Self, InvalidManifest> {
-        let RawPermissions { read, control, network, place, mqtt, provide, matter } = raw;
+        let RawPermissions { read, control, network, place, mqtt, provide, matter, history, automation } = raw;
         if network.len() > MAX_ADDRESSES {
             return Err(InvalidManifest::TooManyAddresses);
         }
@@ -123,7 +140,7 @@ impl TryFrom<RawPermissions> for Permissions {
         }
         match control.iter().find(|capability| !controllable(**capability)) {
             Some(&capability) => Err(InvalidManifest::NotControllable(capability)),
-            None => Ok(Self { read, control, network, place, mqtt, provide, matter }),
+            None => Ok(Self { read, control, network, place, mqtt, provide, matter, history, automation }),
         }
     }
 }
@@ -190,15 +207,77 @@ impl Permissions {
         self.matter
     }
 
+    /// Le droit de lire le passé des valeurs lues.
+    pub fn history(&self) -> bool {
+        self.history
+    }
+
+    /// Le droit d'exécuter les automatisations : voir toute la maison et tout commander.
+    pub fn automation(&self) -> bool {
+        self.automation
+    }
+
     /// Tout ce qui est demandé ici est déjà permis par `other`.
     pub fn within(&self, other: &Self) -> bool {
         self.place <= other.place
             && self.provide <= other.provide
             && self.matter <= other.matter
+            && self.history <= other.history
+            && self.automation <= other.automation
             && self.mqtt.is_subset(&other.mqtt)
             && self.read.is_subset(&other.read)
             && self.control.is_subset(&other.control)
             && self.network.is_subset(&other.network)
+    }
+}
+
+/// L'icône d'un écran dans la navigation.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScreenIcon {
+    /// Celle de toutes les extensions.
+    #[default]
+    Extension,
+    /// Des barres.
+    Energy,
+    /// Une courbe.
+    History,
+}
+
+/// Un écran que l'extension ajoute à la navigation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "RawScreen")]
+pub struct Screen {
+    /// Unique dans l'extension.
+    pub id: CardId,
+    /// Le titre, aussi montré dans la navigation.
+    pub title: String,
+    /// Son dessin dans la navigation.
+    pub icon: ScreenIcon,
+    /// L'écran n'apparaît que si un appareil a cette capacité.
+    pub needs: Option<Capability>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawScreen {
+    id: CardId,
+    title: String,
+    #[serde(default)]
+    icon: ScreenIcon,
+    #[serde(default)]
+    needs: Option<Capability>,
+}
+
+impl TryFrom<RawScreen> for Screen {
+    type Error = InvalidManifest;
+
+    fn try_from(RawScreen { id, title, icon, needs }: RawScreen) -> Result<Self, InvalidManifest> {
+        let title = clean(&title);
+        if title.is_empty() || title.chars().count() > MAX_TITLE {
+            return Err(InvalidManifest::Screens);
+        }
+        Ok(Self { id, title, icon, needs })
     }
 }
 
@@ -211,6 +290,7 @@ pub struct Manifest {
     version: String,
     description: String,
     permissions: Permissions,
+    screens: Vec<Screen>,
 }
 
 #[derive(Deserialize)]
@@ -223,13 +303,15 @@ struct RawManifest {
     description: String,
     #[serde(default)]
     permissions: Permissions,
+    #[serde(default)]
+    screens: Vec<Screen>,
 }
 
 impl TryFrom<RawManifest> for Manifest {
     type Error = InvalidManifest;
 
     fn try_from(
-        RawManifest { id, name, version, description, permissions }: RawManifest,
+        RawManifest { id, name, version, description, permissions, screens }: RawManifest,
     ) -> Result<Self, InvalidManifest> {
         let name = name.trim().to_owned();
         if name.is_empty() || name.chars().count() > MAX_NAME || name.chars().any(char::is_control) {
@@ -243,7 +325,11 @@ impl TryFrom<RawManifest> for Manifest {
         if description.chars().count() > MAX_DESCRIPTION || description.chars().any(char::is_control) {
             return Err(InvalidManifest::Description);
         }
-        Ok(Self { id, name, version, description, permissions })
+        let ids: BTreeSet<_> = screens.iter().map(|screen| &screen.id).collect();
+        if screens.len() > MAX_SCREENS || ids.len() < screens.len() {
+            return Err(InvalidManifest::Screens);
+        }
+        Ok(Self { id, name, version, description, permissions, screens })
     }
 }
 
@@ -284,6 +370,11 @@ impl Manifest {
         &self.description
     }
 
+    /// Les écrans qu'elle ajoute à la navigation.
+    pub fn screens(&self) -> &[Screen] {
+        &self.screens
+    }
+
     /// Ce que l'extension demande.
     pub fn permissions(&self) -> &Permissions {
         &self.permissions
@@ -311,7 +402,7 @@ pub struct Grant {
 }
 
 impl Grant {
-    fn includes(&self, device: &DeviceId) -> bool {
+    pub(crate) fn includes(&self, device: &DeviceId) -> bool {
         match &self.devices {
             Devices::All => true,
             Devices::Only(devices) => devices.contains(device),
@@ -359,6 +450,8 @@ mod tests {
             (r#""read":["temperature"]"#, r#""network":["ftp://a.example"]"#),
             (r#""read":["temperature"]"#, r##""mqtt":["a/#/b"]"##),
             (r#""temperature""#, r#""everything""#),
+            (r#""permissions""#, r#""screens":[{"id":"a","title":"A"},{"id":"a","title":"B"}],"permissions""#),
+            (r#""permissions""#, r#""screens":[{"id":"a","title":"Un titre bien trop long"}],"permissions""#),
         ] {
             let written = WRITTEN.replacen(right, wrong, 1);
             assert!(serde_json::from_str::<Manifest>(&written).is_err(), "{wrong}");

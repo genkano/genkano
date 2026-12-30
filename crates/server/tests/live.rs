@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use rusty_home_server::{Accounts, Api, Store, router, simulate};
+use rusty_home_server::{Accounts, Api, Site, Store, router, simulate};
 use serde_json::{Value, json};
 use support::{http, open, read, wait_for};
 use tokio::net::TcpListener;
@@ -25,7 +25,7 @@ async fn start() -> String {
 async fn start_with(accounts: Option<Arc<Accounts>>) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("ws://{}/api/v1/live", listener.local_addr().unwrap());
-    let api = Api { hub: simulate().unwrap(), accounts, backups: None, encrypted: false };
+    let api = Api { hub: simulate(Site::default()).unwrap(), accounts, backups: None, encrypted: false };
     let app = router(api, Path::new("absent")).into_make_service_with_connect_info::<SocketAddr>();
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     url
@@ -110,9 +110,9 @@ async fn accounts_protect_the_home() {
     assert_eq!(http(&url, "GET", history, &member, &json!(null)).await.0, 200);
     assert_eq!(http(&url, "GET", "history?device=a&capability=lock&period=day", &member, &json!(null)).await.0, 422);
 
-    assert_eq!(http(&url, "GET", "energy?edges=0,3600", "", &json!(null)).await.0, 401);
-    assert_eq!(read(&url, "energy?edges=0,3600", &member).await, json!([]));
-    assert_eq!(http(&url, "GET", "energy?edges=3600,0", &member, &json!(null)).await.0, 400);
+    // Un écran d'extension demande une session, puis une extension en marche.
+    assert_eq!(http(&url, "GET", "extensions/energy/screens/energy", "", &json!(null)).await.0, 401);
+    assert_eq!(http(&url, "GET", "extensions/energy/screens/energy", &member, &json!(null)).await.0, 404);
 
     // Supprimer un compte coupe sa connexion en direct, sans toucher aux autres.
     let mut socket = open(&url, &member).await.unwrap();

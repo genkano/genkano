@@ -50,14 +50,14 @@ Avec Rust 1.100 et Node.js 22, ou plus récents :
 
 ```sh
 npm --prefix ui ci && npm --prefix ui run build
+rustup target add wasm32-wasip2
+cargo build --release -p zigbee -p matter -p automation -p energy -p history --target wasm32-wasip2 --manifest-path extensions/Cargo.toml
 cargo run --release -p rusty-home-server
 ```
 
-La maison simulée s'ouvre sur http://127.0.0.1:8420. Pour relier de vrais appareils Zigbee :
+La maison simulée s'ouvre sur http://127.0.0.1:8420. Les extensions livrées apportent les écrans Énergie et Historique, exécutent les automatisations, et relient les appareils. Pour relier de vrais appareils Zigbee :
 
 ```sh
-rustup target add wasm32-wasip2
-cargo build --release -p zigbee -p matter --target wasm32-wasip2 --manifest-path extensions/Cargo.toml
 cargo run --release -p rusty-home-server -- --zigbee2mqtt adresse-du-courtier
 ```
 
@@ -91,11 +91,11 @@ L'écran « Apparence » change le thème de toute la maison : la teinte des fon
 
 L'écran Énergie additionne la puissance que donnent les prises et les appareils, par heure, jour, mois et année, et la compare à la durée d'avant. Une coupure n'est pas devinée : elle ne compte pas. Un compteur général s'ajouterait à ses propres appareils, car rien ne le distingue encore. L'écran Historique compare jusqu'à six courbes sur la même échelle.
 
-L'API est `/api/v1/energy?edges=…`, avec des dates en secondes qui se suivent. L'énergie est gardée heure par heure pendant deux ans, comme le reste de l'historique.
+Ces deux écrans sont des extensions livrées, `extensions/energy` et `extensions/history`. Rusty Home relève et garde les mesures, l'extension les calcule et décrit l'écran, puis Rusty Home le dessine. L'énergie est gardée heure par heure pendant deux ans, comme le reste de l'historique.
 
 Chaque personne compose ses tableaux de bord avec des cartes : appareil, pièce, scène, courbe ou étage. Un tableau reste privé, même pour un administrateur, sauf si un administrateur le montre à toute la maison. L'API est `/api/v1/boards`.
 
-Le serveur exécute des automatisations : un déclencheur (valeur, bouton, appareil muet, heure, soleil, présence), des conditions et des actions, avec délais, choix et scènes. L'écran « Automatisations » les montre comme des phrases : un administrateur en touche les mots pour les changer, et peut copier l'état d'une pièce pour en faire une scène. L'API fait de même. Sur la maison simulée :
+Rusty Home exécute des automatisations : un déclencheur (valeur, bouton, appareil muet, heure, soleil, présence), des conditions et des actions, avec délais, choix et scènes. L'écran « Automatisations » les montre comme des phrases : un administrateur en touche les mots pour les changer, et peut copier l'état d'une pièce pour en faire une scène. L'API fait de même. Sur la maison simulée :
 
 ```sh
 curl http://127.0.0.1:8420/api/v1/automations --data '{
@@ -124,6 +124,8 @@ Sans endroit, les horaires suivent l'heure de la machine et ceux du soleil ne se
 
 Une attente survit à un redémarrage du serveur ou à une coupure de courant. Elle continue une fois les appareils revenus, après dix secondes pour recevoir leurs valeurs, ou au bout de cinq minutes s'il en manque. Une attente finie depuis plus de 24 heures est abandonnée, et une automatisation modifiée repart de zéro. Une attente commencée moins d'une seconde avant la coupure peut être perdue. `crates/automation/src/definition.rs` décrit tous les champs.
 
+Le moteur est une extension livrée, `extensions/automation`. Rusty Home garde les automatisations, les scènes, le lieu, la présence et les attentes, donc une sauvegarde les contient toutes ; l'extension les exécute. Arrêtée, elle emporte l'écran « Automatisations », rien n'est perdu, et les scènes d'un tableau de bord marchent encore. Une autre extension peut la remplacer.
+
 Un assistant IA peut lire et piloter l'interface ouverte dans un navigateur, avec les droits de la personne connectée. L'agent d'un navigateur compatible trouve seul les outils de la page (WebMCP) ; un agent qui exécute du code dans la page appelle `await agent.snapshot()`, puis `agent.act(…)`. Déverrouiller, effacer, enregistrer une automatisation ou toucher au réseau et aux extensions demande l'accord d'une personne à l'écran, et les comptes lui sont cachés. C'est une protection contre les gestes involontaires, pas contre un programme hostile déjà présent dans le navigateur.
 
 Pour travailler sur l'interface, laisser le serveur ouvert et lancer `npm run dev` dans `ui`. Une autre commande aide à chercher un problème :
@@ -136,7 +138,7 @@ cargo run -p rusty-home-sim -- events 50
 
 | Dossier | Contenu |
 | --- | --- |
-| `crates/automation` | Moteur d'automatisations, sans horloge ni réseau : déclencheurs, conditions, actions, délais, modes, horaires, soleil et scènes |
+| `crates/automation` | Moteur d'automatisations, sans horloge ni réseau : déclencheurs, conditions, actions, délais, modes, horaires, soleil et scènes. L'extension `extensions/automation` le relie à la maison |
 | `crates/extension` | Extensions WebAssembly : interface (`wit/extension.wit`), permissions, isolation et relance, connexions MQTT et Matter, appareils qu'elles apportent |
 | `crates/link` | Ce que partagent Zigbee et Matter : changements, appareils physiques, santé et suivi des commandes |
 | `crates/matter` | Ce que dit matterjs-server : appareils, ponts, valeurs, commandes, ajout et retrait. L'extension `extensions/matter` le relie à la maison |
@@ -144,7 +146,7 @@ cargo run -p rusty-home-sim -- events 50
 | `crates/server` | Programme `rusty-home` : état de la maison, comptes, sauvegarde SQLite, historique, connexion chiffrée, API `/api/v1` et interface |
 | `crates/sim` | Maison simulée de 20 pièces et 549 entités, toujours identique pour une même graine |
 | `crates/zigbee` | Ce que dit Zigbee2MQTT : appareils, valeurs, commandes, ajout et retrait, santé du réseau. L'extension `extensions/zigbee` le relie à la maison |
-| `extensions` | Kit Rust pour écrire une extension, les extensions Zigbee et Matter livrées, et deux exemples : chauffage et fenêtres, volets et chaleur |
+| `extensions` | Kit Rust pour écrire une extension, les extensions livrées (Zigbee, Matter, Automatisations, Énergie, Historique), et deux exemples : chauffage et fenêtres, volets et chaleur |
 | `installer` | Installateur, commande `rusty-homectl`, création des archives et version de Zigbee2MQTT |
 | `ui` | Interface SvelteKit, composants UI SDK et système visuel Plan vivant |
 
@@ -161,8 +163,9 @@ Une extension est un seul fichier WebAssembly, avec sa fiche en JSON dans la sec
 | `PUT /api/v1/extensions/{id}` | Accepte ses permissions et la démarre ou l'arrête : `{"permissions": …, "devices": "all", "enabled": true}` |
 | `DELETE /api/v1/extensions/{id}` | La retire |
 | `POST /api/v1/extensions/{id}/cards/{carte}/{bouton}` | Appuie sur le bouton d'une de ses cartes, ouvert aux membres |
+| `GET /api/v1/extensions/{id}/screens/{écran}` | Demande un de ses écrans, avec `zone` pour l'heure de la personne et les réglages de l'écran, ouvert aux membres |
 
-Une extension peut montrer des cartes, à ajouter aux tableaux de bord. Elle n'en donne que les textes et les boutons : Rusty Home les dessine, et écrit toujours son nom dessus. Tous les membres de la maison les voient.
+Une extension peut montrer des cartes, à ajouter aux tableaux de bord. Elle n'en donne que les textes et les boutons : Rusty Home les dessine, et écrit toujours son nom dessus. Elle peut aussi ajouter des écrans à la navigation, dessinés de la même façon. Tous les membres de la maison voient les cartes et les écrans.
 
 Zigbee est une extension livrée avec Rusty Home. Elle démarre seule quand un courtier est donné, et se met à jour avec lui. Un administrateur peut l'arrêter : ses appareils quittent la maison et gardent leur place sur le plan. Son programme `zigbee.wasm` est lu dans le dossier de `--extensions`, par défaut `extensions/target/wasm32-wasip2/release`.
 

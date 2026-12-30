@@ -49,6 +49,19 @@ webpki-roots = "1"
 [profile.release]
 strip = true
 
+# Sans cela, compiler une extension pendant les essais prend vingt secondes.
+[profile.dev.package.cranelift-codegen]
+opt-level = 2
+
+[profile.dev.package.regalloc2]
+opt-level = 2
+
+[profile.dev.package.wasmparser]
+opt-level = 2
+
+[profile.dev.package.wasmtime-internal-cranelift]
+opt-level = 2
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 missing_docs = "warn"
