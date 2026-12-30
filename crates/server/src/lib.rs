@@ -18,7 +18,7 @@ pub use api::{Api, router};
 pub use backups::{Backups, back_up_nightly, finish_restore};
 pub use extensions::Site;
 pub use hub::Hub;
-pub use rusty_home_extension::{Broker, Kept, compile};
+pub use rusty_home_extension::{Broker, Kept, MatterServer, compile};
 pub use source::{real, simulate};
 pub use store::{Store, StoreError, private_file};
 pub use tls::{Certificate, own_certificate};

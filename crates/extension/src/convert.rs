@@ -174,6 +174,7 @@ impl From<link::Request> for types::Wish {
     fn from(request: link::Request) -> Self {
         match request {
             link::Request::Open(open) => Self::Open(open),
+            link::Request::Add(code) => Self::Add(code.as_str().to_owned()),
             link::Request::Rename { address, name } => Self::Rename(types::Renaming { address, name }),
             link::Request::Remove { address, force } => Self::Remove(types::Removal { address, force }),
         }
@@ -187,6 +188,7 @@ impl From<provider::Failure> for link::RequestError {
             provider::Failure::UnknownNode => Self::UnknownNode,
             provider::Failure::InvalidName => Self::InvalidName,
             provider::Failure::NameTaken => Self::NameTaken,
+            provider::Failure::InvalidCode => Self::InvalidCode,
             provider::Failure::Refused => Self::Refused,
             provider::Failure::NoAnswer => Self::NoAnswer,
         }

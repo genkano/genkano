@@ -1,0 +1,18 @@
+[package]
+name = "matter"
+description = "Les appareils Matter, reliés par matterjs-server"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rusty-home-kit = { workspace = true, features = ["model"] }
+rusty-home-link.workspace = true
+rusty-home-matter.workspace = true
+rusty-home-model.workspace = true
+
+[lints]
+workspace = true

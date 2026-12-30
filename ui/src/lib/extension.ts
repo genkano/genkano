@@ -100,6 +100,20 @@ export function rightsOf({ permissions, granted }: Extension): Rights[] {
 			() => true
 		),
 		{
+			title: 'Piloter par le serveur Matter',
+			rights: permissions.matter
+				? [
+						{
+							key: 'matter',
+							text: 'tous les appareils Matter, serrures comprises',
+							// Un accord donné par une version plus ancienne n'en dit rien.
+							fresh: known !== undefined && !known.matter,
+							serious: true
+						}
+					]
+				: []
+		},
+		{
 			title: 'Apporter',
 			rights: permissions.provide
 				? [
@@ -116,8 +130,8 @@ export function rightsOf({ permissions, granted }: Extension): Rights[] {
 }
 
 /** Ce qu'elle voit peut sortir de la maison. */
-export function leaks({ read, network, mqtt, place }: Permissions): boolean {
-	return (read.length > 0 || mqtt.length > 0 || place) && network.length > 0;
+export function leaks({ read, network, mqtt, matter, place }: Permissions): boolean {
+	return (read.length > 0 || mqtt.length > 0 || matter || place) && network.length > 0;
 }
 
 /** Les appareils que ces permissions concernent. */

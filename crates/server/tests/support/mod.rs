@@ -5,6 +5,8 @@
 #[path = "../../../extension/tests/support/mod.rs"]
 mod extensions;
 
+pub use extensions::shipped;
+
 use std::io::{BufRead, BufReader};
 use std::net::TcpListener;
 use std::path::PathBuf;
@@ -74,7 +76,7 @@ pub fn free_port() -> u16 {
 
 /// Lance le programme avec un courtier et l'extension Zigbee livrée.
 pub fn start_server(broker: u16, folder: &Folder, first: bool) -> (Running, String, String) {
-    let shipped = extensions::shipped("zigbee");
+    let shipped = shipped("zigbee");
     let sources = ["--zigbee2mqtt", &format!("127.0.0.1:{broker}"), "--extensions", shipped.to_str().unwrap()];
     start_server_with(&sources, folder, first)
 }

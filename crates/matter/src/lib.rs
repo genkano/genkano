@@ -1,17 +1,11 @@
-//! Appareils Matter de Rusty Home, reliés par matterjs-server, le serveur Matter
-//! de l'Open Home Foundation.
+//! Comprend matterjs-server, le serveur Matter de l'Open Home Foundation.
 //!
-//! [`connect`] ouvre la connexion et rend de quoi envoyer des commandes et
-//! recevoir les changements. La connexion se rétablit seule.
+//! [`Controller`] lit ses messages et prépare ceux qu'il attend, sans toucher au
+//! réseau. L'extension `extensions/matter` le relie à la maison.
 
 mod buttons;
-mod client;
 mod controller;
 mod network;
 mod units;
 
-pub use client::{Config, Matter, connect};
-pub use network::{Code, Network, Request};
-
-/// Un changement venu du serveur Matter.
-pub type Update = rusty_home_link::Update<Network>;
+pub use controller::{Controller, Output};

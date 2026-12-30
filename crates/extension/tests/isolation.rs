@@ -10,7 +10,7 @@ use rusty_home_extension::{
     Card, CardId, Devices, Extension, Failure, Grant, Health, House, LoadError, Refusal, Runtime, SeenDevice, SeenRoom,
     Setup,
 };
-use rusty_home_link::{Network, Update};
+use rusty_home_link::Update;
 use rusty_home_model::{
     Capability, Celsius, Command, DeviceId, DeviceStates, Event, EventKind, Percent, RoomId, State,
 };
@@ -69,7 +69,7 @@ impl House for SmallHouse {
         *self.cards.lock().unwrap() = cards;
     }
 
-    fn update(&self, _: Update<Network>) {}
+    fn update(&self, _: Update) {}
 
     fn saved(&self) -> Vec<u8> {
         self.memory.lock().unwrap().clone()
@@ -106,7 +106,7 @@ impl Trial {
         let extension = Extension::spawn(
             runtime.clone(),
             program,
-            Setup { grant, broker: None, prefix: "essai:".into() },
+            Setup { grant, broker: None, matter: None, prefix: "essai:".into() },
             house.clone(),
         )
         .unwrap();
@@ -171,7 +171,7 @@ async fn an_extension_sees_and_does_only_what_was_accepted() {
     assert_eq!(trial.answer("capabilities").await, 4);
     assert_eq!(trial.answer("states").await, 1);
     assert_eq!(trial.answer("refusals").await, 5);
-    assert_eq!(trial.answer("provide").await, 3);
+    assert_eq!(trial.answer("provide").await, 4);
     assert_eq!(trial.answer("outside").await, 0);
     // 48,8566° est arrondi à 48,9°.
     assert_eq!(trial.answer("place").await, 89);

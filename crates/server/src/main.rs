@@ -11,8 +11,8 @@ use axum::serve::ListenerExt;
 use axum_server::accept::NoDelayAcceptor;
 use axum_server::tls_rustls::{RustlsAcceptor, RustlsConfig};
 use rusty_home_server::{
-    Accounts, Api, Backups, Broker, Certificate, Kept, Site, Store, back_up_nightly, compile, finish_restore,
-    own_certificate, private_file, real, router, simulate,
+    Accounts, Api, Backups, Broker, Certificate, Kept, MatterServer, Site, Store, back_up_nightly, compile,
+    finish_restore, own_certificate, private_file, real, router, simulate,
 };
 use tokio::net::{TcpListener, TcpStream};
 
@@ -198,7 +198,7 @@ async fn run(options: Options) -> Result<End, Box<dyn Error>> {
         let credentials = std::env::var("MQTT_USERNAME").ok().zip(std::env::var("MQTT_PASSWORD").ok());
         Broker { host, port, credentials }
     });
-    let matter = options.matter.clone().map(|(host, port)| rusty_home_matter::Config { host, port });
+    let matter = options.matter.clone().map(|(host, port)| MatterServer { host, port });
     let (hub, accounts, backups) = if broker.is_none() && matter.is_none() {
         (simulate()?, None, None)
     } else {
@@ -212,8 +212,8 @@ async fn run(options: Options) -> Result<End, Box<dyn Error>> {
         let folder = private_folder(&options.data.with_extension("cache"))?;
         let compiler = std::env::current_exe().ok().map(|program| (program, COMPILE.to_owned()));
         let kept = Some(Kept { folder, compiler });
-        let site = Site { broker, shipped: options.extensions.clone(), kept };
-        (real(matter, Arc::clone(&store), site)?, Some(Arc::new(Accounts::new(store)?)), Some(backups))
+        let site = Site { broker, matter, shipped: options.extensions.clone(), kept };
+        (real(Arc::clone(&store), site)?, Some(Arc::new(Accounts::new(store)?)), Some(backups))
     };
     let certificate = certificate(&options, accounts.is_some())?;
 

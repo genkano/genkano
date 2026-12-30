@@ -3,26 +3,28 @@
 //! Une connexion annonce des [`Update`], décrit ses appareils physiques avec des
 //! [`Node`] et suit ses commandes avec [`Commands`].
 
+mod code;
 mod commands;
 mod network;
 mod node;
 
 use std::fmt;
 
+pub use code::Code;
 pub use commands::Commands;
 pub use network::{Network, Request};
 pub use node::{Health, Node, Progress};
 use rusty_home_model::{Device, Event};
 
-/// Un changement venu d'une connexion. `N` décrit son réseau.
+/// Un changement venu d'une connexion.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Update<N> {
+pub enum Update {
     /// Les appareils sont joignables (`true`) ou non (`false`).
     Online(bool),
     /// La liste complète des appareils, à la connexion puis à chaque changement.
     Devices(Vec<Device>),
     /// Le réseau, à la connexion puis à chaque changement.
-    Network(N),
+    Network(Network),
     /// Un changement sur un appareil.
     Event(Event),
 }

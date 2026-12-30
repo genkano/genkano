@@ -8,6 +8,7 @@ Une extension est un crate Rust compilé en WebAssembly. Elle voit la maison à 
 | --- | --- |
 | `window-heating` | Baisse le chauffage d'une pièce à 7 °C quand sa fenêtre reste ouverte plus d'une minute, puis remet la température d'avant. La fenêtre et le radiateur doivent être placés dans la même pièce du plan. |
 | `zigbee` | Livrée avec Rusty Home : relie les appareils de Zigbee2MQTT. Elle montre comment apporter des appareils. |
+| `matter` | Livrée avec Rusty Home : relie les appareils de matterjs-server. |
 | `heat-shield` | Ferme les volets à 10 % une fois par jour, quand il fait déjà 24 °C et que la météo annonce 28 °C ou plus. Elle ne les rouvre pas. L'endroit de la maison doit être réglé. |
 
 Une personne garde le dernier mot : un chauffage réglé à la main ou un volet rouvert n'est pas changé de nouveau.
@@ -52,6 +53,7 @@ Copier `window-heating`, l'ajouter aux `members` de `Cargo.toml`, puis changer t
 | `network` | Les serveurs qu'elle peut joindre, comme `https://api.example.com` |
 | `place` | L'endroit de la maison, arrondi à 0,1 degré |
 | `mqtt` | Les sujets du courtier MQTT qu'elle peut suivre et écrire, comme `zigbee2mqtt/#`, 10 au plus |
+| `matter` | Avec `true`, elle peut parler au serveur Matter de la maison, donc à tous ses appareils |
 | `provide` | Avec `true`, elle peut apporter ses propres appareils |
 
 `src/lib.rs` : le programme.
@@ -107,6 +109,8 @@ Avec la permission `provide`, une extension relie des appareils que Rusty Home n
 - `Event::Ordered` apporte une commande. Répondre par `provider::sent` avec la valeur attendue, ou par `provider::failed`, dans les 10 secondes. Rusty Home attend ensuite cette valeur, et fait échouer la commande si elle n'arrive pas ou si l'extension tombe.
 
 Avec la permission `mqtt`, l'extension parle au courtier de la maison sans en connaître le mot de passe. `Event::Broker(true)` annonce qu'il est joint : c'est le moment d'appeler `mqtt::subscribe`, à chaque fois. Les messages arrivent dans `Event::Message`.
+
+Avec la permission `matter`, elle parle au serveur Matter en JSON, sans en connaître l'adresse. `Event::Matter(true)` annonce qu'il est joint, ses messages arrivent dans `Event::MatterMessage`, et `matter::send` lui en envoie. Un message reçu fait 8 Mo au plus : lire celui d'une grande maison appareil par appareil, comme `crates/matter`, pour tenir dans les 32 Mo.
 
 `crates/extension/wit/extension.wit` décrit toute l'interface. Les températures sont en dixièmes de degré.
 

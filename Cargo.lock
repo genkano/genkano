@@ -2010,6 +2010,7 @@ dependencies = [
 name = "rusty-home-extension"
 version = "0.1.0"
 dependencies = [
+ "futures-util",
  "rcgen",
  "reqwest",
  "ring",
@@ -2023,6 +2024,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tokio-rustls",
+ "tokio-tungstenite 0.30.0",
  "tracing",
  "wasmparser",
  "wasmtime",
@@ -2042,15 +2044,10 @@ dependencies = [
 name = "rusty-home-matter"
 version = "0.1.0"
 dependencies = [
- "futures-util",
  "rusty-home-link",
  "rusty-home-model",
  "serde",
  "serde_json",
- "tokio",
- "tokio-tungstenite 0.30.0",
- "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]
@@ -2079,7 +2076,6 @@ dependencies = [
  "rusty-home-automation",
  "rusty-home-extension",
  "rusty-home-link",
- "rusty-home-matter",
  "rusty-home-model",
  "rusty-home-sim",
  "serde",

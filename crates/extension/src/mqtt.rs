@@ -24,7 +24,6 @@ const MAX_MESSAGE: usize = 8 * 1024 * 1024;
 const OUTGOING: usize = 4096;
 /// Un courtier qui se tait deux fois plus longtemps est considéré comme coupé.
 const KEEP_ALIVE: Duration = Duration::from_secs(5);
-const INCOMING: usize = 256;
 const MAX_FILTER: usize = 200;
 
 /// Ce n'est pas un sujet MQTT.
@@ -119,7 +118,7 @@ impl Drop for Connection {
 impl Connection {
     /// Joint le courtier, et recommence aussi longtemps qu'il le faut. `name`
     /// est unique sur le courtier.
-    pub(crate) fn open(broker: Broker, name: String) -> (Self, mpsc::Receiver<types::Event>) {
+    pub(crate) fn open(broker: Broker, name: String, sender: mpsc::Sender<types::Event>) -> Self {
         let mut options = MqttOptions::new(name, broker.host, broker.port);
         options.set_keep_alive(KEEP_ALIVE).set_max_packet_size(MAX_PACKET, MAX_PACKET);
         if let Some((username, password)) = broker.credentials {
@@ -130,8 +129,7 @@ impl Connection {
         let mut network = NetworkOptions::new();
         network.set_tcp_nodelay(true);
         events.set_network_options(network);
-        let (sender, received) = mpsc::channel(INCOMING);
-        (Self { client, online: false, task: tokio::spawn(listen(events, sender)) }, received)
+        Self { client, online: false, task: tokio::spawn(listen(events, sender)) }
     }
 
     /// Retient l'état annoncé à l'extension.

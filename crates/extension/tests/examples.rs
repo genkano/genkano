@@ -10,7 +10,7 @@ use std::time::Duration;
 use rusty_home_extension::{
     Card, CardId, Devices, Extension, Grant, Health, House, Program, Refusal, Runtime, SeenDevice, SeenRoom, Setup,
 };
-use rusty_home_link::{Network, Update};
+use rusty_home_link::Update;
 use rusty_home_model::{Celsius, Command, DeviceId, DeviceStates, Event, EventKind, Percent, RoomId, State};
 use support::{built, replaced};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -95,7 +95,7 @@ impl House for Rooms {
         *self.cards.lock().unwrap() = cards;
     }
 
-    fn update(&self, _: Update<Network>) {}
+    fn update(&self, _: Update) {}
 
     fn saved(&self) -> Vec<u8> {
         self.memory.lock().unwrap().clone()
@@ -109,7 +109,7 @@ impl House for Rooms {
 async fn start(runtime: &Runtime, program: &Program, house: &Arc<Rooms>) -> Extension {
     let grant = Grant { permissions: program.manifest().permissions().clone(), devices: Devices::All };
     let house: Arc<dyn House> = Arc::<Rooms>::clone(house);
-    let setup = Setup { grant, broker: None, prefix: String::new() };
+    let setup = Setup { grant, broker: None, matter: None, prefix: String::new() };
     let extension = Extension::spawn(runtime.clone(), program.clone(), setup, house).unwrap();
     extension.health().wait_for(|health| *health == Health::Running).await.unwrap();
     extension

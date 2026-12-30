@@ -24,7 +24,6 @@ futures-util = { version = "0.3", default-features = false, features = ["sink"] 
 rusty-home-extension = { path = "crates/extension" }
 rusty-home-automation = { path = "crates/automation" }
 rusty-home-link = { path = "crates/link" }
-rusty-home-matter = { path = "crates/matter" }
 rusty-home-model = { path = "crates/model" }
 rusty-home-sim = { path = "crates/sim" }
 rusqlite = { version = "0.44", features = ["backup", "bundled"] }

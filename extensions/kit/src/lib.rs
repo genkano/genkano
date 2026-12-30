@@ -106,6 +106,13 @@ pub mod mqtt {
     pub use crate::bindings::rusty_home::extension::mqtt::{Refusal, publish, subscribe};
 }
 
+/// Le serveur Matter de la maison. Ses messages arrivent dans
+/// [`Event::MatterMessage`](crate::Event::MatterMessage), après
+/// [`Event::Matter`](crate::Event::Matter).
+pub mod matter {
+    pub use crate::bindings::rusty_home::extension::matter::{Refusal, send};
+}
+
 /// Le journal de Rusty Home.
 pub mod log {
     use crate::bindings::rusty_home::extension::host::{Level, log};
