@@ -713,7 +713,7 @@ json_lines() { tr ',{' '\n\n' <"$WORK/release.json"; }
 find_release() {
     find_token
     github "$API/repos/$REPOSITORY/releases/latest" application/vnd.github+json "$WORK/release.json" ||
-        die "aucune version publiée trouvée. Le dépôt est privé : se connecter avec « gh auth login », ou définir GITHUB_TOKEN."
+        die "aucune version publiée trouvée : vérifier la connexion à Internet, ou réessayer plus tard."
     RELEASE=$(json_lines | sed -n 's/^ *"tag_name": *"v\{0,1\}\([^"]*\)".*/\1/p' | head -n 1)
     [ -n "$RELEASE" ] || die "réponse de GitHub illisible"
 }
