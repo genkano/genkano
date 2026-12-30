@@ -63,7 +63,7 @@ La maison simulée s'ouvre sur http://127.0.0.1:8420. Pour relier de vrais appar
 
 ```sh
 rustup target add wasm32-wasip2
-cargo build --release -p zigbee --target wasm32-wasip2 --manifest-path extensions/Cargo.toml
+cargo build --release -p zigbee -p matter --target wasm32-wasip2 --manifest-path extensions/Cargo.toml
 cargo run --release -p rusty-home-server -- --zigbee2mqtt adresse-du-courtier
 ```
 
@@ -143,14 +143,14 @@ cargo run -p rusty-home-sim -- events 50
 | Dossier | Contenu |
 | --- | --- |
 | `crates/automation` | Moteur d'automatisations, sans horloge ni réseau : déclencheurs, conditions, actions, délais, modes, horaires, soleil et scènes |
-| `crates/extension` | Extensions WebAssembly : interface (`wit/extension.wit`), permissions, isolation et relance, connexion MQTT et appareils qu'elles apportent |
+| `crates/extension` | Extensions WebAssembly : interface (`wit/extension.wit`), permissions, isolation et relance, connexions MQTT et Matter, appareils qu'elles apportent |
 | `crates/link` | Ce que partagent Zigbee et Matter : changements, appareils physiques, santé et suivi des commandes |
-| `crates/matter` | Connexion à matterjs-server : appareils, ponts, valeurs, commandes, ajout et retrait, reconnexion |
+| `crates/matter` | Ce que dit matterjs-server : appareils, ponts, valeurs, commandes, ajout et retrait. L'extension `extensions/matter` le relie à la maison |
 | `crates/model` | Plan, pièces, appareils, capacités, états, commandes et événements |
 | `crates/server` | Programme `rusty-home` : état de la maison, comptes, sauvegarde SQLite, historique, connexion chiffrée, API `/api/v1` et interface |
 | `crates/sim` | Maison simulée de 20 pièces et 549 entités, toujours identique pour une même graine |
 | `crates/zigbee` | Ce que dit Zigbee2MQTT : appareils, valeurs, commandes, ajout et retrait, santé du réseau. L'extension `extensions/zigbee` le relie à la maison |
-| `extensions` | Kit Rust pour écrire une extension, l'extension Zigbee livrée, et deux exemples : chauffage et fenêtres, volets et chaleur |
+| `extensions` | Kit Rust pour écrire une extension, les extensions Zigbee et Matter livrées, et deux exemples : chauffage et fenêtres, volets et chaleur |
 | `installer` | Installateur, commande `rusty-homectl`, création des archives et version de Zigbee2MQTT |
 | `ui` | Interface SvelteKit, composants UI SDK et système visuel Plan vivant |
 

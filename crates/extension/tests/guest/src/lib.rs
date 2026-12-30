@@ -5,6 +5,7 @@ use std::cell::Cell;
 use rusty_home::extension::cards::{Button, Card, Line, Refusal as Hidden, show};
 use rusty_home::extension::home::{devices, place, send, states};
 use rusty_home::extension::host::{Level, log, save, saved, wake_in};
+use rusty_home::extension::matter;
 use rusty_home::extension::mqtt;
 use rusty_home::extension::network::{Method, Refusal, Request, fetch};
 use rusty_home::extension::provider;
@@ -116,6 +117,7 @@ impl Guest for Trial {
                         provider::offer(&[]) == Err(provider::Refusal::NotAllowed),
                         mqtt::subscribe("a/#") == Err(mqtt::Refusal::NotAllowed),
                         mqtt::publish("a/b", b"1") == Err(mqtt::Refusal::NotAllowed),
+                        matter::send("{}") == Err(matter::Refusal::NotAllowed),
                     ];
                     answer(refused.into_iter().filter(|refused| *refused).count());
                 }
@@ -146,7 +148,12 @@ impl Guest for Trial {
                 }
                 _ => {}
             },
-            Event::Broker(_) | Event::Message(_) | Event::Ordered(_) | Event::Asked(_) => {}
+            Event::Broker(_)
+            | Event::Message(_)
+            | Event::Matter(_)
+            | Event::MatterMessage(_)
+            | Event::Ordered(_)
+            | Event::Asked(_) => {}
         }
     }
 }

@@ -7,9 +7,12 @@ use serde_json::{Value, json};
 const OPEN_S: u32 = 254;
 const NAME_MAX: usize = 100;
 
-/// Le sujet, sous `bridge/request/`, et le contenu d'une demande.
-pub(crate) fn message(request: &Request, transaction: &str) -> (&'static str, Value) {
-    match request {
+/// Le sujet, sous `bridge/request/`, et le contenu d'une demande. Rien pour ce
+/// que Zigbee ne sait pas faire.
+pub(crate) fn message(request: &Request, transaction: &str) -> Option<(&'static str, Value)> {
+    Some(match request {
+        // Un appareil Zigbee entre sans code, quand le réseau est ouvert.
+        Request::Add(_) => return None,
         Request::Open(open) => {
             ("permit_join", json!({"time": if *open { OPEN_S } else { 0 }, "transaction": transaction}))
         }
@@ -19,7 +22,7 @@ pub(crate) fn message(request: &Request, transaction: &str) -> (&'static str, Va
         Request::Remove { address, force } => {
             ("device/remove", json!({"id": address, "force": force, "transaction": transaction}))
         }
-    }
+    })
 }
 
 /// Un appareil sur pile peut mettre longtemps à répondre à un retrait.

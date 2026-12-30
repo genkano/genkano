@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["heat-shield", "kit", "window-heating", "zigbee"]
+members = ["heat-shield", "kit", "matter", "window-heating", "zigbee"]
 
 [workspace.package]
 version = "0.1.0"
@@ -10,6 +10,7 @@ publish = false
 [workspace.dependencies]
 rusty-home-kit = { path = "kit" }
 rusty-home-link = { path = "../crates/link" }
+rusty-home-matter = { path = "../crates/matter" }
 rusty-home-model = { path = "../crates/model" }
 rusty-home-zigbee = { path = "../crates/zigbee" }
 serde = { version = "1", features = ["derive"] }

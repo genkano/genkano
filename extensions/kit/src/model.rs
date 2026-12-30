@@ -24,7 +24,7 @@ impl From<model::Device> for provider::Offered {
 
 impl From<link::Network> for provider::Network {
     fn from(network: link::Network) -> Self {
-        let link::Network { open_until_ms, availability, nodes } = network;
+        let link::Network { open_until_ms, availability, bluetooth, nodes } = network;
         let nodes = nodes.into_iter().map(|node| provider::Node {
             address: node.address,
             name: node.name,
@@ -44,17 +44,20 @@ impl From<link::Network> for provider::Network {
                 weak_link: node.health.weak_link,
             },
         });
-        Self { open_until_ms, availability, nodes: nodes.collect() }
+        Self { open_until_ms, availability, bluetooth, nodes: nodes.collect() }
     }
 }
 
-impl From<types::Wish> for link::Request {
-    fn from(wish: types::Wish) -> Self {
-        match wish {
+impl TryFrom<types::Wish> for link::Request {
+    type Error = link::RequestError;
+
+    fn try_from(wish: types::Wish) -> Result<Self, link::RequestError> {
+        Ok(match wish {
+            types::Wish::Add(code) => Self::Add(link::Code::new(&code)?),
             types::Wish::Open(open) => Self::Open(open),
             types::Wish::Rename(types::Renaming { address, name }) => Self::Rename { address, name },
             types::Wish::Remove(types::Removal { address, force }) => Self::Remove { address, force },
-        }
+        })
     }
 }
 
@@ -65,7 +68,8 @@ impl From<link::RequestError> for provider::Failure {
             link::RequestError::UnknownNode => Self::UnknownNode,
             link::RequestError::InvalidName => Self::InvalidName,
             link::RequestError::NameTaken => Self::NameTaken,
-            link::RequestError::InvalidCode | link::RequestError::Refused => Self::Refused,
+            link::RequestError::InvalidCode => Self::InvalidCode,
+            link::RequestError::Refused => Self::Refused,
             link::RequestError::NoAnswer => Self::NoAnswer,
         }
     }

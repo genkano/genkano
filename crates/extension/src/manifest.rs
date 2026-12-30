@@ -87,6 +87,8 @@ pub struct Permissions {
     /// Absents des accords donnés avant l'interface 0.5.
     mqtt: BTreeSet<Filter>,
     provide: bool,
+    /// Absent des accords donnés avant l'interface 0.6.
+    matter: bool,
 }
 
 #[derive(Deserialize)]
@@ -104,13 +106,15 @@ struct RawPermissions {
     mqtt: BTreeSet<Filter>,
     #[serde(default)]
     provide: bool,
+    #[serde(default)]
+    matter: bool,
 }
 
 impl TryFrom<RawPermissions> for Permissions {
     type Error = InvalidManifest;
 
     fn try_from(raw: RawPermissions) -> Result<Self, InvalidManifest> {
-        let RawPermissions { read, control, network, place, mqtt, provide } = raw;
+        let RawPermissions { read, control, network, place, mqtt, provide, matter } = raw;
         if network.len() > MAX_ADDRESSES {
             return Err(InvalidManifest::TooManyAddresses);
         }
@@ -119,7 +123,7 @@ impl TryFrom<RawPermissions> for Permissions {
         }
         match control.iter().find(|capability| !controllable(**capability)) {
             Some(&capability) => Err(InvalidManifest::NotControllable(capability)),
-            None => Ok(Self { read, control, network, place, mqtt, provide }),
+            None => Ok(Self { read, control, network, place, mqtt, provide, matter }),
         }
     }
 }
@@ -181,10 +185,16 @@ impl Permissions {
         self.provide
     }
 
+    /// Le droit de parler au serveur Matter de la maison.
+    pub fn matter(&self) -> bool {
+        self.matter
+    }
+
     /// Tout ce qui est demandé ici est déjà permis par `other`.
     pub fn within(&self, other: &Self) -> bool {
         self.place <= other.place
             && self.provide <= other.provide
+            && self.matter <= other.matter
             && self.mqtt.is_subset(&other.mqtt)
             && self.read.is_subset(&other.read)
             && self.control.is_subset(&other.control)

@@ -6,11 +6,12 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep, sleep_until};
 
+use crate::matter::Connection as MatterConnection;
 use crate::mqtt::Connection;
 use crate::provider::Provider;
-use crate::runtime::Instance;
 use crate::runtime::bindings::rusty_home::extension::types;
-use crate::{Broker, CardId, Courier, Failure, Grant, House, Program, Runtime};
+use crate::runtime::{Connections, Instance};
+use crate::{Broker, CardId, Courier, Failure, Grant, House, MatterServer, Program, Runtime};
 
 /// Évènements gardés pour une extension lente. Au-delà, elle en perd.
 const BACKLOG: usize = 256;
@@ -55,6 +56,8 @@ pub struct Setup {
     pub grant: Grant,
     /// Le courtier MQTT, si la maison en a un.
     pub broker: Option<Broker>,
+    /// Le serveur Matter, si la maison en a un.
+    pub matter: Option<MatterServer>,
     /// Le début des identifiants de ses propres appareils.
     pub prefix: String,
 }
@@ -72,7 +75,7 @@ impl Extension {
     ///
     /// Rend `None` si elle demande plus que ce qui a été accepté.
     pub fn spawn(runtime: Runtime, program: Program, setup: Setup, house: Arc<dyn House>) -> Option<Self> {
-        let Setup { grant, broker, prefix } = setup;
+        let Setup { grant, broker, matter, prefix } = setup;
         let manifest = program.manifest();
         if !manifest.permissions().within(&grant.permissions) {
             return None;
@@ -82,10 +85,11 @@ impl Extension {
         let label: Arc<str> = Arc::from(manifest.id().as_str());
         let provider = Arc::new(Provider::new(Arc::clone(&house), prefix));
         let broker = broker.filter(|_| !grant.permissions.mqtt().is_empty());
+        let matter = matter.filter(|_| grant.permissions.matter());
         let (events, received) = mpsc::channel(BACKLOG);
         let (report, health) = watch::channel(Health::Starting);
         let courier = Courier { provider: Arc::clone(&provider), events };
-        let life = Life { runtime, program, label, grant: Arc::clone(&grant), house, provider, broker, report };
+        let life = Life { runtime, program, label, grant: Arc::clone(&grant), house, provider, broker, matter, report };
         Some(Self { grant, courier, health, task: tokio::spawn(life.run(received)) })
     }
 
@@ -133,6 +137,7 @@ struct Life {
     house: Arc<dyn House>,
     provider: Arc<Provider>,
     broker: Option<Broker>,
+    matter: Option<MatterServer>,
     report: watch::Sender<Health>,
 }
 
@@ -167,9 +172,14 @@ impl Life {
     async fn live(&self, events: &mut mpsc::Receiver<Incoming>) -> Result<(), Failure> {
         let (label, grant, house) = (Arc::clone(&self.label), Arc::clone(&self.grant), Arc::clone(&self.house));
         let name = format!("rusty-home-{label}");
-        let (broker, mut messages) = self.broker.clone().map(|broker| Connection::open(broker, name)).unzip();
+        // Sans connexion, l'expéditeur disparaît et rien n'est attendu.
+        let (sender, mut messages) = mpsc::channel(BACKLOG);
+        let broker = self.broker.clone().map(|broker| Connection::open(broker, name, sender.clone()));
+        let matter = self.matter.clone().map(|server| MatterConnection::open(server, sender));
+        let connections = Connections { broker, matter };
         let provider = Arc::clone(&self.provider);
-        let mut instance: Instance = self.runtime.launch(&self.program, label, grant, house, provider, broker).await?;
+        let mut instance: Instance =
+            self.runtime.launch(&self.program, label, grant, house, provider, connections).await?;
         self.report.send_replace(Health::Running);
         let mut clock = interval(CLOCK);
         clock.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -182,19 +192,11 @@ impl Life {
                     Some(Incoming::Direct(event)) => instance.direct(event).await?,
                     None => return Ok(()),
                 },
-                Some(event) = next(&mut messages) => instance.direct(event).await?,
+                Some(event) = messages.recv() => instance.direct(event).await?,
                 _ = clock.tick(), if self.provider.is_waiting() => self.provider.tick(),
                 Some(answer) = instance.answer() => instance.answered(answer).await?,
                 () = sleep_until(wake.unwrap_or_else(Instant::now)), if wake.is_some() => instance.timer().await?,
             }
         }
-    }
-}
-
-/// Le prochain message du courtier, ou rien sans courtier.
-async fn next(messages: &mut Option<mpsc::Receiver<types::Event>>) -> Option<types::Event> {
-    match messages {
-        Some(messages) => messages.recv().await,
-        None => None,
     }
 }

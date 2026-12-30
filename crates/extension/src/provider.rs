@@ -22,8 +22,10 @@ const MAX_ACTIONS: usize = 200;
 const MAX_TEXT: usize = 200;
 /// Le temps laissé à l'extension pour envoyer une commande.
 const ORDER_MS: u64 = 10_000;
-/// Une extension a ses propres délais, plus courts : celui-ci couvre un oubli.
+/// Une extension a ses propres délais, plus courts : ceux-ci couvrent un oubli.
+/// Un appareil ajouté avec un code peut prendre trois minutes.
 const ANSWER_TIME: Duration = Duration::from_secs(70);
+const ADD_TIME: Duration = Duration::from_secs(190);
 const STOPPED: &str = "l'extension qui relie cet appareil est arrêtée";
 
 /// Les appareils d'une extension et ce qui attend une réponse.
@@ -252,10 +254,10 @@ impl Provider {
             })
         };
         let nodes = network.nodes.into_iter().map(node).collect::<Result<_, _>>()?;
-        let provider::Network { open_until_ms, availability, .. } = network;
+        let provider::Network { open_until_ms, availability, bluetooth, .. } = network;
         let mut known = self.known();
         if !known.retired {
-            known.network = Network { open_until_ms, availability, nodes };
+            known.network = Network { open_until_ms, availability, bluetooth, nodes };
             self.house.update(Update::Network(known.network.clone()));
         }
         Ok(())
@@ -339,9 +341,10 @@ impl Courier {
             known.asks.insert(id, asker);
             (id, answered)
         };
+        let time = if matches!(request, Request::Add(_)) { ADD_TIME } else { ANSWER_TIME };
         let ask = types::Event::Asked(types::Ask { id, wish: request.into() });
         self.events.send(Incoming::Direct(ask)).await.map_err(|_| RequestError::Offline)?;
-        match timeout(ANSWER_TIME, answered).await {
+        match timeout(time, answered).await {
             Ok(answer) => answer.unwrap_or(Err(RequestError::Offline)),
             Err(_) => Err(RequestError::NoAnswer),
         }
@@ -362,10 +365,10 @@ mod tests {
 
     /// Garde ce que l'extension annonce.
     #[derive(Default)]
-    struct Notebook(Mutex<Vec<Update<Network>>>);
+    struct Notebook(Mutex<Vec<Update>>);
 
     impl Notebook {
-        fn read(&self) -> Vec<Update<Network>> {
+        fn read(&self) -> Vec<Update> {
             std::mem::take(&mut self.0.lock().unwrap())
         }
 
@@ -414,7 +417,7 @@ mod tests {
 
         fn show(&self, _: Vec<Card>) {}
 
-        fn update(&self, update: Update<Network>) {
+        fn update(&self, update: Update) {
             self.0.lock().unwrap().push(update);
         }
 
@@ -560,7 +563,7 @@ mod tests {
             })
             .collect();
         assert_eq!(ended, [1, 2]);
-        let gone = |update: &Update<Network>| {
+        let gone = |update: &Update| {
             matches!(update, Update::Event(Event { kind: EventKind::AvailabilityChanged(false), .. }))
         };
         assert_eq!(updates.iter().filter(|update| gone(update)).count(), 1);

@@ -1,7 +1,7 @@
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
-use rusty_home_link::{Network, Update};
+use rusty_home_link::Update;
 use rusty_home_model::{Capability, Command, DeviceId, DeviceStates, Event, EventKind, RoomId};
 use thiserror::Error;
 use tokio::task::JoinSet;
@@ -11,12 +11,13 @@ use wasmtime::{Engine, Store, StoreLimits, StoreLimitsBuilder, UpdateDeadline};
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
 use crate::kept::{self, Kept};
+use crate::matter::Connection as MatterConnection;
 use crate::mqtt::{Connection, Filter};
 use crate::network::{Prepared, client, public_roots};
 use crate::provider::Provider;
 use crate::signature::{self, Author};
 use crate::{Card, CardId, Grant, Manifest};
-use bindings::rusty_home::extension::{cards, home, host, mqtt, network, provider, types};
+use bindings::rusty_home::extension::{cards, home, host, matter, mqtt, network, provider, types};
 
 pub(crate) mod bindings {
     #![allow(missing_docs)]
@@ -45,7 +46,7 @@ const MAX_COMMANDS: u32 = 60;
 /// Demandes au réseau permises en une minute, et à la fois.
 const MAX_REQUESTS: u32 = 60;
 const MAX_WAITING: usize = 4;
-/// Messages MQTT permis en une minute : un par appareil à la connexion, et plus.
+/// Messages MQTT et Matter permis en une minute : un par appareil à la connexion, et plus.
 const MAX_PUBLISHED: u32 = 6_000;
 const MAX_PAYLOAD: usize = 64 * 1024;
 const MAX_SAVED: usize = 64 * 1024;
@@ -105,7 +106,7 @@ pub trait House: Send + Sync + 'static {
     /// Remplace les cartes que l'extension montre.
     fn show(&self, cards: Vec<Card>);
     /// Un changement des appareils que l'extension apporte, déjà vérifié.
-    fn update(&self, update: Update<Network>);
+    fn update(&self, update: Update);
 }
 
 /// L'extension ne peut pas être chargée.
@@ -210,7 +211,7 @@ impl Runtime {
         grant: Arc<Grant>,
         house: Arc<dyn House>,
         provider: Arc<Provider>,
-        broker: Option<Connection>,
+        connections: Connections,
     ) -> Result<Instance, Failure> {
         let limits = StoreLimitsBuilder::new()
             .memory_size(MAX_MEMORY)
@@ -236,7 +237,7 @@ impl Runtime {
             asked: 0,
             waiting: JoinSet::new(),
             provider,
-            broker,
+            connections,
             published: Budget::new(MAX_PUBLISHED),
         };
         let mut store = Store::new(&self.engine, guest);
@@ -303,8 +304,12 @@ impl Instance {
 
     /// Transmet un évènement qui ne concerne qu'elle.
     pub(crate) async fn direct(&mut self, event: types::Event) -> Result<(), Failure> {
-        if let Some(broker) = &mut self.store.data_mut().broker {
+        let connections = &mut self.store.data_mut().connections;
+        if let Some(broker) = &mut connections.broker {
             broker.seen(&event);
+        }
+        if let Some(matter) = &mut connections.matter {
+            matter.seen(&event);
         }
         self.handle(event).await
     }
@@ -348,6 +353,12 @@ fn shown(grant: &Grant, SeenDevice { id, name, room, capabilities }: SeenDevice)
     (!capabilities.is_empty()).then(|| types::Device { id: id.into(), name, room, capabilities })
 }
 
+/// Les connexions que l'hôte garde pour une extension, si elle y a droit.
+pub(crate) struct Connections {
+    pub(crate) broker: Option<Connection>,
+    pub(crate) matter: Option<MatterConnection>,
+}
+
 /// Ce que l'hôte garde pour une extension.
 pub(crate) struct Guest {
     label: Arc<str>,
@@ -365,7 +376,7 @@ pub(crate) struct Guest {
     /// Les demandes en cours. Elles s'arrêtent avec l'extension.
     waiting: JoinSet<types::Answer>,
     provider: Arc<Provider>,
-    broker: Option<Connection>,
+    connections: Connections,
     published: Budget,
 }
 
@@ -481,7 +492,8 @@ impl Guest {
         if !self.grant.permissions.mqtt().iter().any(|accepted| accepted.covers(&asked)) {
             return Err(mqtt::Refusal::NotAllowed);
         }
-        let broker = self.broker.as_ref().filter(|broker| broker.is_online()).ok_or(mqtt::Refusal::Offline)?;
+        let broker =
+            self.connections.broker.as_ref().filter(|broker| broker.is_online()).ok_or(mqtt::Refusal::Offline)?;
         Ok((broker, asked))
     }
 }
@@ -501,6 +513,18 @@ impl mqtt::Host for Guest {
             return Err(mqtt::Refusal::Invalid);
         }
         if broker.publish(topic, payload) { Ok(()) } else { Err(mqtt::Refusal::TooMany) }
+    }
+}
+
+impl matter::Host for Guest {
+    fn send(&mut self, message: String) -> Result<(), matter::Refusal> {
+        if !self.grant.permissions.matter() {
+            return Err(matter::Refusal::NotAllowed);
+        }
+        let server =
+            self.connections.matter.as_ref().filter(|server| server.is_online()).ok_or(matter::Refusal::Offline)?;
+        let fits = message.len() <= MAX_PAYLOAD && self.published.spend();
+        if fits && server.send(message) { Ok(()) } else { Err(matter::Refusal::TooMany) }
     }
 }
 

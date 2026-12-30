@@ -14,8 +14,7 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, delete, get, post, put};
 use rusty_home_extension::{CardId, ExtensionId, MAX_PROGRAM};
-use rusty_home_link::{Request, RequestError};
-use rusty_home_matter::{Code, Request as MatterRequest};
+use rusty_home_link::{Code, Request, RequestError};
 use rusty_home_model::{Capability, Command, DeviceId, Plan};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -377,11 +376,11 @@ impl Api {
     }
 
     /// Change le réseau Matter au nom d'un administrateur.
-    async fn request_matter(&self, headers: &HeaderMap, request: MatterRequest) -> Result<StatusCode, Refused> {
+    async fn request_matter(&self, headers: &HeaderMap, request: Request) -> Result<StatusCode, Refused> {
         self.visitor(headers).await?.admin()?;
         let no_network = || Refused(StatusCode::NOT_FOUND, "Cette maison n'a pas de réseau Matter.".into());
-        let matter = self.hub.matter().ok_or_else(no_network)?;
-        let adding = matches!(request, MatterRequest::Add(_));
+        let matter = self.hub.extensions.courier(&Source::Matter).ok_or_else(no_network)?;
+        let adding = matches!(request, Request::Add(_));
         matter.request(request).await.map_err(|error| matter_refusal(adding, error))?;
         Ok(StatusCode::NO_CONTENT)
     }
@@ -436,7 +435,7 @@ async fn add_matter(State(api): State<Api>, headers: HeaderMap, body: Bytes) -> 
     api.visitor(&headers).await?.admin()?;
     let Pairing { code } = read(&body)?;
     let code = Code::new(&code).map_err(|error| matter_refusal(true, error))?;
-    api.request_matter(&headers, MatterRequest::Add(code)).await
+    api.request_matter(&headers, Request::Add(code)).await
 }
 
 async fn rename_matter(
@@ -446,7 +445,7 @@ async fn rename_matter(
     body: Bytes,
 ) -> Result<StatusCode, Refused> {
     let NewName { name } = read(&body)?;
-    api.request_matter(&headers, MatterRequest::Rename { address, name }).await
+    api.request_matter(&headers, Request::Rename { address, name }).await
 }
 
 async fn remove_matter(
@@ -454,7 +453,7 @@ async fn remove_matter(
     UrlPath(address): UrlPath<String>,
     headers: HeaderMap,
 ) -> Result<StatusCode, Refused> {
-    api.request_matter(&headers, MatterRequest::Remove { address }).await
+    api.request_matter(&headers, Request::Remove { address, force: false }).await
 }
 
 /// Un élément enregistré et son numéro.

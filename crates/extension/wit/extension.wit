@@ -2,7 +2,7 @@
 ///
 /// Encore expérimental : cette interface peut changer tant que la version
 /// commence par 0. Une extension compilée pour une autre version est refusée.
-package rusty-home:extension@0.5.0;
+package rusty-home:extension@0.6.0;
 
 interface types {
     /// Ce qu'un appareil sait faire ou mesurer.
@@ -165,6 +165,9 @@ interface types {
     variant wish {
         /// Accueillir de nouveaux appareils, ou ne plus en accueillir.
         open(bool),
+        /// Ajouter un appareil avec son code d'association, qui l'ouvre à qui
+        /// le connaît : ne jamais l'écrire dans le journal.
+        add(string),
         rename(renaming),
         remove(removal),
     }
@@ -196,6 +199,10 @@ interface types {
         /// nouveau à chaque fois.
         broker(bool),
         message(message),
+        /// Le serveur Matter est joint, ou perdu.
+        matter(bool),
+        /// Un message du serveur Matter, en JSON.
+        matter-message(string),
         ordered(order),
         asked(ask),
     }
@@ -272,6 +279,8 @@ interface provider {
         open-until-ms: option<u64>,
         /// La présence des appareils est contrôlée.
         availability: bool,
+        /// Un appareil tout neuf peut être ajouté par Bluetooth.
+        bluetooth: bool,
         nodes: list<node>,
     }
 
@@ -290,6 +299,7 @@ interface provider {
         unknown-node,
         invalid-name,
         name-taken,
+        invalid-code,
         refused,
         no-answer,
     }
@@ -300,7 +310,8 @@ interface provider {
     reachable: func(online: bool);
     /// Ce qu'ils annoncent. Une valeur impossible est ignorée.
     tell: func(reports: list<report>);
-    /// Décrit le réseau. Rusty Home ne montre pour l'instant que celui de Zigbee.
+    /// Décrit le réseau. Rusty Home ne montre pour l'instant que ceux de Zigbee
+    /// et de Matter.
     describe: func(network: network) -> result<_, refusal>;
     /// La commande est partie, et l'appareil devrait annoncer cette valeur.
     sent: func(order: u64, expected: state);
@@ -327,6 +338,22 @@ interface mqtt {
     /// messages arrivent dans l'évènement `message`.
     subscribe: func(filter: string) -> result<_, refusal>;
     publish: func(topic: string, payload: list<u8>) -> result<_, refusal>;
+}
+
+/// Le serveur Matter de la maison, matterjs-server. Rusty Home garde la
+/// connexion, et la rétablit.
+interface matter {
+    enum refusal {
+        /// La permission n'a pas été acceptée.
+        not-allowed,
+        /// Le serveur n'est pas joint.
+        offline,
+        /// Trop de messages en une minute, ou un message de plus de 64 Ko.
+        too-many,
+    }
+
+    /// Envoie un message JSON. La réponse arrive dans l'évènement `matter-message`.
+    send: func(message: string) -> result<_, refusal>;
 }
 
 /// Ce que l'extension montre à toute la maison. Rusty Home dessine les cartes,
@@ -463,6 +490,7 @@ world extension {
     import cards;
     import home;
     import host;
+    import matter;
     import mqtt;
     import network;
     import provider;
