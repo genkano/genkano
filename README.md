@@ -50,6 +50,41 @@ curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.
   https://api.github.com/repos/vtalbot/rusty-home/contents/installer/install.sh | bash
 ```
 
+### Avec Docker
+
+`installer/container/compose.yaml` lance Rusty Home, Zigbee2MQTT et leur courtier, sur une machine Linux x86-64 ou ARM64. Copier ce fichier dans un dossier, écrire à côté le nom et le type de la clé Zigbee dans `.env` (le fichier compose explique lequel choisir), puis démarrer :
+
+```sh
+echo "COORDINATOR=$(ls /dev/serial/by-id/* | head -n 1)" >.env
+echo "ADAPTER=ember" >>.env
+docker compose up --detach
+docker compose logs rusty-home   # donne le code du premier compte
+```
+
+L'interface est sur `https://ADRESSE-DE-LA-MACHINE:8420`. La maison et ses copies sont dans le volume `rusty-home_home`. Pour mettre à jour : `docker compose pull && docker compose up --detach`.
+
+Avec un Zigbee2MQTT déjà en marche ailleurs, l'image suffit. Sans option, elle montre la maison simulée :
+
+```sh
+docker run --detach --name rusty-home --publish 8420:8420 --volume rusty-home:/data \
+  ghcr.io/vtalbot/rusty-home --zigbee2mqtt courtier.local:1883
+```
+
+### Avec le paquet Debian
+
+Pour Debian, Ubuntu et Raspberry Pi OS 64 bits, quand Zigbee2MQTT ou matterjs-server sont déjà installés. Télécharger le fichier `.deb` de la [dernière version](https://github.com/vtalbot/rusty-home/releases/latest), puis :
+
+```sh
+sudo apt install ./rusty-home-linux-*.deb
+sudoedit /etc/default/rusty-home      # relie la vraie maison et ouvre le réseau local
+sudo systemctl restart rusty-home
+sudo cat /var/lib/rusty-home/code     # code du premier compte
+```
+
+Installer le fichier d'une version plus récente met à jour sans toucher aux réglages. `apt remove` garde la maison, `apt purge` l'efface avec ses copies. Le paquet et `rusty-homectl` ne s'installent pas ensemble.
+
+L'image et les paquets paraissent avec chaque version, à partir de celle qui suit la 0.1.0.
+
 ## Essayer
 
 Avec Rust 1.100 et Node.js 22, ou plus récents :
@@ -157,7 +192,7 @@ cargo run -p rusty-home-sim -- events 50
 | `crates/sim` | Maison simulée de 20 pièces et 549 entités, toujours identique pour une même graine |
 | `crates/zigbee` | Ce que dit Zigbee2MQTT : appareils, valeurs, commandes, ajout et retrait, santé du réseau. L'extension `extensions/zigbee` le relie à la maison |
 | `extensions` | Kit Rust pour écrire une extension, les extensions livrées (Zigbee, Matter, Automatisations, Énergie, Historique), et deux exemples : chauffage et fenêtres, volets et chaleur |
-| `installer` | Installateur, commande `rusty-homectl`, création des archives et version de Zigbee2MQTT |
+| `installer` | Installateur, commande `rusty-homectl`, création des archives, image de conteneur, paquet Debian et version de Zigbee2MQTT |
 | `ui` | Interface SvelteKit, composants UI SDK et système visuel Plan vivant |
 
 Les distances du plan sont en centimètres et les températures en dixièmes de degré.
@@ -193,7 +228,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo test --workspace -- --ignored # avec Mosquitto, les paquets de l'essai Matter et la cible wasm32-wasip2
 cd ui && npm run lint && npm run check && npm test && npm run build
-shellcheck -s sh installer/*.sh
+shellcheck -s sh installer/*.sh installer/*/*.sh installer/debian/p*
 ```
 
 L'essai Matter, dans `crates/server/tests/matter.rs`, ajoute, pilote et retire des appareils virtuels avec le vrai matterjs-server. Il tourne aussi avec `--ignored`, une fois ses paquets installés :

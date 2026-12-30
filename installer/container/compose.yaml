@@ -1,0 +1,61 @@
+# Rusty Home, Zigbee2MQTT et leur courtier MQTT, sur une machine Linux avec Docker.
+#
+# 1. Trouver la clé Zigbee avec « ls /dev/serial/by-id/ », puis écrire dans un
+#    fichier .env à côté de celui-ci :
+#      COORDINATOR=/dev/serial/by-id/...
+#      ADAPTER=ember
+#    ember : puce Silicon Labs, comme Sonoff ZBDongle-E ou Home Assistant Connect ZBT-1.
+#    zstack : puce Texas Instruments, comme Sonoff ZBDongle-P. deconz : ConBee.
+#    Zigbee2MQTT ne devine pas ce type depuis un conteneur.
+# 2. docker compose up --detach
+# 3. Ouvrir https://ADRESSE-DE-LA-MACHINE:8420, avec le code du premier compte :
+#    docker compose logs rusty-home
+name: rusty-home
+
+services:
+  rusty-home:
+    image: ghcr.io/vtalbot/rusty-home:${VERSION:-latest}
+    command: ["--zigbee2mqtt", "mqtt"]
+    restart: unless-stopped
+    depends_on: [mqtt]
+    ports: ["8420:8420"]
+    volumes: ["home:/data"]
+    networks: [default, zigbee]
+
+  zigbee2mqtt:
+    image: koenkk/zigbee2mqtt:2.14.4
+    restart: unless-stopped
+    depends_on: [mqtt]
+    devices: ["${COORDINATOR:?écrire COORDINATOR dans .env}:/dev/coordinator"]
+    environment:
+      Z2M_ONBOARD_NO_SERVER: "1"
+      ZIGBEE2MQTT_CONFIG_MQTT_SERVER: mqtt://mqtt
+      ZIGBEE2MQTT_CONFIG_SERIAL_PORT: /dev/coordinator
+      ZIGBEE2MQTT_CONFIG_SERIAL_ADAPTER: ${ADAPTER:?écrire ADAPTER dans .env}
+      ZIGBEE2MQTT_CONFIG_FRONTEND_ENABLED: "false"
+      ZIGBEE2MQTT_CONFIG_AVAILABILITY_ENABLED: "true"
+    volumes: ["zigbee:/app/data"]
+    networks: [zigbee]
+
+  # Sans mot de passe : seuls les deux services au-dessus peuvent le joindre.
+  mqtt:
+    image: eclipse-mosquitto:2
+    restart: unless-stopped
+    configs: [{ source: mqtt, target: /mosquitto/config/mosquitto.conf }]
+    networks: [zigbee]
+
+configs:
+  mqtt:
+    content: |
+      listener 1883
+      allow_anonymous true
+      persistence false
+      set_tcp_nodelay true
+
+networks:
+  zigbee:
+    internal: true
+
+volumes:
+  home:
+  zigbee:
