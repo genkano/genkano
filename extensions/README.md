@@ -9,6 +9,8 @@ Une extension est un crate Rust compilé en WebAssembly. Elle voit la maison à 
 | `window-heating` | Baisse le chauffage d'une pièce à 7 °C quand sa fenêtre reste ouverte plus d'une minute, puis remet la température d'avant. La fenêtre et le radiateur doivent être placés dans la même pièce du plan. |
 | `zigbee` | Livrée avec Rusty Home : relie les appareils de Zigbee2MQTT. Elle montre comment apporter des appareils. |
 | `matter` | Livrée avec Rusty Home : relie les appareils de matterjs-server. |
+| `energy` | Livrée avec Rusty Home : l'écran Énergie. Elle montre comment décrire un écran avec un total, des barres et un classement. |
+| `history` | Livrée avec Rusty Home : l'écran Historique. Elle montre comment comparer des courbes. |
 | `heat-shield` | Ferme les volets à 10 % une fois par jour, quand il fait déjà 24 °C et que la météo annonce 28 °C ou plus. Elle ne les rouvre pas. L'endroit de la maison doit être réglé. |
 
 Une personne garde le dernier mot : un chauffage réglé à la main ou un volet rouvert n'est pas changé de nouveau.
@@ -51,6 +53,7 @@ Copier `window-heating`, l'ajouter aux `members` de `Cargo.toml`, puis changer t
 | `read` | Les valeurs que l'extension peut lire et suivre |
 | `control` | Les réglages qu'elle peut changer |
 | `network` | Les serveurs qu'elle peut joindre, comme `https://api.example.com` |
+| `history` | Avec `true`, le passé des valeurs de `read`, sur deux ans. Seules la température, l'humidité et la consommation sont gardées |
 | `place` | L'endroit de la maison, arrondi à 0,1 degré |
 | `mqtt` | Les sujets du courtier MQTT qu'elle peut suivre et écrire, comme `zigbee2mqtt/#`, 10 au plus |
 | `matter` | Avec `true`, elle peut parler au serveur Matter de la maison, donc à tous ses appareils |
@@ -99,6 +102,39 @@ if let Err(refusal) = cards::show(&[card]) {
 ```
 
 Un appui arrive dans `Event::Tapped`, avec l'identifiant de la carte et celui du bouton. `show` remplace toutes les cartes : 6 au plus, avec 8 lignes et 3 boutons chacune. Une ligne `important` est mise en couleur. Tous les membres de la maison voient les cartes et peuvent appuyer : ne pas y écrire un secret.
+
+## Montrer un écran
+
+Un écran s'annonce dans la fiche, et apparaît dans la navigation tant que l'extension est en marche. Trois au plus :
+
+```json
+"screens": [{ "id": "energy", "title": "Énergie", "icon": "energy", "needs": "consumption" }]
+```
+
+`icon` vaut `extension`, `energy` ou `history`. Avec `needs`, l'écran se cache dans une maison où aucun appareil ne donne cette valeur.
+
+Chaque fois qu'une personne l'ouvre ou change un réglage, `Event::Visited` arrive avec l'écran, les réglages choisis, l'heure et le fuseau de la personne. Répondre dans les 10 secondes :
+
+```rust
+fn handle(&mut self, event: Event) {
+    let Event::Visited(visit) = event else { return };
+    let period = screens::chosen(&visit, "period");
+    let page = describe(period);
+    if let Err(refusal) = screens::answer(visit.id, &page) {
+        log::warning(&format!("Écran refusé : {refusal:?}"));
+    }
+}
+```
+
+L'extension décrit, Rusty Home dessine. Une page contient des commandes (`Segments`, `Menu`, `Steps`, `Remove`) et des sections, avec du texte, un grand chiffre, des barres, un classement ou des courbes. Rusty Home choisit les couleurs, les échelles et la mise en page.
+
+- Une commande change des réglages, et chaque réglage est un petit texte gardé dans l'adresse de la page. Ne rien garder dans l'extension : plusieurs personnes regardent peut-être le même écran.
+- `settings` rend ce que l'extension a choisi elle-même, comme les premières courbes. L'interface le renvoie à la demande suivante, et l'écran ne change pas tout seul.
+- `history::measures` rend les courbes d'un appareil, par tranches d'au moins 5 minutes, et `history::energy` ce que chaque appareil a consommé entre des dates.
+- `clock::local` et `clock::day_start` donnent l'heure de la personne. `day_start` accepte un jour ou un mois qui déborde : le jour 0 est la veille du premier.
+- Tous les membres de la maison voient l'écran : ne pas y montrer un secret.
+
+`extensions/energy` et `extensions/history` sont des exemples complets.
 
 ## Apporter des appareils
 

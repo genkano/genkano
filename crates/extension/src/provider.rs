@@ -360,8 +360,11 @@ fn now_ms() -> u64 {
 mod tests {
     use rusty_home_model::{Capability, CommandStatus};
 
+    use std::ops::Range;
+
     use super::*;
     use crate::{Card, Refusal, SeenDevice};
+    use crate::{Gathered, HistoryError, Measure, Used};
 
     /// Garde ce que l'extension annonce.
     #[derive(Default)]
@@ -413,6 +416,14 @@ mod tests {
 
         fn send(&self, _: DeviceId, _: Command) -> Result<(), Refusal> {
             Err(Refusal::Busy)
+        }
+
+        fn measures(&self, _: DeviceId, _: Capability, _: Range<i64>, _: i64) -> Gathered<Measure> {
+            Box::pin(async { Err(HistoryError) })
+        }
+
+        fn energy(&self, _: Vec<i64>) -> Gathered<Used> {
+            Box::pin(async { Err(HistoryError) })
         }
 
         fn show(&self, _: Vec<Card>) {}

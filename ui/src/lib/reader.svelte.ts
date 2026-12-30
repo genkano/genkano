@@ -12,21 +12,31 @@ export class Reader<Wanted, Answer> {
 
 	#wanted: () => Wanted;
 	#addressOf: (wanted: Wanted) => string;
+	#again: ((wanted: Wanted, answer: Answer) => string) | undefined;
 
 	/** Change seulement avec la demande, pas à chaque valeur reçue. */
 	address = $derived.by(() => this.#addressOf(this.#wanted()));
 
-	constructor(wanted: () => Wanted, addressOf: (wanted: Wanted) => string) {
+	/** `again` donne l'adresse d'une relecture, si elle dépend de la réponse d'avant. */
+	constructor(
+		wanted: () => Wanted,
+		addressOf: (wanted: Wanted) => string,
+		again?: (wanted: Wanted, answer: Answer) => string
+	) {
 		this.#wanted = wanted;
 		this.#addressOf = addressOf;
+		this.#again = again;
 		$effect(() => {
 			const address = this.address;
 			let current = true;
+			let next = address;
 			const load = async () => {
 				try {
-					const answer = await read<Answer>(address);
+					const answer = await read<Answer>(next);
 					if (!current) return;
-					this.loaded = { wanted: this.#wanted(), address, answer };
+					const wanted = this.#wanted();
+					this.loaded = { wanted, address, answer };
+					next = this.#again?.(wanted, answer) ?? address;
 					this.failed = false;
 				} catch {
 					if (current) this.failed = true;

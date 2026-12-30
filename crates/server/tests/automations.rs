@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use futures_util::SinkExt;
-use rusty_home_server::{Accounts, Api, Store, router, simulate};
+use rusty_home_server::{Accounts, Api, Site, Store, router, simulate};
 use serde_json::{Value, json};
 use support::{Socket, http, open, wait_for};
 use tokio::net::TcpListener;
@@ -19,7 +19,7 @@ use tokio_tungstenite::tungstenite::Message;
 async fn start(accounts: Option<Arc<Accounts>>) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("ws://{}/api/v1/live", listener.local_addr().unwrap());
-    let api = Api { hub: simulate().unwrap(), accounts, backups: None, encrypted: false };
+    let api = Api { hub: simulate(Site::default()).unwrap(), accounts, backups: None, encrypted: false };
     let app = router(api, Path::new("absent")).into_make_service_with_connect_info::<SocketAddr>();
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     url

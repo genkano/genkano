@@ -185,10 +185,13 @@ export type ServerMessage =
 			matter: MatterNetwork | null;
 			theme: Theme;
 			cards: ExtensionCard[];
+			screens: ExtensionScreen[];
 	  } & Snapshot)
 	| { type: 'theme'; theme: Theme }
 	/** Toutes les cartes des extensions. */
 	| { type: 'cards'; cards: ExtensionCard[] }
+	/** Tous les écrans des extensions en marche. */
+	| { type: 'screens'; screens: ExtensionScreen[] }
 	| { type: 'network'; network: Network }
 	| { type: 'matter'; matter: MatterNetwork }
 	| { type: 'offline'; offline: Source[] }
@@ -235,12 +238,6 @@ export interface Curve {
 	step_s: number;
 	/** Début du point, puis valeurs la plus basse, moyenne et la plus haute. */
 	points: [at_s: number, low: number, mean: number, high: number][];
-}
-
-/** Réponse de `/api/v1/energy` : l'énergie d'un appareil pour chaque durée demandée. */
-export interface Used {
-	device: string;
-	joules: number[];
 }
 
 /** Une copie de la maison. */
@@ -385,6 +382,91 @@ export interface ExtensionCard {
 	buttons: { id: string; label: string }[];
 }
 
+/** Un écran d'une extension en marche, dans la navigation. */
+export interface ExtensionScreen {
+	extension: string;
+	/** Le nom de l'extension, écrit sur l'écran si elle n'est pas livrée. */
+	name: string;
+	shipped: boolean;
+	/** Unique dans l'extension. */
+	id: string;
+	title: string;
+	icon: 'extension' | 'energy' | 'history';
+	/** L'écran ne se montre que si un appareil donne cette valeur. */
+	needs: Capability | null;
+}
+
+/** L'unité d'une valeur : dixièmes de degré, pour cent, watts ou joules. */
+export type Unit = 'temperature' | 'humidity' | 'power' | 'energy';
+
+/** Les réglages d'un écran, gardés dans son adresse. */
+export type Settings = Record<string, string>;
+
+export interface ScreenChoice {
+	label: string;
+	setting: string;
+	value: string | null;
+	options: { value: string; label: string; group: string | null }[];
+	/** D'autres réglages qui changent avec celui-ci. */
+	also: Settings;
+}
+
+export type ScreenControl =
+	| ({ control: 'segments' } & ScreenChoice)
+	| ({ control: 'menu' } & ScreenChoice)
+	| {
+			control: 'steps';
+			title: string;
+			previous_label: string;
+			previous: Settings | null;
+			next_label: string;
+			next: Settings | null;
+	  }
+	| { control: 'remove'; label: string; settings: Settings };
+
+export interface Bar {
+	name: string;
+	mark: string | null;
+	value: number;
+}
+
+export interface Share {
+	name: string;
+	detail: string | null;
+	value: number;
+}
+
+export type ScreenContent =
+	| { content: 'text'; text: string }
+	| { content: 'figure'; value: string; detail: string }
+	| { content: 'bars'; label: string; unit: Unit; bars: Bar[] }
+	/** De la plus grande part à la plus petite. */
+	| { content: 'ranking'; unit: Unit; shares: Share[] }
+	| ({ content: 'curve'; label: string; unit: Unit } & Curve);
+
+export interface ScreenSection {
+	title: string | null;
+	label: string;
+	controls: ScreenControl[];
+	contents: ScreenContent[];
+}
+
+/**
+ * Réponse de `/api/v1/extensions/{id}/screens/{screen}`, écrite aussi dans
+ * `crates/extension/src/screens.rs`.
+ */
+export interface ScreenPage {
+	text: string | null;
+	/** Un total de la maison, suivi en direct par l'interface. */
+	now: { label: string; capability: 'consumption' } | null;
+	controls: ScreenControl[];
+	arrangement: 'aside' | 'grid';
+	sections: ScreenSection[];
+	note: string | null;
+	/** Ce que l'extension a choisi, à lui rendre à la prochaine demande. */
+	settings: Settings;
+}
+
 /** Ce qu'une extension demande, ou ce qui lui est accordé. */
 export interface Permissions {
 	read: Capability[];
@@ -393,6 +475,8 @@ export interface Permissions {
 	network: string[];
 	/** L’endroit approximatif de la maison. */
 	place: boolean;
+	/** Lire le passé des mesures qu’elle peut voir. */
+	history: boolean;
 	/** Des sujets du courtier MQTT, par exemple `zigbee2mqtt/#`. */
 	mqtt: string[];
 	/** Parler au serveur Matter de la maison, donc à tous ses appareils. */

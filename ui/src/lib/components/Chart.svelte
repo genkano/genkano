@@ -1,13 +1,12 @@
 <script lang="ts">
 	import { amount } from '#lib/format.ts';
-	import { momentOf, runs, summarize, timeTicks, valueTicks } from '#lib/history.ts';
-	import type { Curve, MeasureCapability, Period } from '#lib/model.ts';
+	import { momentOf, periodOf, runs, summarize, timeTicks, valueTicks } from '#lib/history.ts';
+	import type { Curve, Unit } from '#lib/model.ts';
 
 	interface Props {
 		label: string;
 		curve: Curve;
-		capability: MeasureCapability;
-		period: Period;
+		unit: Unit;
 		/** L'échelle, si elle est commune à plusieurs courbes. */
 		ticks?: number[];
 		/** Le moment montré par la souris, le doigt ou le clavier. */
@@ -16,15 +15,7 @@
 		small?: boolean;
 	}
 
-	let {
-		label,
-		curve,
-		capability,
-		period,
-		ticks: common,
-		at = $bindable(),
-		small = false
-	}: Props = $props();
+	let { label, curve, unit, ticks: common, at = $bindable(), small = false }: Props = $props();
 
 	const TOP = 16;
 	const BOTTOM = 28;
@@ -35,7 +26,8 @@
 	let height = $state(0);
 
 	const points = $derived(curve.points);
-	const ticks = $derived(common?.length ? common : valueTicks(curve, capability));
+	const period = $derived(periodOf(curve));
+	const ticks = $derived(common?.length ? common : valueTicks(curve, unit));
 	const low = $derived(ticks[0]);
 	const high = $derived(ticks[ticks.length - 1]);
 	const index = $derived(points.findIndex(([start]) => start === at));
@@ -74,18 +66,18 @@
 	}
 
 	function read([at_s, , mean]: Curve['points'][number]) {
-		return `${momentOf(at_s, period)}, ${amount(capability, mean)}`;
+		return `${momentOf(at_s, period)}, ${amount(unit, mean)}`;
 	}
 </script>
 
 <p class="reading">
 	{#if point}
-		<strong>{amount(capability, point[2])}</strong>
+		<strong>{amount(unit, point[2])}</strong>
 		{momentOf(point[0], period)}{point[1] === point[3]
 			? ''
-			: `, de ${amount(capability, point[1])} à ${amount(capability, point[3])}`}
+			: `, de ${amount(unit, point[1])} à ${amount(unit, point[3])}`}
 	{:else}
-		{summarize(curve, capability)}
+		{summarize(curve, unit)}
 	{/if}
 </p>
 
@@ -98,9 +90,9 @@
 	>
 		{#each ticks as value (value)}
 			<line class="grid" x1={LEFT} x2={width - RIGHT} y1={y(value)} y2={y(value)} />
-			<text class="value" x={LEFT - 8} y={y(value)}>{amount(capability, value)}</text>
+			<text class="value" x={LEFT - 8} y={y(value)}>{amount(unit, value)}</text>
 		{/each}
-		{#each timeTicks(curve, period) as { at_s, label } (at_s)}
+		{#each timeTicks(curve) as { at_s, label } (at_s)}
 			{#if x(at_s) < width - 24}
 				<text class="time" x={x(at_s)} y={height - 6}>{label}</text>
 			{/if}
@@ -137,9 +129,9 @@
 					{#each points as [at_s, low, mean, high] (at_s)}
 						<tr>
 							<th>{momentOf(at_s, period)}</th>
-							<td>{amount(capability, mean)}</td>
-							<td>{amount(capability, low)}</td>
-							<td>{amount(capability, high)}</td>
+							<td>{amount(unit, mean)}</td>
+							<td>{amount(unit, low)}</td>
+							<td>{amount(unit, high)}</td>
 						</tr>
 					{/each}
 				</tbody>

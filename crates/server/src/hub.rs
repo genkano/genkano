@@ -16,8 +16,8 @@ use serde::Serialize;
 use tokio::sync::{broadcast, mpsc};
 
 use crate::automations::{Automations, Orders, Shelf};
-use crate::extensions::{Carried, Extensions, Site};
-use crate::history::{Measure, measured, now_s};
+use crate::extensions::{Carried, CarriedScreen, Extensions, Site};
+use crate::history::{Sample, measured, now_s};
 use crate::store::{Store, StoreError};
 
 /// Messages gardés pour une interface lente. Au-delà, elle reçoit l'état complet.
@@ -56,6 +56,7 @@ enum Message<'a> {
         matter: Option<MatterView<'a>>,
         theme: Theme,
         cards: &'a [Carried],
+        screens: &'a [CarriedScreen],
     },
     Theme {
         theme: Theme,
@@ -75,6 +76,10 @@ enum Message<'a> {
     /// Toutes les cartes des extensions.
     Cards {
         cards: &'a [Carried],
+    },
+    /// Tous les écrans des extensions.
+    Screens {
+        screens: &'a [CarriedScreen],
     },
     Rejected {
         reason: &'a str,
@@ -139,6 +144,7 @@ pub(crate) struct World {
     theme: Theme,
     /// Ce que montrent les extensions.
     cards: Vec<Carried>,
+    screens: Vec<CarriedScreen>,
     /// Quelqu'un est à la maison, ou `None` sans aucun compte.
     pub(crate) occupied: Option<bool>,
     pub(crate) engine: Engine,
@@ -201,6 +207,7 @@ impl Hub {
         home: Home,
         states: BTreeMap<DeviceId, DeviceStates>,
         commands: mpsc::Sender<(DeviceId, Command)>,
+        site: Site,
     ) -> Result<(Self, Orders), StoreError> {
         let plan = Plan::from(&home);
         let world = World {
@@ -219,11 +226,12 @@ impl Hub {
             place: None,
             theme: Theme::default(),
             cards: Vec::new(),
+            screens: Vec::new(),
             occupied: Some(true),
             engine: Engine::default(),
             asked: BTreeMap::new(),
         };
-        Self::new(world, Links::Simulated(commands), store, Site::default())
+        Self::new(world, Links::Simulated(commands), store, site)
     }
 
     /// Une maison réelle, avec son plan enregistré. Les appareils arrivent ensuite.
@@ -247,6 +255,7 @@ impl Hub {
             place: None,
             theme: Theme::default(),
             cards: Vec::new(),
+            screens: Vec::new(),
             occupied: store.occupied()?,
             engine: Engine::default(),
             asked: BTreeMap::new(),
@@ -319,12 +328,16 @@ impl Hub {
         Ok(())
     }
 
-    /// Montre les cartes des extensions sur tous les écrans.
-    pub(crate) fn show(&self, cards: Vec<Carried>) {
+    /// Annonce les cartes et les écrans des extensions.
+    pub(crate) fn show(&self, cards: Vec<Carried>, screens: Vec<CarriedScreen>) {
         let mut world = self.world();
         if world.cards != cards {
             let _ = self.messages.send(encode(&Message::Cards { cards: &cards }));
             world.cards = cards;
+        }
+        if world.screens != screens {
+            let _ = self.messages.send(encode(&Message::Screens { screens: &screens }));
+            world.screens = screens;
         }
     }
 
@@ -468,7 +481,7 @@ impl Hub {
 
     /// Les mesures actuelles à garder dans l'historique. Une valeur qui n'est
     /// plus à jour n'y entre pas.
-    pub(crate) fn measures(&self) -> Vec<Measure> {
+    pub(crate) fn measures(&self) -> Vec<Sample> {
         let world = self.world();
         let present = world.states.iter().filter(|(id, _)| !world.unavailable.contains(*id));
         present
@@ -524,6 +537,7 @@ impl World {
             matter: self.matter.as_ref().map(MatterView::from),
             theme: self.theme,
             cards: &self.cards,
+            screens: &self.screens,
         })
     }
 
@@ -608,7 +622,7 @@ mod tests {
         home.add_device(lamp("b", "B")).unwrap();
         let (commands, received) = mpsc::channel(4);
         let store = Arc::new(Store::open(":memory:".as_ref()).unwrap());
-        (Hub::simulated(store, home, BTreeMap::new(), commands).unwrap().0, received)
+        (Hub::simulated(store, home, BTreeMap::new(), commands, Site::default()).unwrap().0, received)
     }
 
     fn json(message: &Utf8Bytes) -> Value {

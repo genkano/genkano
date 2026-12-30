@@ -46,7 +46,7 @@ pub use wit_bindgen;
 
 pub use bindings::rusty_home::extension::types::{
     Answer, Ask, Capability, Command, Device, Event, Header, Heating, Message, Order, Press, Removal, Renaming,
-    RequestFailure, Response, Room, State, StateChange, Tap, Wish,
+    RequestFailure, Response, Room, Setting, State, StateChange, Tap, Visit, Wish,
 };
 
 /// Le chemin que `convert.rs` attend, ici comme dans l'hôte.
@@ -111,6 +111,41 @@ pub mod mqtt {
 /// [`Event::Matter`](crate::Event::Matter).
 pub mod matter {
     pub use crate::bindings::rusty_home::extension::matter::{Refusal, send};
+}
+
+/// Le passé des mesures, avec la permission `history`.
+pub mod history {
+    pub use crate::bindings::rusty_home::extension::history::{Point, Refusal, Used, energy, measures};
+}
+
+/// L'heure locale : WebAssembly ne connaît que l'heure universelle.
+pub mod clock {
+    pub use crate::bindings::rusty_home::extension::clock::{Moment, day_start, local};
+}
+
+/// Les écrans de la fiche. Chaque visite arrive dans
+/// [`Event::Visited`](crate::Event::Visited), et attend [`answer`](screens::answer).
+pub mod screens {
+    pub use crate::bindings::rusty_home::extension::screens::{
+        Arrangement, Bar, Bars, Choice, Content, Control, Curve, Figure, LiveTotal, One, Page, Point, Ranking, Refusal,
+        Removal, Section, Share, Steps, Unit, answer,
+    };
+    use crate::{Setting, Visit};
+
+    /// Un réglage à changer. Vide, il revient au départ.
+    pub fn set(name: &str, value: &str) -> Setting {
+        Setting { name: name.into(), value: value.into() }
+    }
+
+    /// Le réglage d'une visite, ou un texte vide.
+    pub fn chosen<'a>(visit: &'a Visit, name: &str) -> &'a str {
+        visit.settings.iter().find(|setting| setting.name == name).map_or("", |setting| &setting.value)
+    }
+
+    /// Un choix possible, sans groupe.
+    pub fn one(value: &str, label: &str) -> One {
+        One { value: value.into(), label: label.into(), group: None }
+    }
 }
 
 /// Le journal de Rusty Home.

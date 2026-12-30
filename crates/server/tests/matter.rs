@@ -78,7 +78,7 @@ async fn matter_devices_are_added_controlled_and_removed() {
     let (_devices, mut input, codes) = start_devices(&folder);
     let matter = start_matter(port, &folder);
     let address = format!("127.0.0.1:{port}");
-    let shipped = shipped("matter");
+    let shipped = shipped();
     let (_server, url, code) =
         start_server_with(&["--matter", &address, "--extensions", shipped.to_str().unwrap()], &folder, true);
     let person = json!({"code": code, "name": "Alice", "password": "mot de passe"});
@@ -192,7 +192,7 @@ async fn a_large_matter_home_fits_in_the_extension() {
     let size = json!(nodes).to_string().len();
     assert!(size > 3_500_000, "{size}");
     tokio::spawn(fake_matter(listener, nodes));
-    let shipped = shipped("matter");
+    let shipped = shipped();
     let options = ["--matter", &address, "--extensions", shipped.to_str().unwrap()];
     let (server, url, code) = start_server_with(&options, &folder, true);
     let started = Instant::now();

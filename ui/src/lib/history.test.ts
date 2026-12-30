@@ -1,15 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
 	commonTicks,
-	firstChoice,
 	measuresOf,
 	runs,
 	summarize,
+	ticksOf,
 	timeTicks,
 	valueTicks
 } from './history';
-import { emptyHome } from './live';
-import type { Curve, Device } from './model';
+import type { Curve, Device, Unit } from './model';
 
 const HOUR = 3600;
 
@@ -43,40 +42,44 @@ describe('historique', () => {
 		expect(valueTicks(curve([[0, 187, 200, 214]]), 'temperature')).toEqual([
 			180, 190, 200, 210, 220
 		]);
-		expect(valueTicks(curve([[0, 40, 60, 830]]), 'consumption')).toEqual([0, 500, 1000]);
+		expect(valueTicks(curve([[0, 40, 60, 830]]), 'power')).toEqual([0, 500, 1000]);
 	});
 
 	it('garde une échelle lisible quand rien ne bouge', () => {
 		const ticks = valueTicks(curve([[0, 200, 200, 200]]), 'temperature');
 		expect(ticks[0]).toBeLessThanOrEqual(190);
 		expect(ticks.at(-1)).toBeGreaterThanOrEqual(210);
-		expect(valueTicks(curve([[0, 0, 0, 0]]), 'consumption')[0]).toBe(0);
+		expect(valueTicks(curve([[0, 0, 0, 0]]), 'power')[0]).toBe(0);
 	});
 
-	it('donne la même échelle à plusieurs courbes', () => {
-		const ticks = commonTicks(
-			[curve([[0, 180, 180, 180]]), curve([]), curve([[0, 240, 240, 240]])],
-			'temperature'
-		);
-		expect([ticks[0], ticks.at(-1)]).toEqual([180, 240]);
-		expect(commonTicks([curve([])], 'temperature')).toEqual([]);
+	it('compte une énergie en watts-heures ronds', () => {
+		expect(ticksOf(0, 830 * HOUR, 'energy')).toEqual([0, 500 * HOUR, 1000 * HOUR]);
+		// Une veille ne ressemble pas à un four.
+		expect(ticksOf(0, HOUR, 'energy').at(-1)).toBe(100 * HOUR);
 	});
 
-	it('montre d’abord les plus gros consommateurs', () => {
-		const live = emptyHome();
-		const measures = ['a', 'b', 'c', 'd', 'e'].map((device, watts) => {
-			live.states[device] = [{ capability: 'consumption', value: watts }];
-			return { key: device, device, capability: 'consumption' as const, label: device };
+	it('donne la même échelle aux courbes de même unité', () => {
+		const flat = (unit: Unit, value: number) => ({
+			unit,
+			points: curve([[0, value, value, value]]).points
 		});
-		expect(firstChoice(measures, live)).toEqual(['e', 'd', 'c', 'b']);
+		const ticks = commonTicks([
+			flat('temperature', 180),
+			{ unit: 'humidity', points: [] },
+			flat('power', 5),
+			flat('temperature', 240)
+		]);
+		expect([ticks.temperature?.[0], ticks.temperature?.at(-1)]).toEqual([180, 240]);
+		expect(ticks.power?.[0]).toBe(0);
+		expect(ticks.humidity).toBeUndefined();
 	});
 
 	it('place les repères à des heures rondes', () => {
-		const hours = timeTicks(curve([]), 'day').map(({ at_s }) => new Date(at_s * 1000).getHours());
+		const hours = timeTicks(curve([])).map(({ at_s }) => new Date(at_s * 1000).getHours());
 		expect(hours.length).toBeGreaterThanOrEqual(4);
 		expect(hours.every((hour) => hour % 6 === 0)).toBe(true);
-		expect(timeTicks(curve([], 7 * 24 * HOUR), 'week')).toHaveLength(7);
-		expect(timeTicks(curve([], 30 * 24 * HOUR), 'month').length).toBeGreaterThanOrEqual(5);
+		expect(timeTicks(curve([], 7 * 24 * HOUR))).toHaveLength(7);
+		expect(timeTicks(curve([], 30 * 24 * HOUR)).length).toBeGreaterThanOrEqual(5);
 	});
 
 	it('coupe la courbe quand des mesures manquent', () => {

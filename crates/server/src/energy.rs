@@ -6,51 +6,13 @@
 use std::sync::Arc;
 
 use rusqlite::{Connection, Transaction};
+use rusty_home_extension::Used;
 use rusty_home_model::{Capability, DeviceId};
-use serde::{Deserialize, Serialize};
 
 use crate::history::{SLOT_S, Slots};
 use crate::store::{Store, StoreError};
 
 pub(crate) const HOUR_S: i64 = 60 * 60;
-/// Un mois jour par jour, ou une journée heure par heure, tiennent largement.
-const MAX_EDGES: usize = 40;
-
-/// Des durées qui se suivent : la fin de l'une est le début de la suivante.
-///
-/// L'interface les choisit, car elle connaît le fuseau horaire et le premier
-/// jour de la semaine.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(try_from = "String")]
-pub(crate) struct Edges(Vec<i64>);
-
-impl TryFrom<String> for Edges {
-    type Error = &'static str;
-
-    fn try_from(text: String) -> Result<Self, Self::Error> {
-        // Le nombre est vérifié avant de tout lire.
-        if text.split(',').nth(MAX_EDGES).is_some() {
-            return Err("trop de dates");
-        }
-        let edges: Vec<i64> =
-            text.split(',').map(str::parse).collect::<Result<_, _>>().map_err(|_| "date illisible")?;
-        if edges.len() < 2 {
-            return Err("il faut au moins deux dates");
-        }
-        if !edges.is_sorted_by(|a, b| a < b) {
-            return Err("les dates doivent se suivre");
-        }
-        Ok(Self(edges))
-    }
-}
-
-/// L'énergie d'un appareil, en joules, pour chaque durée demandée.
-#[derive(Debug, PartialEq, Eq, Serialize)]
-pub(crate) struct Used {
-    pub device: String,
-    pub joules: Vec<i64>,
-}
-
 /// Ajoute l'énergie d'une tranche, avant que ses mesures soient écrites.
 pub(crate) fn add_energy(change: &Transaction, at_s: i64, slots: &Slots) -> Result<(), StoreError> {
     // Une tranche déjà écrite est remplacée : seule la différence s'ajoute.
@@ -69,7 +31,7 @@ pub(crate) fn add_energy(change: &Transaction, at_s: i64, slots: &Slots) -> Resu
     Ok(())
 }
 
-fn read_energy(connection: &Connection, Edges(edges): &Edges) -> Result<Vec<Used>, StoreError> {
+fn read_energy(connection: &Connection, edges: &[i64]) -> Result<Vec<Used>, StoreError> {
     let (Some(first), Some(last)) = (edges.first(), edges.last()) else { return Ok(Vec::new()) };
     // « CROSS JOIN » impose l'ordre : un appareil à la fois, dans l'ordre du temps.
     let mut query = connection.prepare_cached(
@@ -80,8 +42,9 @@ fn read_energy(connection: &Connection, Edges(edges): &Edges) -> Result<Vec<Used
     let mut all: Vec<Used> = Vec::new();
     while let Some(row) = rows.next()? {
         let device = row.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?;
-        if all.last().is_none_or(|used| used.device != device) {
-            all.push(Used { device: device.to_owned(), joules: vec![0; edges.len() - 1] });
+        if all.last().is_none_or(|used| used.device.as_str() != device) {
+            let Ok(device) = DeviceId::new(device) else { continue };
+            all.push(Used { device, joules: vec![0; edges.len() - 1] });
         }
         let at_s: i64 = row.get(1)?;
         let index = edges.partition_point(|&edge| edge <= at_s) - 1;
@@ -94,7 +57,7 @@ fn read_energy(connection: &Connection, Edges(edges): &Edges) -> Result<Vec<Used
 
 impl Store {
     /// L'énergie de chaque appareil pendant les durées demandées.
-    pub(crate) async fn energy(self: &Arc<Self>, edges: Edges) -> Result<Vec<Used>, StoreError> {
+    pub(crate) async fn energy(self: &Arc<Self>, edges: Vec<i64>) -> Result<Vec<Used>, StoreError> {
         self.run(move |connection| read_energy(connection, &edges)).await
     }
 
@@ -125,26 +88,11 @@ mod tests {
 
     const START: i64 = 1_800_000_000;
 
-    fn edges(text: &str) -> Result<Edges, &'static str> {
-        text.to_owned().try_into()
-    }
-
     async fn save(store: &Arc<Store>, device: &str, at_s: i64, watts: i64) {
         let mut recorder = Recorder::default();
         recorder.sample(at_s, vec![(DeviceId::new(device).unwrap(), Capability::Consumption, watts)]);
         let (at_s, slots) = recorder.sample(at_s + SLOT_S, vec![]).unwrap();
         store.save_slots(at_s, slots).await.unwrap();
-    }
-
-    #[test]
-    fn edges_are_checked() {
-        assert!(edges("0,3600").is_ok());
-        for wrong in ["", "0", "0,", "3600,0", "5,5", "0,a", "99999999999999999999,1"] {
-            assert!(edges(wrong).is_err(), "{wrong}");
-        }
-        let many = |count: i64| (0..count).map(|n| n.to_string()).collect::<Vec<_>>().join(",");
-        assert!(edges(&many(40)).is_ok());
-        assert!(edges(&many(41)).is_err());
     }
 
     #[tokio::test]
@@ -158,8 +106,9 @@ mod tests {
         // La même tranche écrite deux fois ne compte qu'une fois.
         save(&store, "four", START + HOUR_S, 100).await;
 
-        let wanted = edges(&format!("{START},{},{}", START + HOUR_S, START + 2 * HOUR_S)).unwrap();
-        let used = |device: &str, joules: &[i64]| Used { device: device.into(), joules: joules.into() };
+        let wanted = vec![START, START + HOUR_S, START + 2 * HOUR_S];
+        let used =
+            |device: &str, joules: &[i64]| Used { device: DeviceId::new(device).unwrap(), joules: joules.into() };
         let all = store.energy(wanted.clone()).await.unwrap();
         assert_eq!(all, [used("four", &[720_000, 30_000]), used("lampe", &[0, 3000])]);
 
@@ -183,7 +132,7 @@ mod tests {
             .collect();
         store.save_past_energy(&past).unwrap();
         let start = std::time::Instant::now();
-        let wanted = edges(&format!("{},{now}", now - 364 * 24 * HOUR_S)).unwrap();
+        let wanted = [now - 364 * 24 * HOUR_S, now];
         let used = read_energy(&store.connection(), &wanted).unwrap();
         assert_eq!((used.len(), used[0].joules[0]), (20, 364 * 24 * 3600));
         assert!(start.elapsed().as_secs() < 2);

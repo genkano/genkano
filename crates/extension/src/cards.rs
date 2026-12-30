@@ -115,13 +115,17 @@ fn named(written: &str, most: usize) -> Result<String, cards::Refusal> {
     if text.is_empty() { Err(cards::Refusal::Empty) } else { Ok(text) }
 }
 
-/// Un texte sur une ligne, sans caractère qui changerait l'ordre des voisins.
 fn text(written: &str, most: usize) -> Result<String, cards::Refusal> {
+    let text = clean(written);
+    if text.chars().count() > most { Err(cards::Refusal::TooLong) } else { Ok(text) }
+}
+
+/// Un texte sur une ligne, sans caractère qui changerait l'ordre des voisins.
+pub(crate) fn clean(written: &str) -> String {
     let reorders = |c: char| matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
     let text: String =
         written.chars().filter(|c| !reorders(*c)).map(|c| if c.is_control() { ' ' } else { c }).collect();
-    let text = text.trim();
-    if text.chars().count() > most { Err(cards::Refusal::TooLong) } else { Ok(text.to_owned()) }
+    text.trim().to_owned()
 }
 
 #[cfg(test)]

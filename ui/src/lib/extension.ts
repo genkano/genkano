@@ -79,6 +79,15 @@ export function rightsOf({ permissions, granted }: Extension): Rights[] {
 			serious: true
 		});
 	}
+	if (permissions.history) {
+		seen.rights.push({
+			key: 'history',
+			text: 'le passé de ces mesures',
+			// Un accord donné par une version plus ancienne n'en dit rien.
+			fresh: known !== undefined && !known.history,
+			serious: false
+		});
+	}
 	return [
 		seen,
 		group(

@@ -2,7 +2,7 @@
 ///
 /// Encore expérimental : cette interface peut changer tant que la version
 /// commence par 0. Une extension compilée pour une autre version est refusée.
-package rusty-home:extension@0.6.0;
+package rusty-home:extension@0.7.0;
 
 interface types {
     /// Ce qu'un appareil sait faire ou mesurer.
@@ -186,6 +186,28 @@ interface types {
         retained: bool,
     }
 
+    /// Un réglage de l'écran, choisi par la personne qui le regarde.
+    record setting {
+        /// Des lettres minuscules, des chiffres et des tirets, sauf `zone`.
+        name: string,
+        /// 1 000 caractères au plus. Vide, il revient au départ.
+        value: string,
+    }
+
+    /// Quelqu'un regarde un écran de l'extension, ou y change un réglage. Rien
+    /// n'est gardé entre deux visites : tout ce qui a été choisi est ici.
+    record visit {
+        /// À rendre avec `answer`, en moins de 10 secondes.
+        id: u64,
+        screen: string,
+        /// Ils viennent de la personne : ils peuvent être vieux ou faux.
+        settings: list<setting>,
+        /// Son fuseau horaire, comme `America/Toronto`.
+        zone: string,
+        /// En secondes depuis l'époque Unix.
+        now-s: s64,
+    }
+
     variant event {
         state-changed(state-change),
         /// Un appui sur le bouton d'un appareil visible.
@@ -205,6 +227,7 @@ interface types {
         matter-message(string),
         ordered(order),
         asked(ask),
+        visited(visit),
     }
 }
 
@@ -356,6 +379,235 @@ interface matter {
     send: func(message: string) -> result<_, refusal>;
 }
 
+/// Le passé des mesures : température, humidité et consommation. Il demande la
+/// permission `history`, et celle de lire la valeur.
+interface history {
+    use types.{capability};
+
+    record point {
+        /// Le début de la tranche, en secondes depuis l'époque Unix.
+        at-s: s64,
+        /// Dans les mêmes unités que l'état de l'appareil.
+        low: s64,
+        mean: s64,
+        high: s64,
+    }
+
+    record used {
+        device: string,
+        /// Une valeur par durée demandée.
+        joules: list<s64>,
+    }
+
+    enum refusal {
+        /// La permission n'a pas été acceptée, ou l'appareil est caché.
+        not-allowed,
+        /// Cette valeur n'a pas de passé, les dates ne se suivent pas, ou il y
+        /// a plus de 1 000 tranches ou de 60 durées.
+        invalid,
+        /// Le passé n'a pas pu être lu.
+        unavailable,
+    }
+
+    /// Une mesure, par tranches de `step-s` secondes, 300 au moins. Une tranche
+    /// sans mesure est absente. Au-delà d'un mois, il reste une valeur par
+    /// heure, et rien après deux ans.
+    measures: func(device: string, capability: capability, start-s: s64, end-s: s64, step-s: u32)
+        -> result<list<point>, refusal>;
+    /// L'énergie de chaque appareil entre deux dates qui se suivent. Elle est
+    /// rangée par heure. Un appareil retiré garde la sienne.
+    energy: func(edges: list<s64>) -> result<list<used>, refusal>;
+}
+
+/// L'heure de la maison ou d'une personne. Un fuseau inconnu ne donne rien.
+interface clock {
+    record moment {
+        year: s16,
+        month: u8,
+        day: u8,
+        /// De 1, lundi, à 7, dimanche.
+        weekday: u8,
+        hour: u8,
+        minute: u8,
+    }
+
+    local: func(at-s: s64, zone: string) -> option<moment>;
+    /// Le début d'un jour. Un mois ou un jour hors des bornes déborde : le jour
+    /// 0 est le dernier du mois d'avant, et le mois 13 est janvier suivant.
+    day-start: func(year: s16, month: s32, day: s32, zone: string) -> option<s64>;
+}
+
+/// Les écrans annoncés par la fiche. L'extension les décrit, et Rusty Home les
+/// dessine avec ses composants.
+interface screens {
+    use types.{capability, setting};
+
+    /// La nature d'un nombre, qui choisit son unité.
+    enum unit {
+        /// En dixièmes de degré Celsius.
+        temperature,
+        /// De 0 à 100.
+        humidity,
+        /// En watts.
+        power,
+        /// En joules, montrés en wattheures.
+        energy,
+    }
+
+    record one {
+        value: string,
+        label: string,
+        /// Le titre au-dessus de ses voisins. Seule une liste le montre.
+        group: option<string>,
+    }
+
+    /// Un choix parmi plusieurs. Il change un réglage, puis l'écran est redemandé.
+    record choice {
+        /// Lu à voix haute, et écrit sur une liste sans valeur.
+        label: string,
+        setting: string,
+        value: option<string>,
+        options: list<one>,
+        /// D'autres réglages à changer avec lui.
+        also: list<setting>,
+    }
+
+    /// Un titre entre deux flèches. Une flèche sans réglage est éteinte.
+    record steps {
+        title: string,
+        previous-label: string,
+        previous: option<list<setting>>,
+        next-label: string,
+        next: option<list<setting>>,
+    }
+
+    record removal {
+        label: string,
+        settings: list<setting>,
+    }
+
+    variant control {
+        /// Tous les choix sont visibles, 8 au plus.
+        segments(choice),
+        /// Une liste qui s'ouvre.
+        menu(choice),
+        steps(steps),
+        /// Une croix.
+        remove(removal),
+    }
+
+    /// Un grand nombre et ce qu'il faut en penser.
+    record figure {
+        value: string,
+        detail: string,
+    }
+
+    record bar {
+        /// Lu avec la valeur, comme « De 8 h à 9 h ».
+        name: string,
+        /// Écrit dessous, s'il y a la place.
+        mark: option<string>,
+        value: s64,
+    }
+
+    record bars {
+        label: string,
+        unit: unit,
+        /// 60 au plus, aucune sous zéro.
+        bars: list<bar>,
+    }
+
+    record share {
+        name: string,
+        detail: option<string>,
+        value: s64,
+    }
+
+    /// Du plus grand au plus petit, avec la part de chacun.
+    record ranking {
+        unit: unit,
+        shares: list<share>,
+    }
+
+    record point {
+        at-s: s64,
+        low: s64,
+        mean: s64,
+        high: s64,
+    }
+
+    /// Les courbes de même unité partagent leur échelle et le moment montré.
+    record curve {
+        label: string,
+        unit: unit,
+        start-s: s64,
+        end-s: s64,
+        /// Un écart plus grand entre deux points est montré comme un trou.
+        step-s: u32,
+        /// 1 000 au plus, dans l'ordre.
+        points: list<point>,
+    }
+
+    variant content {
+        text(string),
+        figure(figure),
+        bars(bars),
+        ranking(ranking),
+        curve(curve),
+    }
+
+    record section {
+        title: option<string>,
+        /// Lu à voix haute si le titre manque.
+        label: string,
+        controls: list<control>,
+        contents: list<content>,
+    }
+
+    enum arrangement {
+        /// La première section est large, les autres sont à côté.
+        aside,
+        /// Deux colonnes égales.
+        grid,
+    }
+
+    /// La valeur actuelle de toute la maison, tenue à jour par Rusty Home.
+    record live-total {
+        label: string,
+        /// Seulement la consommation pour l'instant.
+        capability: capability,
+    }
+
+    record page {
+        /// Une ligne sous le titre.
+        text: option<string>,
+        now: option<live-total>,
+        controls: list<control>,
+        arrangement: arrangement,
+        sections: list<section>,
+        /// Une ligne à la fin.
+        note: option<string>,
+        /// Les réglages à garder tels quels jusqu'à la prochaine demande.
+        settings: list<setting>,
+    }
+
+    enum refusal {
+        /// Un nom de réglage, un choix ou un nombre n'est pas valide.
+        invalid,
+        /// Un nom est vide.
+        empty,
+        /// Un texte dépasse 200 caractères, ou un réglage 1 000.
+        too-long,
+        /// Trop de sections, de contrôles, de choix ou de points.
+        too-many,
+        /// Personne n'attend plus cette réponse.
+        gone,
+    }
+
+    /// Répond à une visite. Après un refus, la personne voit une erreur.
+    answer: func(visit: u64, page: page) -> result<_, refusal>;
+}
+
 /// Ce que l'extension montre à toute la maison. Rusty Home dessine les cartes,
 /// et écrit toujours le nom de l'extension dessus.
 interface cards {
@@ -488,12 +740,15 @@ world extension {
     use types.{event};
 
     import cards;
+    import clock;
+    import history;
     import home;
     import host;
     import matter;
     import mqtt;
     import network;
     import provider;
+    import screens;
 
     /// Prépare l'extension. Une erreur la relance plus tard.
     export start: func() -> result<_, string>;

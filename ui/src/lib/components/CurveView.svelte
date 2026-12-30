@@ -1,16 +1,9 @@
 <script lang="ts">
+	import { UNITS } from '#lib/format.ts';
 	import type { CurveReader } from '#lib/reader.svelte.ts';
 	import Chart from './Chart.svelte';
 
-	interface Props {
-		reader: CurveReader;
-		/** Une échelle et un moment partagés avec d'autres courbes. */
-		ticks?: number[];
-		at?: number;
-		small?: boolean;
-	}
-
-	let { reader, ticks, at = $bindable(), small }: Props = $props();
+	let { reader }: { reader: CurveReader } = $props();
 
 	const { loaded, failed, address } = $derived(reader);
 </script>
@@ -25,11 +18,7 @@
 				<Chart
 					label={loaded.wanted.measure.label}
 					curve={loaded.answer}
-					capability={loaded.wanted.measure.capability}
-					period={loaded.wanted.period}
-					{ticks}
-					{small}
-					bind:at
+					unit={UNITS[loaded.wanted.measure.capability]}
 				/>
 			{/key}
 		{:else}

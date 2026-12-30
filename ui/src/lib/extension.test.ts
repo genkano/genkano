@@ -7,6 +7,7 @@ const permissions: Permissions = {
 	control: ['lock'],
 	network: ['https://api.example.com', 'http://192.168.1.4'],
 	place: false,
+	history: false,
 	mqtt: [],
 	matter: false,
 	provide: false
@@ -66,6 +67,10 @@ describe('permissions d’une extension', () => {
 		expect(
 			rightsOf(extension({ permissions: placed, granted: earlier }))[0]?.rights[2]
 		).toMatchObject({ key: 'place', fresh: true, serious: true });
+		const past = { ...permissions, history: true };
+		expect(
+			rightsOf(extension({ permissions: past, granted: earlier }))[0]?.rights[2]
+		).toMatchObject({ key: 'history', fresh: true });
 		// Une première installation n'a rien de nouveau à signaler.
 		expect(
 			rightsOf(extension()).flatMap(({ rights }) => rights.map(({ fresh }) => fresh))

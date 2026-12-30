@@ -56,14 +56,14 @@ Avec Rust 1.100 et Node.js 22, ou plus récents :
 
 ```sh
 npm --prefix ui ci && npm --prefix ui run build
+rustup target add wasm32-wasip2
+cargo build --release -p zigbee -p matter -p energy -p history --target wasm32-wasip2 --manifest-path extensions/Cargo.toml
 cargo run --release -p rusty-home-server
 ```
 
-La maison simulée s'ouvre sur http://127.0.0.1:8420. Pour relier de vrais appareils Zigbee :
+La maison simulée s'ouvre sur http://127.0.0.1:8420. Les extensions livrées apportent les écrans Énergie et Historique, et relient les appareils. Pour relier de vrais appareils Zigbee :
 
 ```sh
-rustup target add wasm32-wasip2
-cargo build --release -p zigbee -p matter --target wasm32-wasip2 --manifest-path extensions/Cargo.toml
 cargo run --release -p rusty-home-server -- --zigbee2mqtt adresse-du-courtier
 ```
 
@@ -97,7 +97,7 @@ L'écran « Apparence » change le thème de toute la maison : la teinte des fon
 
 L'écran Énergie additionne la puissance que donnent les prises et les appareils, par heure, jour, mois et année, et la compare à la durée d'avant. Une coupure n'est pas devinée : elle ne compte pas. Un compteur général s'ajouterait à ses propres appareils, car rien ne le distingue encore. L'écran Historique compare jusqu'à six courbes sur la même échelle.
 
-L'API est `/api/v1/energy?edges=…`, avec des dates en secondes qui se suivent. L'énergie est gardée heure par heure pendant deux ans, comme le reste de l'historique.
+Ces deux écrans sont des extensions livrées, `extensions/energy` et `extensions/history`. Rusty Home relève et garde les mesures, l'extension les calcule et décrit l'écran, puis Rusty Home le dessine. L'énergie est gardée heure par heure pendant deux ans, comme le reste de l'historique.
 
 Chaque personne compose ses tableaux de bord avec des cartes : appareil, pièce, scène, courbe ou étage. Un tableau reste privé, même pour un administrateur, sauf si un administrateur le montre à toute la maison. L'API est `/api/v1/boards`.
 
@@ -150,7 +150,7 @@ cargo run -p rusty-home-sim -- events 50
 | `crates/server` | Programme `rusty-home` : état de la maison, comptes, sauvegarde SQLite, historique, connexion chiffrée, API `/api/v1` et interface |
 | `crates/sim` | Maison simulée de 20 pièces et 549 entités, toujours identique pour une même graine |
 | `crates/zigbee` | Ce que dit Zigbee2MQTT : appareils, valeurs, commandes, ajout et retrait, santé du réseau. L'extension `extensions/zigbee` le relie à la maison |
-| `extensions` | Kit Rust pour écrire une extension, les extensions Zigbee et Matter livrées, et deux exemples : chauffage et fenêtres, volets et chaleur |
+| `extensions` | Kit Rust pour écrire une extension, les extensions livrées (Zigbee, Matter, Énergie, Historique), et deux exemples : chauffage et fenêtres, volets et chaleur |
 | `installer` | Installateur, commande `rusty-homectl`, création des archives et version de Zigbee2MQTT |
 | `ui` | Interface SvelteKit, composants UI SDK et système visuel Plan vivant |
 
@@ -167,8 +167,9 @@ Une extension est un seul fichier WebAssembly, avec sa fiche en JSON dans la sec
 | `PUT /api/v1/extensions/{id}` | Accepte ses permissions et la démarre ou l'arrête : `{"permissions": …, "devices": "all", "enabled": true}` |
 | `DELETE /api/v1/extensions/{id}` | La retire |
 | `POST /api/v1/extensions/{id}/cards/{carte}/{bouton}` | Appuie sur le bouton d'une de ses cartes, ouvert aux membres |
+| `GET /api/v1/extensions/{id}/screens/{écran}` | Demande un de ses écrans, avec `zone` pour l'heure de la personne et les réglages de l'écran, ouvert aux membres |
 
-Une extension peut montrer des cartes, à ajouter aux tableaux de bord. Elle n'en donne que les textes et les boutons : Rusty Home les dessine, et écrit toujours son nom dessus. Tous les membres de la maison les voient.
+Une extension peut montrer des cartes, à ajouter aux tableaux de bord. Elle n'en donne que les textes et les boutons : Rusty Home les dessine, et écrit toujours son nom dessus. Elle peut aussi ajouter des écrans à la navigation, dessinés de la même façon. Tous les membres de la maison voient les cartes et les écrans.
 
 Zigbee est une extension livrée avec Rusty Home. Elle démarre seule quand un courtier est donné, et se met à jour avec lui. Un administrateur peut l'arrêter : ses appareils quittent la maison et gardent leur place sur le plan. Son programme `zigbee.wasm` est lu dans le dossier de `--extensions`, par défaut `extensions/target/wasm32-wasip2/release`.
 

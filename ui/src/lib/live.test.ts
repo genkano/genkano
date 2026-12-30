@@ -21,7 +21,8 @@ function lampHome(): LiveHome {
 		network: null,
 		matter: null,
 		theme: ORIGINAL,
-		cards: []
+		cards: [],
+		screens: []
 	});
 	return live;
 }

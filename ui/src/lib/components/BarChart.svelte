@@ -1,48 +1,38 @@
 <script lang="ts">
-	import { barName, energy, markOf, type Span } from '#lib/energy.ts';
-	import { roundTicks } from '#lib/history.ts';
+	import { amount } from '#lib/format.ts';
+	import { ticksOf } from '#lib/history.ts';
+	import type { Bar, Unit } from '#lib/model.ts';
 
-	interface Props {
-		label: string;
-		span: Span;
-		edges: Date[];
-		/** L'énergie de chaque barre, en joules. */
-		values: number[];
-	}
-
-	let { label, span, edges, values }: Props = $props();
+	let { label, unit, bars }: { label: string; unit: Unit; bars: Bar[] } = $props();
 
 	const TOP = 12;
 	const BOTTOM = 28;
 	const LEFT = 64;
-	/** Une échelle au moins aussi haute, pour qu'une veille ne ressemble pas à un four. */
-	const SMALLEST = 100;
 
 	let width = $state(0);
 	let height = $state(0);
 	/** La barre montrée par la souris, le doigt ou le clavier. */
 	let shown = $state<number>();
 
-	// En watts-heures, pour des graduations rondes.
-	const ticks = $derived(roundTicks(0, Math.max(SMALLEST, ...values.map((value) => value / 3600))));
+	const ticks = $derived(ticksOf(0, Math.max(...bars.map(({ value }) => value)), unit));
+	const top = $derived(ticks[ticks.length - 1]);
 	const room = $derived(Math.max(height - TOP - BOTTOM, 0));
-	const slot = $derived(Math.max(width - LEFT, 0) / values.length);
-	const y = $derived((hours: number) => TOP + room * (1 - hours / ticks[ticks.length - 1]));
+	const slot = $derived(Math.max(width - LEFT, 0) / bars.length);
+	const y = $derived((value: number) => TOP + room * (1 - value / top));
 
 	function follow(event: PointerEvent & { currentTarget: Element }) {
 		const along = event.clientX - event.currentTarget.getBoundingClientRect().left - LEFT;
-		shown = Math.min(Math.max(Math.floor(along / slot), 0), values.length - 1);
+		shown = Math.min(Math.max(Math.floor(along / slot), 0), bars.length - 1);
 	}
 
-	const read = (index: number) =>
-		`${barName(span, edges[index], edges[index + 1])}, ${energy(values[index])}`;
+	const read = ({ name, value }: Bar) => `${name}, ${amount(unit, value)}`;
 </script>
 
 <p class="reading" aria-hidden="true">
 	{#if shown === undefined}
 		Touche une barre pour lire sa valeur
 	{:else}
-		{barName(span, edges[shown], edges[shown + 1])} <strong>{energy(values[shown])}</strong>
+		{bars[shown].name} <strong>{amount(unit, bars[shown].value)}</strong>
 	{/if}
 </p>
 <div class="chart" bind:clientWidth={width} bind:clientHeight={height}>
@@ -55,33 +45,29 @@
 			if (event.pointerType === 'mouse') shown = undefined;
 		}}
 	>
-		{#each ticks as hours (hours)}
-			<line class="grid" x1={LEFT} x2={width} y1={y(hours)} y2={y(hours)} />
-			<text class="value" x={LEFT - 8} y={y(hours)}>{energy(hours * 3600)}</text>
+		{#each ticks as value (value)}
+			<line class="grid" x1={LEFT} x2={width} y1={y(value)} y2={y(value)} />
+			<text class="value" x={LEFT - 8} y={y(value)}>{amount(unit, value)}</text>
 		{/each}
-		{#each values as _, index (index)}
-			{const mark = $derived(markOf(span, edges[index]))}
+		{#each bars as { mark }, index (index)}
 			{#if mark}
 				<text class="mark" x={LEFT + (index + 0.5) * slot} y={height - 6}>{mark}</text>
 			{/if}
 		{/each}
 	</svg>
 	<div class="bars" aria-hidden="true">
-		{#each values as value, index (index)}
+		{#each bars as { value }, index (index)}
 			<div class={{ quiet: shown !== undefined && shown !== index }}>
-				<span
-					class={{ some: value > 0 }}
-					style:height="{(value / 3600 / ticks[ticks.length - 1]) * 100}%"
-				></span>
+				<span class={{ some: value > 0 }} style:height="{(value / top) * 100}%"></span>
 			</div>
 		{/each}
 	</div>
 	<input
 		type="range"
 		aria-label="Parcourir : {label}"
-		aria-valuetext={read(shown ?? 0)}
+		aria-valuetext={read(bars[shown ?? 0])}
 		min="0"
-		max={values.length - 1}
+		max={bars.length - 1}
 		bind:value={() => shown ?? 0, (index) => (shown = index)}
 		onfocus={() => (shown ??= 0)}
 		onblur={() => (shown = undefined)}

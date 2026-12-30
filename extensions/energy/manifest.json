@@ -1,0 +1,8 @@
+{
+  "id": "energy",
+  "name": "Énergie",
+  "version": "0.1.0",
+  "description": "Montre ce que consomme la maison, par jour, semaine, mois ou année.",
+  "permissions": { "read": ["consumption"], "history": true },
+  "screens": [{ "id": "energy", "title": "Énergie", "icon": "energy", "needs": "consumption" }]
+}

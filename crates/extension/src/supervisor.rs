@@ -2,16 +2,17 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rusty_home_model::{Event, EventKind};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
-use tokio::time::{Instant, MissedTickBehavior, interval, sleep, sleep_until};
+use tokio::time::{Instant, MissedTickBehavior, interval, sleep, sleep_until, timeout};
 
 use crate::matter::Connection as MatterConnection;
 use crate::mqtt::Connection;
 use crate::provider::Provider;
 use crate::runtime::bindings::rusty_home::extension::types;
-use crate::runtime::{Connections, Instance};
-use crate::{Broker, CardId, Courier, Failure, Grant, House, MatterServer, Program, Runtime};
+use crate::runtime::{Connections, Instance, VISIT_TIME};
+use crate::screens::Visit;
+use crate::{Broker, CardId, Courier, Failure, Grant, House, MatterServer, Page, Program, Runtime, Settings};
 
 /// Évènements gardés pour une extension lente. Au-delà, elle en perd.
 const BACKLOG: usize = 256;
@@ -45,6 +46,7 @@ pub(crate) enum Incoming {
         card: CardId,
         button: CardId,
     },
+    Visited(Visit),
     /// Ce qui ne concerne qu'elle.
     Direct(types::Event),
 }
@@ -111,6 +113,11 @@ impl Extension {
         self.courier.events.try_send(Incoming::Tapped { card, button }).is_ok()
     }
 
+    /// De quoi demander ses écrans.
+    pub fn visitor(&self) -> Visitor {
+        Visitor(self.courier.events.clone())
+    }
+
     /// De quoi commander les appareils qu'elle apporte.
     pub fn courier(&self) -> Option<Courier> {
         self.grant.permissions.provide().then(|| self.courier.clone())
@@ -119,6 +126,19 @@ impl Extension {
     /// Suit l'état de l'extension.
     pub fn health(&self) -> watch::Receiver<Health> {
         self.health.clone()
+    }
+}
+
+/// Demande les écrans d'une extension.
+pub struct Visitor(mpsc::Sender<Incoming>);
+
+impl Visitor {
+    /// L'écran avec ces réglages, ou `None` si l'extension n'a pas répondu.
+    pub async fn visit(self, screen: &CardId, settings: Settings, zone: String, now_s: i64) -> Option<Page> {
+        let (reply, answer) = oneshot::channel();
+        let visit = Visit { screen: screen.as_str().to_owned(), settings, zone, now_s, reply };
+        self.0.try_send(Incoming::Visited(visit)).ok()?;
+        timeout(VISIT_TIME, answer).await.ok()?.ok()
     }
 }
 
@@ -189,6 +209,7 @@ impl Life {
                 event = events.recv() => match event {
                     Some(Incoming::Home(event)) => instance.event(event).await?,
                     Some(Incoming::Tapped { card, button }) => instance.tapped(card, button).await?,
+                    Some(Incoming::Visited(visit)) => instance.visited(visit).await?,
                     Some(Incoming::Direct(event)) => instance.direct(event).await?,
                     None => return Ok(()),
                 },
