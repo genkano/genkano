@@ -135,6 +135,12 @@ pub async fn http(url: &str, method: &str, path: &str, cookie: &str, body: &Valu
     (status, cookie.split(';').next().unwrap().to_owned())
 }
 
+/// Envoie une requête et lit sa réponse JSON.
+pub async fn post(url: &str, path: &str, body: &Value) -> Value {
+    let response = exchange(url, "POST", path, "", body).await;
+    serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap()
+}
+
 /// Lit une réponse JSON.
 pub async fn read(url: &str, path: &str, cookie: &str) -> Value {
     let response = exchange(url, "GET", path, cookie, &Value::Null).await;

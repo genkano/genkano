@@ -123,6 +123,20 @@ export function rightsOf({ permissions, granted }: Extension): Rights[] {
 				: []
 		},
 		{
+			title: 'Exécuter',
+			rights: permissions.automation
+				? [
+						{
+							key: 'automation',
+							text: 'les automatisations, donc voir toute la maison et commander tous ses appareils, serrures comprises',
+							// Un accord donné par une version plus ancienne n'en dit rien.
+							fresh: known !== undefined && !known.automation,
+							serious: true
+						}
+					]
+				: []
+		},
+		{
 			title: 'Apporter',
 			rights: permissions.provide
 				? [
@@ -139,8 +153,10 @@ export function rightsOf({ permissions, granted }: Extension): Rights[] {
 }
 
 /** Ce qu'elle voit peut sortir de la maison. */
-export function leaks({ read, network, mqtt, matter, place }: Permissions): boolean {
-	return (read.length > 0 || mqtt.length > 0 || matter || place) && network.length > 0;
+export function leaks(permissions: Permissions): boolean {
+	const { read, network, mqtt, matter, place, automation } = permissions;
+	const knows = read.length > 0 || mqtt.length > 0 || matter || place || automation;
+	return knows && network.length > 0;
 }
 
 /** Les appareils que ces permissions concernent. */

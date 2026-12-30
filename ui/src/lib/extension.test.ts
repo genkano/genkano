@@ -8,6 +8,7 @@ const permissions: Permissions = {
 	network: ['https://api.example.com', 'http://192.168.1.4'],
 	place: false,
 	history: false,
+	automation: false,
 	mqtt: [],
 	matter: false,
 	provide: false
@@ -97,6 +98,14 @@ describe('permissions d’une extension', () => {
 			],
 			[{ key: 'provide', text: 'ses propres appareils', fresh: true, serious: false }]
 		]);
+	});
+
+	it('préviennent qu’un moteur d’automatisations commande tout', () => {
+		const none = { ...permissions, read: [], control: [], network: [] };
+		const groups = rightsOf(extension({ permissions: { ...none, automation: true } }));
+		expect(groups.map(({ title }) => title)).toEqual(['Exécuter']);
+		expect(groups[0]?.rights[0]).toMatchObject({ key: 'automation', serious: true });
+		expect(leaks({ ...none, network: ['https://api.example.com'], automation: true })).toBe(true);
 	});
 
 	it('préviennent quand une valeur peut sortir de la maison', () => {

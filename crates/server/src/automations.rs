@@ -1,27 +1,37 @@
-//! Les automatisations : leur sauvegarde, leur horloge et l'envoi de leurs commandes.
+//! Les automatisations, côté maison : leur sauvegarde, ce que l'extension qui
+//! les exécute doit savoir, et l'envoi de leurs commandes.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
+use std::pin::Pin;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use jiff::Timestamp;
+use jiff::tz::TimeZone;
 use rusqlite::OptionalExtension;
 use rusty_home_automation::{
-    Automation, AutomationId, Calendar, Effect, Engine, House, Now, Origin, Pending, Place, Scene, SceneCommand,
-    SceneId, Skip, Trace, Trial, Unplayable,
+    Automation, AutomationId, News, Origin, Pending, Place, Scene, SceneCommand, SceneId, Trace, Trial, Unplayable,
+    Wish,
 };
+use rusty_home_extension::{Rules, Unreadable};
 use rusty_home_model::{Command, DeviceId};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use tokio::sync::{mpsc, watch};
-use tokio::time::{Instant, sleep, sleep_until};
+use tokio::sync::{Notify, mpsc, oneshot, watch};
+use tokio::time::{sleep, timeout};
 
 use crate::Hub;
+use crate::hub::World;
 use crate::store::{Store, StoreError};
 
 /// Commandes en attente d'envoi. Au-delà, les suivantes sont perdues : la
 /// maison ne s'arrête jamais pour attendre une automatisation.
 const QUEUE: usize = 1024;
+/// Nouvelles en attente. Au-delà, l'extension reçoit de nouveau toute la maison.
+const BACKLOG: usize = 4096;
+/// Le temps de répondre à une personne, même si l'extension démarre.
+const ANSWER_TIME: Duration = Duration::from_secs(10);
 /// Temps entre deux écritures des attentes, pour ménager la carte SD.
 const SAVE_GAP: Duration = Duration::from_secs(1);
 
@@ -36,97 +46,159 @@ struct Order {
     command: Command,
 }
 
-/// Le côté de la maison : elle annonce les commandes et le prochain réveil.
+/// Ce que l'extension répond à une personne.
+enum Answer {
+    Traces(Vec<Trace>),
+    Trial(Result<Trace, Unplayable>),
+}
+
+/// Ce que l'extension doit encore apprendre. Rangé avec la maison : son ordre
+/// est celui des changements.
+#[derive(Default)]
+pub(crate) struct Feed {
+    /// Une extension écoute.
+    active: bool,
+    /// Elle doit d'abord recevoir toute la maison.
+    whole: bool,
+    queue: VecDeque<News>,
+    asks: BTreeMap<u64, oneshot::Sender<Answer>>,
+}
+
+impl Feed {
+    fn push(&mut self, news: News) {
+        let question = matches!(news, News::Traces { .. } | News::Trial { .. });
+        // Une question attend que l'extension soit prête.
+        if !question && (!self.active || self.whole) {
+            return;
+        }
+        if self.queue.len() >= BACKLOG {
+            tracing::warn!("nouvelles perdues pour les automatisations, la maison leur est racontée de nouveau");
+            self.restart();
+        }
+        self.queue.push_back(news);
+    }
+
+    /// Remplace les nouvelles par toute la maison. Les questions restent.
+    fn restart(&mut self) {
+        self.whole = true;
+        let Self { queue, asks, .. } = self;
+        queue.retain(
+            |news| matches!(news, News::Traces { ask, .. } | News::Trial { ask, .. } if asks.contains_key(ask)),
+        );
+    }
+}
+
+/// De quoi parler à l'extension, et envoyer ses commandes.
 pub(crate) struct Automations {
-    origin: Instant,
     orders: mpsc::Sender<Order>,
-    wake: watch::Sender<Option<Instant>>,
     pending: watch::Sender<AllPending>,
+    told: Arc<Notify>,
+    next_ask: AtomicU64,
 }
 
 /// L'autre côté, suivi par [`follow_automations`].
 pub(crate) struct Orders {
     orders: mpsc::Receiver<Order>,
-    wake: watch::Receiver<Option<Instant>>,
     pending: watch::Receiver<AllPending>,
 }
 
 impl Automations {
     pub(crate) fn new() -> (Self, Orders) {
         let (orders, received) = mpsc::channel(QUEUE);
-        let (wake, woken) = watch::channel(None);
         let (pending, changed) = watch::channel(AllPending::new());
-        (
-            Self { origin: Instant::now(), orders, wake, pending },
-            Orders { orders: received, wake: woken, pending: changed },
-        )
+        let told = Arc::default();
+        (Self { orders, pending, told, next_ask: AtomicU64::new(1) }, Orders { orders: received, pending: changed })
     }
 
-    pub(crate) fn now(&self) -> Now {
-        let ms = u64::try_from(self.origin.elapsed().as_millis()).unwrap_or(u64::MAX);
-        Now { ms, wall: Timestamp::now() }
-    }
-
-    /// Transmet ce que le moteur demande, puis règle son prochain réveil.
-    pub(crate) fn follow(&self, effects: Vec<Effect>, engine: &Engine) {
-        for effect in effects {
-            match effect {
-                Effect::Started(id) => tracing::debug!(automation = id.0, "automatisation lancée"),
-                Effect::Skipped(id, Skip::Busy) => tracing::debug!(automation = id.0, "déjà en cours"),
-                Effect::Skipped(id, Skip::TooOften) => {
-                    tracing::warn!(
-                        automation = id.0,
-                        "automatisation lancée trop souvent, suspendue quelques secondes"
-                    );
-                }
-                Effect::MissingScene(id, scene) => {
-                    tracing::warn!(automation = id.0, scene = scene.0, "scène introuvable");
-                }
-                Effect::Command { automation, origin, device, command } => {
-                    if self.orders.try_send(Order { origin, automation, device, command }).is_err() {
-                        tracing::error!(automation = automation.0, "commande perdue, trop d'autres attendent");
-                    }
-                }
-            }
-        }
-        let next = engine.next_wake().map(|at_ms| self.origin + Duration::from_millis(at_ms));
-        self.wake.send_if_modified(|wake| std::mem::replace(wake, next) != next);
-        let pending = engine.pending();
-        self.pending.send_if_modified(|known| {
-            let changed = *known != pending;
-            *known = pending;
-            changed
-        });
+    /// Raconte un changement que `world` contient déjà.
+    pub(crate) fn tell(&self, world: &mut World, news: News) {
+        world.feed.push(news);
+        self.told.notify_one();
     }
 }
 
-/// Envoie les commandes et réveille le moteur, jusqu'à la fin de la maison.
-pub(crate) async fn follow_automations(hub: Weak<Hub>, Orders { mut orders, mut wake, pending }: Orders) {
+/// Envoie les commandes, jusqu'à la fin de la maison.
+pub(crate) async fn follow_automations(hub: Weak<Hub>, Orders { mut orders, pending }: Orders) {
     if let Some(hub) = hub.upgrade() {
         tokio::spawn(save_pending(Arc::clone(hub.store()), pending));
     }
-    loop {
-        let next = *wake.borrow_and_update();
-        let order = tokio::select! {
-            order = orders.recv() => match order {
-                Some(order) => Some(order),
-                None => return,
-            },
-            changed = wake.changed() => match changed {
-                Ok(()) => continue,
-                Err(_) => return,
-            },
-            () = sleep_until(next.unwrap_or_else(Instant::now)), if next.is_some() => None,
-        };
+    while let Some(Order { origin, automation, device, command }) = orders.recv().await {
         let Some(hub) = hub.upgrade() else { return };
-        match order {
-            None => hub.resume_automations(),
-            Some(Order { origin, automation, device, command }) => {
-                if let Err(reason) = hub.command(device.clone(), command, Some((automation, origin))).await {
-                    tracing::warn!(automation = automation.0, reason, "commande d'une automatisation refusée");
-                    hub.world().engine.failed(automation, origin, device, reason);
-                }
+        if let Err(reason) = hub.command(device.clone(), command, Some((automation, origin))).await {
+            tracing::warn!(automation = automation.0, reason, "commande d'une automatisation refusée");
+            hub.automations.tell(&mut hub.world(), News::Failed { automation, origin, device, reason });
+        }
+    }
+}
+
+/// Le fuseau horaire de cette machine, sous une forme que l'extension peut relire.
+pub(crate) fn system_zone() -> String {
+    let zone = TimeZone::system();
+    if let Some(name) = zone.iana_name() {
+        return name.to_owned();
+    }
+    // Une copie de fuseau sans nom : un fuseau connu qui change aux mêmes moments la remplace.
+    let now = Timestamp::now();
+    let alike = |known: &TimeZone| {
+        let changes = |zone: &TimeZone| {
+            zone.following(now).take(4).map(|one| (one.timestamp(), one.offset())).collect::<Vec<_>>()
+        };
+        known.to_offset(now) == zone.to_offset(now) && changes(known) == changes(&zone)
+    };
+    let known = jiff::tz::db().available().map(|name| name.to_string());
+    let found = known.into_iter().find(|name| TimeZone::get(name).is_ok_and(|zone| alike(&zone)));
+    found.unwrap_or_else(|| {
+        tracing::warn!("fuseau horaire de la machine inconnu, l'heure universelle le remplace");
+        "UTC".into()
+    })
+}
+
+/// La place de l'extension qui exécute les automatisations.
+pub(crate) struct Seat(pub(crate) Weak<Hub>);
+
+impl Rules for Seat {
+    fn begin(&self) {
+        let Some(hub) = self.0.upgrade() else { return };
+        let mut world = hub.world();
+        world.feed.active = true;
+        world.feed.restart();
+        // Les prochaines traces repartent de zéro.
+        world.asked.clear();
+        hub.automations.told.notify_one();
+    }
+
+    fn news(&self) -> Pin<Box<dyn Future<Output = String> + Send>> {
+        let hub = self.0.clone();
+        Box::pin(async move {
+            loop {
+                let told = match hub.upgrade() {
+                    // La maison s'arrête, et l'extension avec elle.
+                    None => return std::future::pending().await,
+                    Some(hub) => match hub.next_news() {
+                        Some(news) => return news,
+                        None => Arc::clone(&hub.automations.told),
+                    },
+                };
+                told.notified().await;
             }
+        })
+    }
+
+    fn heard(&self, message: String) -> Result<(), Unreadable> {
+        let wish = serde_json::from_str(&message).map_err(|error| {
+            tracing::warn!(%error, "demande illisible des automatisations");
+            Unreadable
+        })?;
+        if let Some(hub) = self.0.upgrade() {
+            hub.grant(wish);
+        }
+        Ok(())
+    }
+
+    fn end(&self) {
+        if let Some(hub) = self.0.upgrade() {
+            // Les questions sans réponse échouent tout de suite.
+            hub.world().feed = Feed::default();
         }
     }
 }
@@ -278,6 +350,10 @@ pub(crate) enum ChangeRefused {
     UnknownScene,
     #[error("L'automatisation « {0} » utilise cette scène.")]
     SceneUsed(String),
+    #[error("Les automatisations sont arrêtées. Remets leur extension en marche.")]
+    Stopped,
+    #[error("Les automatisations n'ont pas répondu. Réessaie dans un instant.")]
+    Silent,
     #[error(transparent)]
     Unplayable(#[from] Unplayable),
     #[error("Le changement n'a pas pu être enregistré sur le disque.")]
@@ -293,45 +369,123 @@ impl Hub {
         }
         let id = self.save(Shelf::Automations, id, &automation).await?;
         let mut world = self.world();
-        world.with_engine(|engine, world| engine.set(AutomationId(id), automation, self.automations.now(), world));
-        self.automations.follow(Vec::new(), &world.engine);
-        Ok(id)
+        let id = AutomationId(id);
+        // Une attente n'a de sens qu'avec sa définition.
+        if world.automations.insert(id, automation.clone()).is_some_and(|known| known != automation) {
+            world.pending.remove(&id);
+        } else if world.pending.contains_key(&id) {
+            // La même définition continue : son attente vient d'être effacée du disque.
+            self.automations.pending.send_replace(world.pending.clone());
+        }
+        self.automations.tell(&mut world, News::Automation { id, automation: Some(Box::new(automation)) });
+        Ok(id.0)
     }
 
     /// Arrête et efface une automatisation.
     pub(crate) async fn remove_automation(&self, id: i64) -> Result<(), ChangeRefused> {
         let _saving = self.saving.lock().await;
         let known = self.store().remove(Shelf::Automations, id).await?;
-        self.world().engine.remove(AutomationId(id));
+        let (mut world, id) = (self.world(), AutomationId(id));
+        world.automations.remove(&id);
+        world.pending.remove(&id);
+        self.automations.tell(&mut world, News::Automation { id, automation: None });
         if known { Ok(()) } else { Err(ChangeRefused::Unknown) }
     }
 
     /// Lit les automatisations, triées par numéro.
     pub(crate) fn automations<T>(&self, read: impl Fn(i64, &Automation) -> T) -> Vec<T> {
-        self.world().engine.automations().map(|(id, automation)| read(id.0, automation)).collect()
+        self.world().automations.iter().map(|(id, automation)| read(id.0, automation)).collect()
+    }
+
+    /// Demande quelque chose à l'extension qui exécute les automatisations.
+    async fn ask(&self, news: impl FnOnce(u64) -> News) -> Result<Answer, ChangeRefused> {
+        if !self.extensions.automates() {
+            return Err(ChangeRefused::Stopped);
+        }
+        let ask = self.automations.next_ask.fetch_add(1, Ordering::Relaxed);
+        let (reply, answer) = oneshot::channel();
+        {
+            let mut world = self.world();
+            world.feed.asks.insert(ask, reply);
+            self.automations.tell(&mut world, news(ask));
+        }
+        let answer = timeout(ANSWER_TIME, answer).await;
+        self.world().feed.asks.remove(&ask);
+        answer.ok().and_then(Result::ok).ok_or(ChangeRefused::Silent)
     }
 
     /// Lit les dernières traces d'une automatisation, la plus récente d'abord.
-    pub(crate) fn traces(&self, id: i64) -> Option<Vec<Trace>> {
-        Some(self.world().engine.traces(AutomationId(id))?.rev().cloned().collect())
+    pub(crate) async fn traces(&self, id: i64) -> Result<Vec<Trace>, ChangeRefused> {
+        let id = AutomationId(id);
+        if !self.world().automations.contains_key(&id) {
+            return Err(ChangeRefused::Unknown);
+        }
+        match self.ask(|ask| News::Traces { ask, id }).await? {
+            Answer::Traces(traces) => Ok(traces),
+            Answer::Trial(_) => Err(ChangeRefused::Silent),
+        }
     }
 
     /// Joue une automatisation sur une copie de la maison, sans rien envoyer.
-    pub(crate) fn play(&self, trial: Trial) -> Result<Trace, ChangeRefused> {
-        let world = self.world();
-        let refusal = |device: &DeviceId, command| match world.accepts(device, command) {
-            Err(reason) => Some(reason),
-            Ok(()) if world.available(device) == Some(false) => Some("l'appareil ne répond pas en ce moment".into()),
-            Ok(()) => None,
+    pub(crate) async fn play(&self, trial: Trial) -> Result<Trace, ChangeRefused> {
+        match self.ask(|ask| News::Trial { ask, trial: Box::new(trial) }).await? {
+            Answer::Trial(played) => Ok(played?),
+            Answer::Traces(_) => Err(ChangeRefused::Silent),
+        }
+    }
+
+    /// La prochaine nouvelle de l'extension, écrite hors du verrou de la maison.
+    fn next_news(&self) -> Option<String> {
+        let news = {
+            let mut world = self.world();
+            if !world.feed.active {
+                return None;
+            }
+            if std::mem::take(&mut world.feed.whole) {
+                News::Home(Box::new(world.surroundings()))
+            } else {
+                world.feed.queue.pop_front()?
+            }
         };
-        Ok(world.engine.play(trial, Timestamp::now(), &*world, refusal)?)
+        let written = serde_json::to_string(&news);
+        written.inspect_err(|error| tracing::error!(%error, "nouvelle impossible à écrire")).ok()
+    }
+
+    /// Fait ce que l'extension demande.
+    fn grant(&self, wish: Wish) {
+        let answer = |ask, answer| {
+            if let Some(reply) = self.world().feed.asks.remove(&ask) {
+                let _ = reply.send(answer);
+            }
+        };
+        match wish {
+            Wish::Command { automation, origin, device, command } => {
+                if self.automations.orders.try_send(Order { origin, automation, device, command }).is_err() {
+                    tracing::error!(automation = automation.0, "commande perdue, trop d'autres attendent");
+                }
+            }
+            Wish::Pending(mut pending) => {
+                let mut world = self.world();
+                pending.retain(|id, _| world.automations.contains_key(id));
+                // Une écriture inutile retarderait la suivante.
+                if world.pending != pending {
+                    world.pending.clone_from(&pending);
+                    self.automations.pending.send_replace(pending);
+                }
+            }
+            Wish::Traces { ask, traces } => answer(ask, Answer::Traces(traces)),
+            Wish::Played { ask, trace } => answer(ask, Answer::Trial(Ok(trace))),
+            Wish::Unplayable { ask, reason } => answer(ask, Answer::Trial(Err(reason))),
+        }
     }
 
     /// Enregistre une scène. Sans numéro, elle est nouvelle.
     pub(crate) async fn save_scene(&self, id: Option<i64>, scene: Scene) -> Result<i64, ChangeRefused> {
         let _saving = self.saving.lock().await;
         let id = self.save(Shelf::Scenes, id, &scene).await?;
-        self.world().scenes.insert(SceneId(id), scene);
+        let mut world = self.world();
+        world.scenes.insert(SceneId(id), scene.clone());
+        self.automations.tell(&mut world, News::Scene { id: SceneId(id), scene: Some(scene) });
         Ok(id)
     }
 
@@ -340,16 +494,18 @@ impl Hub {
         let _saving = self.saving.lock().await;
         let user = {
             let world = self.world();
-            let mut automations = world.engine.automations();
+            let mut automations = world.automations.values();
             automations
-                .find(|(_, automation)| automation.scenes().contains(&SceneId(id)))
-                .map(|(_, automation)| automation.name().to_owned())
+                .find(|automation| automation.scenes().contains(&SceneId(id)))
+                .map(|automation| automation.name().to_owned())
         };
         if let Some(name) = user {
             return Err(ChangeRefused::SceneUsed(name));
         }
         let known = self.store().remove(Shelf::Scenes, id).await?;
-        self.world().scenes.remove(&SceneId(id));
+        let (mut world, id) = (self.world(), SceneId(id));
+        world.scenes.remove(&id);
+        self.automations.tell(&mut world, News::Scene { id, scene: None });
         if known { Ok(()) } else { Err(ChangeRefused::Unknown) }
     }
 
@@ -388,9 +544,8 @@ impl Hub {
         let _saving = self.saving.lock().await;
         self.store().save_place(&place).await?;
         let mut world = self.world();
-        world.engine.set_calendar(Calendar::from(&place), self.automations.now());
-        world.place = Some(place);
-        self.automations.follow(Vec::new(), &world.engine);
+        world.place = Some(place.clone());
+        self.automations.tell(&mut world, News::Place(place));
         Ok(())
     }
 
@@ -404,16 +559,7 @@ impl Hub {
         if std::mem::replace(&mut world.occupied, occupied) == occupied {
             return;
         }
-        let Some(occupied) = occupied else { return };
-        let effects = world.with_engine(|engine, world| engine.presence(occupied, self.automations.now(), world));
-        self.automations.follow(effects, &world.engine);
-    }
-
-    /// Reprend les automatisations dont l'attente est finie.
-    fn resume_automations(&self) {
-        let mut world = self.world();
-        let effects = world.with_engine(|engine, world| engine.tick(self.automations.now(), world));
-        self.automations.follow(effects, &world.engine);
+        self.automations.tell(&mut world, News::Presence(occupied));
     }
 }
 

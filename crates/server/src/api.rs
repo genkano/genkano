@@ -169,6 +169,8 @@ impl From<ChangeRefused> for Refused {
         let status = match &error {
             ChangeRefused::Unknown => StatusCode::NOT_FOUND,
             ChangeRefused::UnknownScene | ChangeRefused::Unplayable(_) => StatusCode::UNPROCESSABLE_ENTITY,
+            ChangeRefused::Stopped => StatusCode::CONFLICT,
+            ChangeRefused::Silent => StatusCode::BAD_GATEWAY,
             ChangeRefused::SceneUsed(_) => StatusCode::CONFLICT,
             ChangeRefused::Store(_) => {
                 tracing::error!(?error, "changement non enregistré");
@@ -203,7 +205,8 @@ impl From<ExtensionRefused> for Refused {
             | ExtensionRefused::OtherAuthor
             | ExtensionRefused::TooMany
             | ExtensionRefused::Reserved
-            | ExtensionRefused::Shipped => StatusCode::CONFLICT,
+            | ExtensionRefused::Shipped
+            | ExtensionRefused::Automated(_) => StatusCode::CONFLICT,
             ExtensionRefused::Load(_) => StatusCode::UNPROCESSABLE_ENTITY,
             ExtensionRefused::Store(_) => {
                 tracing::error!(?error, "extension non enregistrée");
@@ -513,13 +516,13 @@ async fn list_traces(
     headers: HeaderMap,
 ) -> Result<Response, Refused> {
     api.visitor(&headers).await?;
-    Ok(json(&api.hub.traces(id).ok_or(ChangeRefused::Unknown)?))
+    Ok(json(&api.hub.traces(id).await?))
 }
 
 /// Réservé à qui peut enregistrer l'automatisation ensuite.
 async fn play_automation(State(api): State<Api>, headers: HeaderMap, body: Bytes) -> Result<Response, Refused> {
     api.visitor(&headers).await?.admin()?;
-    Ok(json(&api.hub.play(read(&body)?)?))
+    Ok(json(&api.hub.play(read(&body)?).await?))
 }
 
 async fn list_scenes(State(api): State<Api>, headers: HeaderMap) -> Result<Response, Refused> {

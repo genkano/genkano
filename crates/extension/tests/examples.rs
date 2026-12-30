@@ -121,7 +121,7 @@ impl House for Rooms {
 async fn start(runtime: &Runtime, program: &Program, house: &Arc<Rooms>) -> Extension {
     let grant = Grant { permissions: program.manifest().permissions().clone(), devices: Devices::All };
     let house: Arc<dyn House> = Arc::<Rooms>::clone(house);
-    let setup = Setup { grant, broker: None, matter: None, prefix: String::new() };
+    let setup = Setup { grant, broker: None, matter: None, rules: None, prefix: String::new() };
     let extension = Extension::spawn(runtime.clone(), program.clone(), setup, house).unwrap();
     extension.health().wait_for(|health| *health == Health::Running).await.unwrap();
     extension

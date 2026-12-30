@@ -31,8 +31,8 @@ pub use mqtt::{Broker, Filter, InvalidFilter};
 pub use network::{Address, InvalidAddress};
 pub use provider::Courier;
 pub use runtime::{
-    Failure, Gathered, HistoryError, House, LoadError, MAX_PROGRAM, Measure, Program, Refusal, Runtime, SeenDevice,
-    SeenRoom, Used,
+    Failure, Gathered, HistoryError, House, LoadError, MAX_PROGRAM, Measure, Program, Refusal, Rules, Runtime,
+    SeenDevice, SeenRoom, Unreadable, Used,
 };
 pub use screens::{Page, Settings};
 pub use signature::{Author, SigningKey};

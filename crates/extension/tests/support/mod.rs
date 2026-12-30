@@ -34,7 +34,7 @@ fn compiled(folder: &str, packages: &[&str]) -> PathBuf {
 
 /// Compile les extensions livrées et rend le dossier où elles se trouvent.
 pub fn shipped() -> PathBuf {
-    compiled("extensions", &["-p", "zigbee", "-p", "matter", "-p", "energy", "-p", "history"])
+    compiled("extensions", &["-p", "zigbee", "-p", "matter", "-p", "automation", "-p", "energy", "-p", "history"])
 }
 
 /// Le même programme, avec un autre texte de même longueur.

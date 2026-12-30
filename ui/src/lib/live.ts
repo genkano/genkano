@@ -36,6 +36,8 @@ export interface LiveHome extends Snapshot {
 	cards: ExtensionCard[];
 	/** Les écrans que les extensions ajoutent. */
 	screens: ExtensionScreen[];
+	/** Une extension exécute les automatisations. */
+	automated: boolean;
 	/** Le dernier problème à montrer. */
 	problem: string | null;
 }
@@ -68,6 +70,8 @@ export function emptyHome(): LiveHome {
 		theme: null,
 		cards: [],
 		screens: [],
+		// Presque toujours vrai : la navigation ne bouge pas pendant la connexion.
+		automated: true,
 		problem: null
 	};
 }
@@ -82,6 +86,7 @@ export function apply(live: LiveHome, message: ServerMessage): void {
 			live.theme = message.theme;
 			live.cards = message.cards;
 			live.screens = message.screens;
+			live.automated = message.automated;
 			live.pending = {};
 			live.network = message.network && received(message.network);
 			return;
@@ -103,6 +108,9 @@ export function apply(live: LiveHome, message: ServerMessage): void {
 			return;
 		case 'screens':
 			live.screens = message.screens;
+			return;
+		case 'automated':
+			live.automated = message.automated;
 			return;
 		case 'rejected':
 			live.problem = `Commande refusée : ${message.reason}.`;

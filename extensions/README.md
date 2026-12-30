@@ -9,6 +9,7 @@ Une extension est un crate Rust compilé en WebAssembly. Elle voit la maison à 
 | `window-heating` | Baisse le chauffage d'une pièce à 7 °C quand sa fenêtre reste ouverte plus d'une minute, puis remet la température d'avant. La fenêtre et le radiateur doivent être placés dans la même pièce du plan. |
 | `zigbee` | Livrée avec Rusty Home : relie les appareils de Zigbee2MQTT. Elle montre comment apporter des appareils. |
 | `matter` | Livrée avec Rusty Home : relie les appareils de matterjs-server. |
+| `automation` | Livrée avec Rusty Home : exécute les automatisations. |
 | `energy` | Livrée avec Rusty Home : l'écran Énergie. Elle montre comment décrire un écran avec un total, des barres et un classement. |
 | `history` | Livrée avec Rusty Home : l'écran Historique. Elle montre comment comparer des courbes. |
 | `heat-shield` | Ferme les volets à 10 % une fois par jour, quand il fait déjà 24 °C et que la météo annonce 28 °C ou plus. Elle ne les rouvre pas. L'endroit de la maison doit être réglé. |
@@ -58,6 +59,7 @@ Copier `window-heating`, l'ajouter aux `members` de `Cargo.toml`, puis changer t
 | `mqtt` | Les sujets du courtier MQTT qu'elle peut suivre et écrire, comme `zigbee2mqtt/#`, 10 au plus |
 | `matter` | Avec `true`, elle peut parler au serveur Matter de la maison, donc à tous ses appareils |
 | `provide` | Avec `true`, elle peut apporter ses propres appareils |
+| `automation` | Avec `true`, elle exécute les automatisations, donc elle voit et commande toute la maison, serrures comprises. Une seule extension en marche à la fois |
 
 `src/lib.rs` : le programme.
 
@@ -147,6 +149,16 @@ Avec la permission `provide`, une extension relie des appareils que Rusty Home n
 Avec la permission `mqtt`, l'extension parle au courtier de la maison sans en connaître le mot de passe. `Event::Broker(true)` annonce qu'il est joint : c'est le moment d'appeler `mqtt::subscribe`, à chaque fois. Les messages arrivent dans `Event::Message`.
 
 Avec la permission `matter`, elle parle au serveur Matter en JSON, sans en connaître l'adresse. `Event::Matter(true)` annonce qu'il est joint, ses messages arrivent dans `Event::MatterMessage`, et `matter::send` lui en envoie. Un message reçu fait 8 Mo au plus : lire celui d'une grande maison appareil par appareil, comme `crates/matter`, pour tenir dans les 32 Mo.
+
+## Exécuter les automatisations
+
+Avec la permission `automation`, une extension remplace le moteur de Rusty Home, une fois `automation` arrêtée. Elle reprend les mêmes automatisations, écrites dans le même écran.
+
+- `Event::Automation` apporte des nouvelles en JSON, dans l'ordre. La première, `home`, contient toute la maison : appareils, valeurs, scènes, automatisations et ce qu'elles avaient en cours. Elle revient si l'extension a pris trop de retard.
+- `automation::tell` envoie une commande, garde ce qui est en cours, ou répond à une personne qui lit une trace ou fait un essai, dans les 10 secondes. 12 000 messages par minute, de 4 Mo au plus.
+- `automation::wake_in_ms` demande un réveil précis.
+
+`crates/automation/src/pilot.rs` décrit tous les messages (`News` et `Wish`), et `extensions/automation` est un exemple complet.
 
 `crates/extension/wit/extension.wit` décrit toute l'interface. Les températures sont en dixièmes de degré.
 

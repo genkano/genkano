@@ -113,6 +113,12 @@ pub mod matter {
     pub use crate::bindings::rusty_home::extension::matter::{Refusal, send};
 }
 
+/// Les automatisations de la maison, avec la permission `automation`. Les
+/// nouvelles arrivent dans [`Event::Automation`](crate::Event::Automation).
+pub mod automation {
+    pub use crate::bindings::rusty_home::extension::automation::{Refusal, tell, wake_in_ms};
+}
+
 /// Le passé des mesures, avec la permission `history`.
 pub mod history {
     pub use crate::bindings::rusty_home::extension::history::{Point, Refusal, Used, energy, measures};

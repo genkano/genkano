@@ -2,7 +2,7 @@
 ///
 /// Encore expérimental : cette interface peut changer tant que la version
 /// commence par 0. Une extension compilée pour une autre version est refusée.
-package rusty-home:extension@0.7.0;
+package rusty-home:extension@0.8.0;
 
 interface types {
     /// Ce qu'un appareil sait faire ou mesurer.
@@ -228,6 +228,8 @@ interface types {
         ordered(order),
         asked(ask),
         visited(visit),
+        /// Une nouvelle pour le moteur d'automatisations, en JSON.
+        automation(string),
     }
 }
 
@@ -377,6 +379,29 @@ interface matter {
 
     /// Envoie un message JSON. La réponse arrive dans l'évènement `matter-message`.
     send: func(message: string) -> result<_, refusal>;
+}
+
+/// Les automatisations de la maison, avec la permission `automation`. Rusty Home
+/// garde les définitions, les scènes, le lieu, la présence et ce qui est en
+/// cours. L'extension les exécute. Une seule le fait à la fois.
+///
+/// Les messages sont en JSON, décrits par `News` et `Wish` dans
+/// `crates/automation/src/pilot.rs`. Le premier après chaque départ, `home`,
+/// contient toute la maison, et les suivants ce qui change ensuite, sans trou.
+interface automation {
+    enum refusal {
+        /// La permission n'a pas été acceptée.
+        not-allowed,
+        /// Le message est illisible.
+        invalid,
+        /// Trop de messages en une minute, ou un message de plus de 4 Mo.
+        too-many,
+    }
+
+    /// Envoie une commande, garde ce qui est en cours, ou répond à une demande.
+    tell: func(message: string) -> result<_, refusal>;
+    /// Comme `wake-in`, en millisecondes. Sans la permission, il ne fait rien.
+    wake-in-ms: func(milliseconds: u32);
 }
 
 /// Le passé des mesures : température, humidité et consommation. Il demande la
@@ -739,6 +764,7 @@ interface host {
 world extension {
     use types.{event};
 
+    import automation;
     import cards;
     import clock;
     import history;

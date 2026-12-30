@@ -12,7 +12,7 @@ use crate::provider::Provider;
 use crate::runtime::bindings::rusty_home::extension::types;
 use crate::runtime::{Connections, Instance, VISIT_TIME};
 use crate::screens::Visit;
-use crate::{Broker, CardId, Courier, Failure, Grant, House, MatterServer, Page, Program, Runtime, Settings};
+use crate::{Broker, CardId, Courier, Failure, Grant, House, MatterServer, Page, Program, Rules, Runtime, Settings};
 
 /// Évènements gardés pour une extension lente. Au-delà, elle en perd.
 const BACKLOG: usize = 256;
@@ -52,7 +52,7 @@ pub(crate) enum Incoming {
 }
 
 /// Ce que la maison donne à une extension.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Setup {
     /// L'accord d'un administrateur.
     pub grant: Grant,
@@ -60,6 +60,8 @@ pub struct Setup {
     pub broker: Option<Broker>,
     /// Le serveur Matter, si la maison en a un.
     pub matter: Option<MatterServer>,
+    /// Les automatisations, données seulement à qui peut les exécuter.
+    pub rules: Option<Arc<dyn Rules>>,
     /// Le début des identifiants de ses propres appareils.
     pub prefix: String,
 }
@@ -68,6 +70,7 @@ pub struct Setup {
 pub struct Extension {
     grant: Arc<Grant>,
     courier: Courier,
+    rules: Option<Arc<dyn Rules>>,
     health: watch::Receiver<Health>,
     task: JoinHandle<()>,
 }
@@ -77,7 +80,7 @@ impl Extension {
     ///
     /// Rend `None` si elle demande plus que ce qui a été accepté.
     pub fn spawn(runtime: Runtime, program: Program, setup: Setup, house: Arc<dyn House>) -> Option<Self> {
-        let Setup { grant, broker, matter, prefix } = setup;
+        let Setup { grant, broker, matter, rules, prefix } = setup;
         let manifest = program.manifest();
         if !manifest.permissions().within(&grant.permissions) {
             return None;
@@ -88,11 +91,23 @@ impl Extension {
         let provider = Arc::new(Provider::new(Arc::clone(&house), prefix));
         let broker = broker.filter(|_| !grant.permissions.mqtt().is_empty());
         let matter = matter.filter(|_| grant.permissions.matter());
+        let rules = rules.filter(|_| grant.permissions.automation());
         let (events, received) = mpsc::channel(BACKLOG);
         let (report, health) = watch::channel(Health::Starting);
         let courier = Courier { provider: Arc::clone(&provider), events };
-        let life = Life { runtime, program, label, grant: Arc::clone(&grant), house, provider, broker, matter, report };
-        Some(Self { grant, courier, health, task: tokio::spawn(life.run(received)) })
+        let life = Life {
+            runtime,
+            program,
+            label,
+            grant: Arc::clone(&grant),
+            house,
+            provider,
+            broker,
+            matter,
+            rules: rules.clone(),
+            report,
+        };
+        Some(Self { grant, courier, rules, health, task: tokio::spawn(life.run(received)) })
     }
 
     /// Transmet un évènement sans jamais attendre l'extension.
@@ -146,6 +161,9 @@ impl Drop for Extension {
     fn drop(&mut self) {
         self.task.abort();
         self.courier.provider.retire();
+        if let Some(rules) = &self.rules {
+            rules.end();
+        }
     }
 }
 
@@ -158,6 +176,7 @@ struct Life {
     provider: Arc<Provider>,
     broker: Option<Broker>,
     matter: Option<MatterServer>,
+    rules: Option<Arc<dyn Rules>>,
     report: watch::Sender<Health>,
 }
 
@@ -175,6 +194,9 @@ impl Life {
             self.house.show(Vec::new());
             if self.grant.permissions.provide() {
                 self.provider.fall();
+            }
+            if let Some(rules) = &self.rules {
+                rules.end();
             }
             if since.elapsed() >= HEALTHY {
                 delay = FIRST_RETRY;
@@ -196,10 +218,13 @@ impl Life {
         let (sender, mut messages) = mpsc::channel(BACKLOG);
         let broker = self.broker.clone().map(|broker| Connection::open(broker, name, sender.clone()));
         let matter = self.matter.clone().map(|server| MatterConnection::open(server, sender));
-        let connections = Connections { broker, matter };
+        let connections = Connections { broker, matter, rules: self.rules.clone() };
         let provider = Arc::clone(&self.provider);
         let mut instance: Instance =
             self.runtime.launch(&self.program, label, grant, house, provider, connections).await?;
+        if let Some(rules) = &self.rules {
+            rules.begin();
+        }
         self.report.send_replace(Health::Running);
         let mut clock = interval(CLOCK);
         clock.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -213,6 +238,7 @@ impl Life {
                     Some(Incoming::Direct(event)) => instance.direct(event).await?,
                     None => return Ok(()),
                 },
+                Some(news) = news(self.rules.as_deref()) => instance.news(news).await?,
                 Some(event) = messages.recv() => instance.direct(event).await?,
                 _ = clock.tick(), if self.provider.is_waiting() => self.provider.tick(),
                 Some(answer) = instance.answer() => instance.answered(answer).await?,
@@ -220,4 +246,9 @@ impl Life {
             }
         }
     }
+}
+
+/// La prochaine nouvelle, ou rien si l'extension n'exécute pas les automatisations.
+async fn news(rules: Option<&dyn Rules>) -> Option<String> {
+    Some(rules?.news().await)
 }

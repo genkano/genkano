@@ -40,7 +40,7 @@
 	const places = $derived.by(() => {
 		const all: (Place | false)[] = [
 			{ href: '/', name: 'Maison', icon: 'home', inside: ['/piece/', '/tableau/'] },
-			{
+			live.automated && {
 				href: '/automatisations/',
 				name: 'Automatisations',
 				icon: 'automation',

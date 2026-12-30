@@ -186,12 +186,14 @@ export type ServerMessage =
 			theme: Theme;
 			cards: ExtensionCard[];
 			screens: ExtensionScreen[];
+			automated: boolean;
 	  } & Snapshot)
 	| { type: 'theme'; theme: Theme }
 	/** Toutes les cartes des extensions. */
 	| { type: 'cards'; cards: ExtensionCard[] }
 	/** Tous les écrans des extensions en marche. */
 	| { type: 'screens'; screens: ExtensionScreen[] }
+	| { type: 'automated'; automated: boolean }
 	| { type: 'network'; network: Network }
 	| { type: 'matter'; matter: MatterNetwork }
 	| { type: 'offline'; offline: Source[] }
@@ -477,6 +479,8 @@ export interface Permissions {
 	place: boolean;
 	/** Lire le passé des mesures qu’elle peut voir. */
 	history: boolean;
+	/** Exécuter les automatisations, donc voir et commander toute la maison. */
+	automation: boolean;
 	/** Des sujets du courtier MQTT, par exemple `zigbee2mqtt/#`. */
 	mqtt: string[];
 	/** Parler au serveur Matter de la maison, donc à tous ses appareils. */

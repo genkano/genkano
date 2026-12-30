@@ -260,12 +260,12 @@ async fn the_zigbee_extension_can_be_stopped_but_not_removed() {
     let cookie = create_account(&url, &code).await;
     let mut screen = ready_screen(&url, &cookie).await;
     let listed = read(&url, "extensions", &cookie).await;
-    assert_eq!((&listed[0]["id"], &listed[0]["shipped"]), (&json!("zigbee"), &json!(true)));
-    assert_eq!(listed.as_array().unwrap().len(), 1);
+    let bridge = listed.as_array().unwrap().iter().find(|one| one["id"] == "zigbee").unwrap();
+    assert_eq!(bridge["shipped"], true);
     let none = json!(null);
     assert_eq!(http(&url, "DELETE", "extensions/zigbee", &cookie, &none).await.0, 409);
 
-    let mut choice = json!({"permissions": listed[0]["permissions"], "devices": "all", "enabled": false});
+    let mut choice = json!({"permissions": bridge["permissions"], "devices": "all", "enabled": false});
     assert!(http(&url, "PUT", "extensions/zigbee", &cookie, &choice).await.0 < 300);
     let gone = |message: &Value| message["home"]["devices"] == json!([]) && message["network"].is_null();
     // Rien ne manque : la personne l'a voulu.

@@ -57,7 +57,7 @@ fi
 
 echo "Compilation des extensions livrées"
 [ -d "$(rustc --print sysroot)/lib/rustlib/wasm32-wasip2" ] || rustup target add wasm32-wasip2
-cargo build --release --locked -p zigbee -p matter -p energy -p history --target wasm32-wasip2 --manifest-path extensions/Cargo.toml
+cargo build --release --locked -p zigbee -p matter -p automation -p energy -p history --target wasm32-wasip2 --manifest-path extensions/Cargo.toml
 
 mkdir -p "$out"
 work=$(mktemp -d)
@@ -67,7 +67,7 @@ mkdir "$package"
 cp "target/${target:+$target/}release/rusty-home" "$package/rusty-home"
 cp -R ui/build "$package/ui"
 mkdir "$package/extensions"
-for extension in zigbee matter energy history; do
+for extension in zigbee matter automation energy history; do
     cp "extensions/target/wasm32-wasip2/release/$extension.wasm" "$package/extensions/"
 done
 cp -R installer/zigbee2mqtt "$package/zigbee2mqtt"

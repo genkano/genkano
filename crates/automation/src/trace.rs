@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 
 use jiff::Timestamp;
 use rusty_home_model::{DeviceId, State};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// Traces gardées par automatisation, d'un côté celles qui ont agi, de l'autre
 /// celles qui n'ont rien fait : les secondes, nombreuses, ne chassent pas les
@@ -12,17 +12,17 @@ use serde::Serialize;
 const KEPT: usize = 20;
 
 /// Le résultat d'une condition au moment du contrôle.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Verdict {
     /// `None` si une valeur nécessaire était inconnue.
     pub held: Option<bool>,
     /// La valeur trouvée, pour l'état d'un appareil.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<State>,
 }
 
 /// Où en est un déclenchement.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Outcome {
     /// Les conditions n'étaient pas vraies.
@@ -52,7 +52,7 @@ impl Outcome {
 }
 
 /// Un ordre resté sans effet.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Problem {
     /// L'appareil visé, ou `None` si une scène manque.
     pub device: Option<DeviceId>,
@@ -61,7 +61,7 @@ pub struct Problem {
 }
 
 /// Une action faite.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Done {
     /// Son numéro : les actions se comptent dans l'ordre d'écriture, un « si »
     /// avant son contenu.
@@ -69,18 +69,18 @@ pub struct Done {
     /// L'heure, en millisecondes depuis 1970.
     pub at_ms: i64,
     /// La fin prévue d'une attente.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub until_ms: Option<i64>,
     /// Pour un « si », ses conditions comme dans [`Trace::conditions`].
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub conditions: Vec<Verdict>,
     /// Les ordres sans effet.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub problems: Vec<Problem>,
 }
 
 /// L'histoire d'un déclenchement.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Trace {
     /// Augmente à chaque déclenchement.
     pub id: u64,
@@ -98,7 +98,7 @@ pub struct Trace {
 }
 
 /// L'action qui a donné un ordre.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Origin {
     pub(crate) trace: u64,
     pub(crate) action: usize,

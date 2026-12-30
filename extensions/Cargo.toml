@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["energy", "heat-shield", "history", "kit", "matter", "window-heating", "zigbee"]
+members = ["automation", "energy", "heat-shield", "history", "kit", "matter", "window-heating", "zigbee"]
 
 [workspace.package]
 version = "0.1.0"
@@ -8,6 +8,8 @@ edition = "2024"
 publish = false
 
 [workspace.dependencies]
+jiff = { version = "1.1", default-features = false }
+rusty-home-automation = { path = "../crates/automation" }
 rusty-home-kit = { path = "kit" }
 rusty-home-link = { path = "../crates/link" }
 rusty-home-matter = { path = "../crates/matter" }

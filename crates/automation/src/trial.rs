@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use jiff::Timestamp;
 use rusty_home_model::{Capability, Celsius, Command, DeviceId, Lux, Mired, Percent, State, Watts};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::calendar::{Calendar, Days, TimeOfDay};
@@ -14,7 +14,7 @@ use crate::scene::{Scene, SceneId};
 use crate::trace::{Problem, Trace};
 
 /// Ce qu'il faut jouer.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Trial {
     /// L'automatisation, enregistrée ou non.
     pub automation: Automation,
@@ -29,7 +29,8 @@ pub struct Trial {
 }
 
 /// L'essai n'est pas possible.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Error)]
+#[serde(rename_all = "snake_case")]
 pub enum Unplayable {
     /// Ce déclencheur n'existe pas.
     #[error("Ce déclencheur n'existe pas.")]

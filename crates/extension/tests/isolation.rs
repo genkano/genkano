@@ -4,12 +4,13 @@
 mod support;
 
 use std::ops::Range;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rusty_home_extension::{
     Card, CardId, Devices, Extension, Failure, Gathered, Grant, Health, HistoryError, House, LoadError, Measure,
-    Refusal, Runtime, SeenDevice, SeenRoom, Settings, Setup, Used,
+    Refusal, Rules, Runtime, SeenDevice, SeenRoom, Settings, Setup, Unreadable, Used,
 };
 use rusty_home_link::Update;
 use rusty_home_model::{
@@ -23,6 +24,23 @@ use tokio::time::{Instant, sleep, timeout};
 
 fn id(text: &str) -> DeviceId {
     DeviceId::new(text).unwrap()
+}
+
+/// Des automatisations que l'extension d'essai n'a pas le droit d'exécuter.
+struct Closed;
+
+impl Rules for Closed {
+    fn begin(&self) {}
+
+    fn news(&self) -> Pin<Box<dyn Future<Output = String> + Send>> {
+        Box::pin(async { "{}".into() })
+    }
+
+    fn heard(&self, _: String) -> Result<(), Unreadable> {
+        Ok(())
+    }
+
+    fn end(&self) {}
 }
 
 /// Une lampe, un capteur, une serrure et un appareil qui reçoit les réponses.
@@ -117,7 +135,7 @@ impl Trial {
         let extension = Extension::spawn(
             runtime.clone(),
             program,
-            Setup { grant, broker: None, matter: None, prefix: "essai:".into() },
+            Setup { grant, broker: None, matter: None, rules: Some(Arc::new(Closed)), prefix: "essai:".into() },
             house.clone(),
         )
         .unwrap();
@@ -182,7 +200,7 @@ async fn an_extension_sees_and_does_only_what_was_accepted() {
     assert_eq!(trial.answer("capabilities").await, 4);
     assert_eq!(trial.answer("states").await, 1);
     assert_eq!(trial.answer("refusals").await, 5);
-    assert_eq!(trial.answer("provide").await, 4);
+    assert_eq!(trial.answer("provide").await, 5);
     assert_eq!(trial.answer("outside").await, 0);
     // 48,8566° est arrondi à 48,9°.
     assert_eq!(trial.answer("place").await, 89);

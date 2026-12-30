@@ -208,8 +208,9 @@ async fn a_large_matter_home_fits_in_the_extension() {
 
     // Arrêtée, l'extension emmène ses appareils et son réseau.
     let listed = read(&url, "extensions", &cookie).await;
-    assert_eq!((&listed[0]["id"], &listed[0]["shipped"]), (&json!("matter"), &json!(true)));
-    let choice = json!({"permissions": listed[0]["permissions"], "devices": "all", "enabled": false});
+    let bridge = listed.as_array().unwrap().iter().find(|one| one["id"] == "matter").unwrap();
+    assert_eq!(bridge["shipped"], true);
+    let choice = json!({"permissions": bridge["permissions"], "devices": "all", "enabled": false});
     assert!(http(&url, "PUT", "extensions/matter", &cookie, &choice).await.0 < 300);
     let gone = |message: &Value| message["home"]["devices"] == json!([]) && message["matter"].is_null();
     assert_eq!(wait_for(&mut screen, gone).await["offline"], json!([]));

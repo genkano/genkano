@@ -100,6 +100,8 @@ pub struct Permissions {
     matter: bool,
     /// Absent des accords donnés avant l'interface 0.7.
     history: bool,
+    /// Absent des accords donnés avant l'interface 0.8.
+    automation: bool,
 }
 
 #[derive(Deserialize)]
@@ -121,13 +123,15 @@ struct RawPermissions {
     matter: bool,
     #[serde(default)]
     history: bool,
+    #[serde(default)]
+    automation: bool,
 }
 
 impl TryFrom<RawPermissions> for Permissions {
     type Error = InvalidManifest;
 
     fn try_from(raw: RawPermissions) -> Result<Self, InvalidManifest> {
-        let RawPermissions { read, control, network, place, mqtt, provide, matter, history } = raw;
+        let RawPermissions { read, control, network, place, mqtt, provide, matter, history, automation } = raw;
         if network.len() > MAX_ADDRESSES {
             return Err(InvalidManifest::TooManyAddresses);
         }
@@ -136,7 +140,7 @@ impl TryFrom<RawPermissions> for Permissions {
         }
         match control.iter().find(|capability| !controllable(**capability)) {
             Some(&capability) => Err(InvalidManifest::NotControllable(capability)),
-            None => Ok(Self { read, control, network, place, mqtt, provide, matter, history }),
+            None => Ok(Self { read, control, network, place, mqtt, provide, matter, history, automation }),
         }
     }
 }
@@ -208,12 +212,18 @@ impl Permissions {
         self.history
     }
 
+    /// Le droit d'exécuter les automatisations : voir toute la maison et tout commander.
+    pub fn automation(&self) -> bool {
+        self.automation
+    }
+
     /// Tout ce qui est demandé ici est déjà permis par `other`.
     pub fn within(&self, other: &Self) -> bool {
         self.place <= other.place
             && self.provide <= other.provide
             && self.matter <= other.matter
             && self.history <= other.history
+            && self.automation <= other.automation
             && self.mqtt.is_subset(&other.mqtt)
             && self.read.is_subset(&other.read)
             && self.control.is_subset(&other.control)

@@ -2,6 +2,7 @@
 
 use std::cell::Cell;
 
+use rusty_home::extension::automation;
 use rusty_home::extension::cards::{Button, Card, Line, Refusal as Hidden, show};
 use rusty_home::extension::clock::day_start;
 use rusty_home::extension::history::{self, energy, measures};
@@ -143,7 +144,7 @@ impl Guest for Trial {
                     ];
                     answer(refused.into_iter().filter(|refused| *refused).count());
                 }
-                // Sa fiche ne demande ni appareils ni courtier.
+                // Sa fiche ne demande ni appareils, ni courtier, ni automatisations.
                 "provide" => {
                     provider::reachable(true);
                     let refused = [
@@ -151,6 +152,7 @@ impl Guest for Trial {
                         mqtt::subscribe("a/#") == Err(mqtt::Refusal::NotAllowed),
                         mqtt::publish("a/b", b"1") == Err(mqtt::Refusal::NotAllowed),
                         matter::send("{}") == Err(matter::Refusal::NotAllowed),
+                        automation::tell("{}") == Err(automation::Refusal::NotAllowed),
                     ];
                     answer(refused.into_iter().filter(|refused| *refused).count());
                 }
@@ -186,7 +188,8 @@ impl Guest for Trial {
             | Event::Matter(_)
             | Event::MatterMessage(_)
             | Event::Ordered(_)
-            | Event::Asked(_) => {}
+            | Event::Asked(_)
+            | Event::Automation(_) => {}
         }
     }
 }

@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use rusty_home_extension::{
     Author, Broker, Card, CardId, Courier, Devices, Extension, ExtensionId, Failure, Gathered, Grant, Health,
-    HistoryError, House, Kept, LoadError, Manifest, MatterServer, Measure, Permissions, Program, Refusal, Runtime,
-    Screen, SeenDevice, SeenRoom, Setup, Used, Visitor,
+    HistoryError, House, Kept, LoadError, Manifest, MatterServer, Measure, Permissions, Program, Refusal, Rules,
+    Runtime, Screen, SeenDevice, SeenRoom, Setup, Used, Visitor,
 };
 use rusty_home_link::Update;
 use rusty_home_model::{Capability, Command, Device, DeviceId, DeviceStates, Event};
@@ -18,14 +18,21 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::sleep;
 
 use crate::Hub;
+use crate::automations::Seat;
 use crate::history::recorded;
 use crate::hub::{Source, World};
 use crate::store::{Store, StoreError};
 
 const MAX_EXTENSIONS: usize = 30;
 /// Les extensions livrées, avec ce qu'elles relient. Aucune autre ne peut prendre leur nom.
-const SHIPPED: [(&str, Option<Source>); 4] =
-    [("zigbee", Some(Source::Zigbee)), ("matter", Some(Source::Matter)), ("energy", None), ("history", None)];
+const SHIPPED: [(&str, Option<Source>); 5] = [
+    // En premier : elle doit voir arriver les appareils.
+    ("automation", None),
+    ("zigbee", Some(Source::Zigbee)),
+    ("matter", Some(Source::Matter)),
+    ("energy", None),
+    ("history", None),
+];
 /// Commandes d'une extension en attente d'envoi : toutes celles permises en une
 /// minute, pour qu'une grande maison ferme tous ses volets d'un coup.
 const QUEUE: usize = 60;
@@ -104,6 +111,8 @@ pub(crate) enum ExtensionRefused {
     Load(#[from] LoadError),
     #[error("Cette carte a changé. Regarde-la de nouveau.")]
     CardGone,
+    #[error("« {0} » exécute déjà les automatisations. Arrête-la d'abord.")]
+    Automated(String),
     #[error("Cette extension est trop occupée. Réessaie dans un instant.")]
     Busy,
     #[error("Le changement n'a pas pu être enregistré sur le disque.")]
@@ -179,6 +188,10 @@ impl Installed {
             shipped: is_shipped(self.program.manifest().id().as_str()),
             status,
         }
+    }
+
+    fn automates(&self) -> bool {
+        self.program.manifest().permissions().automation()
     }
 
     fn accepted(&self) -> bool {
@@ -274,6 +287,11 @@ impl Extensions {
         screens.collect()
     }
 
+    /// Une extension en marche exécute les automatisations.
+    pub(crate) fn automates(&self) -> bool {
+        self.all().values().any(|installed| installed.running.is_some() && installed.automates())
+    }
+
     /// De quoi demander un écran, s'il existe et que son extension est en marche.
     pub(crate) fn visitor(&self, id: &ExtensionId, screen: &CardId) -> Option<Visitor> {
         let all = self.all();
@@ -350,6 +368,13 @@ impl Hub {
         if grant.permissions != *program.manifest().permissions() {
             return Err(ExtensionRefused::Outdated);
         }
+        if enabled && grant.permissions.automation() {
+            let all = self.extensions.all();
+            let other = all.iter().find(|(other, known)| *other != id && known.enabled && known.automates());
+            if let Some((_, other)) = other {
+                return Err(ExtensionRefused::Automated(other.program.manifest().name().to_owned()));
+            }
+        }
         self.store().save_choice(id, &grant, enabled).await?;
         self.settle(id.clone(), program, Some(grant), enabled, memory).map_err(Into::into)
     }
@@ -415,7 +440,8 @@ impl Hub {
             });
             let prefix = if is_shipped(id.as_str()) { String::new() } else { format!("{}:", id.as_str()) };
             let Site { broker, matter, .. } = &self.extensions.site;
-            let setup = Setup { grant, broker: broker.clone(), matter: matter.clone(), prefix };
+            let rules: Arc<dyn Rules> = Arc::new(Seat(Arc::downgrade(self)));
+            let setup = Setup { grant, broker: broker.clone(), matter: matter.clone(), rules: Some(rules), prefix };
             Extension::spawn(runtime, program.clone(), setup, house)
         });
         let installed = Installed { program, granted, enabled, memory, cards, running };
@@ -431,7 +457,8 @@ async fn follow_cards(hub: Weak<Hub>, mut changed: watch::Receiver<()>) {
     while changed.changed().await.is_ok() {
         {
             let Some(hub) = hub.upgrade() else { return };
-            hub.show(hub.extensions.carried(), hub.extensions.screens());
+            let extensions = &hub.extensions;
+            hub.show(extensions.carried(), extensions.screens(), extensions.automates());
         }
         sleep(SHOW_GAP).await;
     }
@@ -831,5 +858,34 @@ mod tests {
         assert!(hub.extensions.list().is_empty());
         assert!(matches!(hub.uninstall(&id).await, Err(ExtensionRefused::Unknown)));
         assert!(store.extensions().await.unwrap().is_empty());
+    }
+
+    /// Deux moteurs lanceraient chaque automatisation deux fois.
+    #[tokio::test]
+    #[ignore = "demande la cible wasm32-wasip2"]
+    async fn a_single_extension_runs_the_automations() {
+        let store = Arc::new(Store::open(":memory:".as_ref()).unwrap());
+        let (hub, _sent) = house(&store);
+        let engine = std::fs::read(support::shipped().join("automation.wasm")).unwrap();
+        assert!(matches!(hub.install(engine.clone()).await, Err(ExtensionRefused::Reserved)));
+        let choice = |enabled| {
+            let choice = json!({"permissions": {"automation": true}, "devices": "all", "enabled": enabled});
+            serde_json::from_value(choice).unwrap()
+        };
+        let mut both = Vec::new();
+        for name in ["automation1", "automation2"] {
+            let (known, other) = (r#""id": "automation","#, format!(r#""id":"{name}","#));
+            let shown = hub.install(support::replaced(&engine, known, &other)).await.unwrap();
+            both.push(shown.manifest.id().clone());
+        }
+        assert!(!hub.extensions.automates());
+        hub.choose(&both[0], choice(true)).await.unwrap();
+        reaches(&hub, "running").await;
+        assert!(hub.extensions.automates());
+        let refused = hub.choose(&both[1], choice(true)).await;
+        assert!(matches!(refused, Err(ExtensionRefused::Automated(name)) if name == "Automatisations"));
+        hub.choose(&both[0], choice(false)).await.unwrap();
+        hub.choose(&both[1], choice(true)).await.unwrap();
+        assert!(hub.extensions.automates());
     }
 }

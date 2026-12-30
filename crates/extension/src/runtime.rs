@@ -21,7 +21,7 @@ use crate::screens::{Visit, Visits};
 use crate::signature::{self, Author};
 use crate::{Card, CardId, Grant, Manifest};
 use bindings::rusty_home::extension::{
-    cards, clock, history, home, host, matter, mqtt, network, provider, screens, types,
+    automation, cards, clock, history, home, host, matter, mqtt, network, provider, screens, types,
 };
 
 pub(crate) mod bindings {
@@ -60,6 +60,11 @@ const MAX_WAITING: usize = 4;
 /// Messages MQTT et Matter permis en une minute : un par appareil à la connexion, et plus.
 const MAX_PUBLISHED: u32 = 6_000;
 const MAX_PAYLOAD: usize = 64 * 1024;
+/// Commandes et réponses d'un moteur d'automatisations permises en une minute :
+/// une grande maison peut tout éteindre plusieurs fois.
+const MAX_TOLD: u32 = 12_000;
+const MAX_WISH: usize = 4 * 1024 * 1024;
+const SHORTEST_WAKE: Duration = Duration::from_millis(5);
 const MAX_SAVED: usize = 64 * 1024;
 /// Le passé est rangé par tranches de cinq minutes.
 const MIN_STEP_S: u32 = 300;
@@ -157,6 +162,24 @@ pub trait House: Send + Sync + 'static {
     fn show(&self, cards: Vec<Card>);
     /// Un changement des appareils que l'extension apporte, déjà vérifié.
     fn update(&self, update: Update);
+}
+
+/// Ce message n'a pas de sens pour la maison.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error("message illisible")]
+pub struct Unreadable;
+
+/// Les automatisations, côté maison. L'extension qui les exécute reçoit ses
+/// nouvelles dans l'ordre.
+pub trait Rules: Send + Sync + 'static {
+    /// Une extension est prête : elle attend d'abord toute la maison.
+    fn begin(&self);
+    /// La prochaine nouvelle. Ce futur peut être abandonné sans rien perdre.
+    fn news(&self) -> Pin<Box<dyn Future<Output = String> + Send>>;
+    /// Ce que l'extension demande.
+    fn heard(&self, message: String) -> Result<(), Unreadable>;
+    /// L'extension s'est arrêtée.
+    fn end(&self);
 }
 
 /// L'extension ne peut pas être chargée.
@@ -290,6 +313,7 @@ impl Runtime {
             connections,
             published: Budget::new(MAX_PUBLISHED),
             visits: Visits::default(),
+            told: Budget::new(MAX_TOLD),
         };
         let mut store = Store::new(&self.engine, guest);
         store.limiter(|guest| &mut guest.limits);
@@ -381,6 +405,12 @@ impl Instance {
         }
     }
 
+    /// Transmet une nouvelle au moteur d'automatisations. La première contient
+    /// toute la maison : elle peut prendre plus de temps.
+    pub(crate) async fn news(&mut self, news: String) -> Result<(), Failure> {
+        self.handle_within(types::Event::Automation(news), VISIT_TIME).await
+    }
+
     async fn handle(&mut self, event: types::Event) -> Result<(), Failure> {
         self.handle_within(event, EVENT_TIME).await
     }
@@ -420,6 +450,7 @@ fn shown(grant: &Grant, SeenDevice { id, name, room, capabilities }: SeenDevice)
 pub(crate) struct Connections {
     pub(crate) broker: Option<Connection>,
     pub(crate) matter: Option<MatterConnection>,
+    pub(crate) rules: Option<Arc<dyn Rules>>,
 }
 
 /// Ce que l'hôte garde pour une extension.
@@ -442,6 +473,7 @@ pub(crate) struct Guest {
     connections: Connections,
     published: Budget,
     visits: Visits,
+    told: Budget,
 }
 
 impl WasiView for Guest {
@@ -589,6 +621,22 @@ impl matter::Host for Guest {
             self.connections.matter.as_ref().filter(|server| server.is_online()).ok_or(matter::Refusal::Offline)?;
         let fits = message.len() <= MAX_PAYLOAD && self.published.spend();
         if fits && server.send(message) { Ok(()) } else { Err(matter::Refusal::TooMany) }
+    }
+}
+
+impl automation::Host for Guest {
+    fn tell(&mut self, message: String) -> Result<(), automation::Refusal> {
+        let rules = self.connections.rules.as_ref().ok_or(automation::Refusal::NotAllowed)?;
+        if message.len() > MAX_WISH || !self.told.spend() {
+            return Err(automation::Refusal::TooMany);
+        }
+        rules.heard(message).map_err(|Unreadable| automation::Refusal::Invalid)
+    }
+
+    fn wake_in_ms(&mut self, milliseconds: u32) {
+        if self.connections.rules.is_some() {
+            self.wake = Some(Instant::now() + Duration::from_millis(milliseconds.into()).max(SHORTEST_WAKE));
+        }
     }
 }
 
