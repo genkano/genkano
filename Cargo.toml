@@ -5,7 +5,7 @@ members = ["crates/automation", "crates/extension", "crates/link", "crates/matte
 exclude = ["crates/extension/tests/guest", "extensions"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.100"
 repository = "https://github.com/vtalbot/rusty-home"

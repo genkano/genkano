@@ -1995,7 +1995,7 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "rusty-home-automation"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "jiff",
@@ -2008,7 +2008,7 @@ dependencies = [
 
 [[package]]
 name = "rusty-home-extension"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "futures-util",
  "jiff",
@@ -2035,7 +2035,7 @@ dependencies = [
 
 [[package]]
 name = "rusty-home-link"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusty-home-model",
  "serde",
@@ -2043,7 +2043,7 @@ dependencies = [
 
 [[package]]
 name = "rusty-home-matter"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusty-home-link",
  "rusty-home-model",
@@ -2053,7 +2053,7 @@ dependencies = [
 
 [[package]]
 name = "rusty-home-model"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -2062,7 +2062,7 @@ dependencies = [
 
 [[package]]
 name = "rusty-home-server"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "argon2",
  "axum",
@@ -2092,7 +2092,7 @@ dependencies = [
 
 [[package]]
 name = "rusty-home-sim"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusty-home-model",
  "serde_json",
@@ -2100,7 +2100,7 @@ dependencies = [
 
 [[package]]
 name = "rusty-home-zigbee"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusty-home-link",
  "rusty-home-model",
