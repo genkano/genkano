@@ -1,37 +1,39 @@
+import { t } from './i18n';
+import { said } from './i18n/phrases';
 import type { Capability, Device, Extension, Permissions } from './model';
 
 /** Ce que contient chaque capacité, pour la personne qui l'accorde. */
 const SEEN: Record<Capability, string> = {
-	power: 'ce qui est allumé',
-	brightness: 'la luminosité des lampes',
-	color_temperature: 'la couleur des lampes',
-	cover_position: 'l’ouverture des volets',
-	target_temperature: 'les consignes de chauffage',
-	heating_mode: 'le mode du chauffage',
-	heating: 'les radiateurs qui chauffent',
-	lock: 'les serrures ouvertes ou fermées',
-	lock_jammed: 'les serrures bloquées',
-	temperature: 'les températures',
-	humidity: 'l’humidité',
-	occupancy: 'la présence dans les pièces',
-	contact: 'les portes et fenêtres ouvertes',
-	smoke: 'les détecteurs de fumée',
-	carbon_monoxide: 'les détecteurs de monoxyde de carbone',
-	water_leak: 'les fuites d’eau',
-	illuminance: 'la clarté des pièces',
-	consumption: 'la consommation électrique',
-	battery: 'le niveau des piles'
+	power: t('ce qui est allumé'),
+	brightness: t('la luminosité des lampes'),
+	color_temperature: t('la couleur des lampes'),
+	cover_position: t('l’ouverture des volets'),
+	target_temperature: t('les consignes de chauffage'),
+	heating_mode: t('le mode du chauffage'),
+	heating: t('les radiateurs qui chauffent'),
+	lock: t('les serrures ouvertes ou fermées'),
+	lock_jammed: t('les serrures bloquées'),
+	temperature: t('les températures'),
+	humidity: t('l’humidité'),
+	occupancy: t('la présence dans les pièces'),
+	contact: t('les portes et fenêtres ouvertes'),
+	smoke: t('les détecteurs de fumée'),
+	carbon_monoxide: t('les détecteurs de monoxyde de carbone'),
+	water_leak: t('les fuites d’eau'),
+	illuminance: t('la clarté des pièces'),
+	consumption: t('la consommation électrique'),
+	battery: t('le niveau des piles')
 };
 
 /** Un capteur n'a pas de commande. */
 const DONE: Partial<Record<Capability, string>> = {
-	power: 'allumer et éteindre',
-	brightness: 'régler la luminosité',
-	color_temperature: 'changer la couleur des lampes',
-	cover_position: 'ouvrir et fermer les volets',
-	target_temperature: 'régler le chauffage',
-	heating_mode: 'changer le mode du chauffage',
-	lock: 'verrouiller et déverrouiller les serrures'
+	power: t('allumer et éteindre'),
+	brightness: t('régler la luminosité'),
+	color_temperature: t('changer la couleur des lampes'),
+	cover_position: t('ouvrir et fermer les volets'),
+	target_temperature: t('régler le chauffage'),
+	heating_mode: t('changer le mode du chauffage'),
+	lock: t('verrouiller et déverrouiller les serrures')
 };
 
 export interface Right {
@@ -66,7 +68,7 @@ export function rightsOf({ permissions, granted }: Extension): Rights[] {
 		}))
 	});
 	const seen = group(
-		'Voir',
+		t('Voir'),
 		'read',
 		(one) => SEEN[one],
 		(one) => one === 'occupancy' || one === 'lock'
@@ -74,7 +76,7 @@ export function rightsOf({ permissions, granted }: Extension): Rights[] {
 	if (permissions.place) {
 		seen.rights.push({
 			key: 'place',
-			text: 'l’endroit de la maison, à 10 km près',
+			text: t('l’endroit de la maison, à 10 km près'),
 			fresh: known !== undefined && !known.place,
 			serious: true
 		});
@@ -82,7 +84,7 @@ export function rightsOf({ permissions, granted }: Extension): Rights[] {
 	if (permissions.history) {
 		seen.rights.push({
 			key: 'history',
-			text: 'le passé de ces mesures',
+			text: t('le passé de ces mesures'),
 			// Un accord donné par une version plus ancienne n'en dit rien.
 			fresh: known !== undefined && !known.history,
 			serious: false
@@ -91,30 +93,30 @@ export function rightsOf({ permissions, granted }: Extension): Rights[] {
 	return [
 		seen,
 		group(
-			'Commander',
+			t('Commander'),
 			'control',
 			(one) => DONE[one] ?? one,
 			(one) => one === 'lock'
 		),
 		group(
-			'Échanger des données avec',
+			t('Échanger des données avec'),
 			'network',
 			(one) => one.replace(/^https:\/\//, ''),
 			(one) => one.startsWith('http:')
 		),
 		group(
-			'Lire et écrire sur le courtier MQTT',
+			t('Lire et écrire sur le courtier MQTT'),
 			'mqtt',
 			(one) => one,
 			() => true
 		),
 		{
-			title: 'Piloter par le serveur Matter',
+			title: t('Piloter par le serveur Matter'),
 			rights: permissions.matter
 				? [
 						{
 							key: 'matter',
-							text: 'tous les appareils Matter, serrures comprises',
+							text: t('tous les appareils Matter, serrures comprises'),
 							// Un accord donné par une version plus ancienne n'en dit rien.
 							fresh: known !== undefined && !known.matter,
 							serious: true
@@ -123,12 +125,14 @@ export function rightsOf({ permissions, granted }: Extension): Rights[] {
 				: []
 		},
 		{
-			title: 'Exécuter',
+			title: t('Exécuter'),
 			rights: permissions.automation
 				? [
 						{
 							key: 'automation',
-							text: 'les automatisations, donc voir toute la maison et commander tous ses appareils, serrures comprises',
+							text: t(
+								'les automatisations, donc voir toute la maison et commander tous ses appareils, serrures comprises'
+							),
 							// Un accord donné par une version plus ancienne n'en dit rien.
 							fresh: known !== undefined && !known.automation,
 							serious: true
@@ -137,12 +141,12 @@ export function rightsOf({ permissions, granted }: Extension): Rights[] {
 				: []
 		},
 		{
-			title: 'Apporter',
+			title: t('Apporter'),
 			rights: permissions.provide
 				? [
 						{
 							key: 'provide',
-							text: 'ses propres appareils',
+							text: t('ses propres appareils'),
 							fresh: known !== undefined && !known.provide,
 							serious: false
 						}
@@ -170,18 +174,18 @@ export function stateOf(extension: Extension): string {
 	switch (extension.status) {
 		case 'to_accept':
 			return extension.granted
-				? 'Arrêtée : cette version demande de nouvelles permissions'
-				: 'Attend ton accord';
+				? t('Arrêtée : cette version demande de nouvelles permissions')
+				: t('Attend ton accord');
 		case 'stopped':
-			return 'Arrêtée';
+			return t('Arrêtée');
 		case 'starting':
-			return 'Démarre';
+			return t('Démarre');
 		case 'running':
-			return 'En marche';
+			return t('En marche');
 		case 'fallen': {
 			const { reason, retry_s } = extension;
 			const wait = retry_s < 60 ? `${retry_s}\u00a0s` : `${Math.round(retry_s / 60)}\u00a0min`;
-			return `En panne : ${reason}. Nouvel essai après ${wait}.`;
+			return t('En panne : {reason}. Nouvel essai après {wait}.', { reason: said(reason), wait });
 		}
 	}
 }

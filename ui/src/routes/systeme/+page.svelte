@@ -1,42 +1,45 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import Button from '#lib/components/Button.svelte';
 	import Slider from '#lib/components/Slider.svelte';
 
 	const colors = [
-		{ name: 'ground', text: 'ink', use: 'Fond de l’écran' },
-		{ name: 'paper', text: 'ink', use: 'Carte et champ' },
-		{ name: 'floor', text: 'on-floor', use: 'Pièce éteinte' },
-		{ name: 'light', text: 'on-light', use: 'Pièce allumée' },
-		{ name: 'glow', text: 'on-light', use: 'Halo d’une lampe' },
-		{ name: 'panel', text: 'on-panel', use: 'Panneau de réglage' },
-		{ name: 'action', text: 'on-action', use: 'Bouton principal' }
+		{ name: 'ground', text: 'ink', use: t('Fond de l’écran') },
+		{ name: 'paper', text: 'ink', use: t('Carte et champ') },
+		{ name: 'floor', text: 'on-floor', use: t('Pièce éteinte') },
+		{ name: 'light', text: 'on-light', use: t('Pièce allumée') },
+		{ name: 'glow', text: 'on-light', use: t('Halo d’une lampe') },
+		{ name: 'panel', text: 'on-panel', use: t('Panneau de réglage') },
+		{ name: 'action', text: 'on-action', use: t('Bouton principal') }
 	];
 	const texts = [
 		{ size: 'display', weight: 'strong', sample: '80 %' },
-		{ size: 'xl', weight: 'strong', sample: 'Maison' },
-		{ size: 'heading', weight: 'strong', sample: 'Seulement si' },
-		{ size: 'l', weight: 'strong', sample: 'Lampadaire' },
-		{ size: 'm', weight: 'regular', sample: '3 pièces allumées' },
-		{ size: 's', weight: 'regular', sample: 'Éteint' },
-		{ size: 'xs', weight: 'regular', sample: 'Apparence' }
+		{ size: 'xl', weight: 'strong', sample: t('Maison') },
+		{ size: 'heading', weight: 'strong', sample: t('Seulement si') },
+		{ size: 'l', weight: 'strong', sample: t('Lampadaire') },
+		{ size: 'm', weight: 'regular', sample: t('3 pièces allumées') },
+		{ size: 's', weight: 'regular', sample: t('Éteint') },
+		{ size: 'xs', weight: 'regular', sample: t('Apparence') }
 	];
 	const spaces = [1, 2, 3, 4, 5, 6];
 
 	let brightness = $state(80);
 </script>
 
-<svelte:head><title>Système visuel · Rusty Home</title></svelte:head>
+<svelte:head><title>{t('Système visuel')} · Rusty Home</title></svelte:head>
 
 <main>
 	<header>
-		<h1>Système visuel</h1>
+		<h1>{t('Système visuel')}</h1>
 		<p>
-			Plan vivant suit le <a href="/apparence/">thème de la maison</a>, de jour comme de nuit.
+			{t('Plan vivant suit le')} <a href="/apparence/">{t('thème de la maison')}</a>{t(
+				', de jour comme de nuit.'
+			)}
 		</p>
 	</header>
 
 	<section>
-		<h2>Couleurs</h2>
+		<h2>{t('Couleurs')}</h2>
 		<ul class="colors">
 			{#each colors as { name, text, use } (name)}
 				<li style:background="var(--{name})" style:color="var(--{text})">
@@ -47,7 +50,7 @@
 	</section>
 
 	<section>
-		<h2>Typographie</h2>
+		<h2>{t('Typographie')}</h2>
 		<ul>
 			{#each texts as { size, weight, sample } (size)}
 				<li class="text">
@@ -61,7 +64,7 @@
 	</section>
 
 	<section>
-		<h2>Espacements</h2>
+		<h2>{t('Espacements')}</h2>
 		<ul>
 			{#each spaces as space (space)}
 				<li class="space">
@@ -72,18 +75,18 @@
 	</section>
 
 	<section>
-		<h2>Commandes</h2>
+		<h2>{t('Commandes')}</h2>
 		<div class="panel">
 			<Slider
-				label="Lampadaire"
+				label={t('Lampadaire')}
 				value={brightness}
-				text={brightness === 0 ? 'Éteint' : `${brightness} %`}
+				text={brightness === 0 ? t('Éteint') : t('{value} %', { value: brightness })}
 				onchange={(value) => (brightness = value)}
 			/>
 		</div>
 		<div class="buttons">
-			<Button onclick={() => (brightness = 100)}>Plein feu</Button>
-			<Button variant="outlined" onclick={() => (brightness = 0)}>Éteindre</Button>
+			<Button onclick={() => (brightness = 100)}>{t('Plein feu')}</Button>
+			<Button variant="outlined" onclick={() => (brightness = 0)}>{t('Éteindre')}</Button>
 		</div>
 	</section>
 </main>

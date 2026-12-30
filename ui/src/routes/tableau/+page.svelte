@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import { browser } from '$app/env';
 	import { page } from '$app/state';
 	import { read } from '#lib/api.ts';
@@ -27,14 +28,15 @@
 	});
 </script>
 
-<svelte:head><title>{board?.name ?? 'Tableau'} · Rusty Home</title></svelte:head>
+<svelte:head><title>{board?.name ?? t('Tableau')} · Rusty Home</title></svelte:head>
 
 <main>
 	<PageHeader
-		title={board?.name ?? (connection.boards ? 'Tableau introuvable' : 'Connexion à la maison')}
+		title={board?.name ??
+			(connection.boards ? t('Tableau introuvable') : t('Connexion à la maison'))}
 	>
 		{#if board && canChange(board, connection.admin)}
-			<Link class="button outlined" href="/tableau/modifier/?id={id}">Modifier</Link>
+			<Link class="button outlined" href="/tableau/modifier/?id={id}">{t('Modifier')}</Link>
 		{/if}
 	</PageHeader>
 	<BoardTabs current={id} />
@@ -46,10 +48,10 @@
 				known={{ home: connection.live.home, scenes, cards: connection.live.cards }}
 			/>
 		{:else}
-			<p>Ce tableau est vide.</p>
+			<p>{t('Ce tableau est vide.')}</p>
 		{/if}
 	{:else if connection.boards && !board}
-		<p><a href="/">Retour à la maison</a></p>
+		<p><a href="/">{t('Retour à la maison')}</a></p>
 	{/if}
 </main>
 

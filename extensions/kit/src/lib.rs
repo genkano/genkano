@@ -148,6 +148,31 @@ pub mod screens {
         visit.settings.iter().find(|setting| setting.name == name).map_or("", |setting| &setting.value)
     }
 
+    /// La langue de l'écran qui regarde. Une phrase s'écrit dans les deux langues
+    /// au même endroit : `language.say("Durée", "Period")`.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Language {
+        /// Le français, sauf demande contraire.
+        French,
+        /// L'anglais.
+        English,
+    }
+
+    impl Language {
+        /// La langue de la personne qui visite l'écran.
+        pub fn of(visit: &Visit) -> Self {
+            if chosen(visit, "language") == "en" { Self::English } else { Self::French }
+        }
+
+        /// Le texte de cette langue.
+        pub fn say<T>(self, french: T, english: T) -> T {
+            match self {
+                Self::French => french,
+                Self::English => english,
+            }
+        }
+    }
+
     /// Un choix possible, sans groupe.
     pub fn one(value: &str, label: &str) -> One {
         One { value: value.into(), label: label.into(), group: None }

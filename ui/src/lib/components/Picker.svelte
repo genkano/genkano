@@ -7,6 +7,7 @@
 </script>
 
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import {
 		Select,
 		SelectContent,
@@ -35,7 +36,7 @@
 	let { label, value, options, text, disabled = false, look = 'field', onchange }: Props = $props();
 
 	const chosen = $derived(options.find((option) => option.value === value));
-	const shown = $derived(text ?? chosen?.label ?? 'à choisir');
+	const shown = $derived(text ?? chosen?.label ?? t('à choisir'));
 	const groups = $derived(
 		[...new Set(options.map(({ group }) => group))].map((name) => ({
 			name,

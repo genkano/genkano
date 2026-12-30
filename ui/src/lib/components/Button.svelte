@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import { Button } from '@ui-sdk/svelte/button';
 	import type { ComponentProps, Snippet } from 'svelte';
 
@@ -17,7 +18,7 @@
 
 <Button
 	class={extra ?? ['button', variant]}
-	pendingAnnouncement="En cours"
+	pendingAnnouncement={t('En cours')}
 	data-agent-confirm={confirm}
 	{...rest}
 	{children}

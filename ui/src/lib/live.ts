@@ -1,3 +1,5 @@
+import { t } from './i18n';
+import { said } from './i18n/phrases';
 import type {
 	ExtensionCard,
 	ExtensionScreen,
@@ -113,7 +115,7 @@ export function apply(live: LiveHome, message: ServerMessage): void {
 			live.automated = message.automated;
 			return;
 		case 'rejected':
-			live.problem = `Commande refusée : ${message.reason}.`;
+			live.problem = t('Commande refusée : {reason}.', { reason: said(message.reason) });
 			return;
 		case 'alive':
 			return;
@@ -152,7 +154,7 @@ function applyEvent(live: LiveHome, event: Extract<ServerMessage, { type: 'event
 			// Une commande plus récente attend encore : elle a remplacé celle-ci.
 			if (status.status === 'failed' && !Object.values(live.pending).includes(device)) {
 				const name = live.home.devices.find((known) => known.id === device)?.name ?? device;
-				live.problem = `${name} : ${status.reason}.`;
+				live.problem = t('{name} : {reason}.', { name, reason: said(status.reason) });
 			}
 		}
 	}

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
+	import { said } from '#lib/i18n/phrases.ts';
 	import type { Snippet } from 'svelte';
 	import { Menu, MenuContent, MenuItem, MenuTrigger } from '@ui-sdk/svelte/menu';
 	import { browser } from '$app/env';
@@ -39,31 +41,31 @@
 
 	const places = $derived.by(() => {
 		const all: (Place | false)[] = [
-			{ href: '/', name: 'Maison', icon: 'home', inside: ['/piece/', '/tableau/'] },
+			{ href: '/', name: t('Maison'), icon: 'home', inside: ['/piece/', '/tableau/'] },
 			live.automated && {
 				href: '/automatisations/',
-				name: 'Automatisations',
+				name: t('Automatisations'),
 				icon: 'automation',
 				inside: ['/automatisation/', '/scene/', '/trace/']
 			},
 			admin &&
 				Boolean(live.network || live.matter) && {
 					href: '/appareils/',
-					name: 'Appareils',
+					name: t('Appareils'),
 					icon: 'device',
 					badge: troubled
 				},
 			...screens.map((screen) => ({
 				href: addressOf(screen),
-				name: screen.title,
+				name: screen.shipped ? said(screen.title) : screen.title,
 				icon: screen.icon
 			})),
-			admin && { href: '/plan/', name: 'Dessiner le plan', short: 'Dessiner', icon: 'draw' },
-			admin && { href: '/extensions/', name: 'Extensions', icon: 'extension' },
-			connection.account !== null && { href: '/comptes/', name: 'Comptes', icon: 'people' },
+			admin && { href: '/plan/', name: t('Dessiner le plan'), short: t('Dessiner'), icon: 'draw' },
+			admin && { href: '/extensions/', name: t('Extensions'), icon: 'extension' },
+			connection.account !== null && { href: '/comptes/', name: t('Comptes'), icon: 'people' },
 			connection.account !== null &&
-				admin && { href: '/sauvegardes/', name: 'Sauvegardes', icon: 'backup' },
-			{ href: '/apparence/', name: 'Apparence', icon: 'look', inside: ['/systeme/'] }
+				admin && { href: '/sauvegardes/', name: t('Sauvegardes'), icon: 'backup' },
+			{ href: '/apparence/', name: t('Apparence'), icon: 'look', inside: ['/systeme/'] }
 		];
 		return all.filter((place): place is Place => place !== false);
 	});
@@ -86,13 +88,15 @@
 				<span class={{ long: place.short }}>{place.name}</span>
 				{#if place.short}<span class="short" aria-hidden="true">{place.short}</span>{/if}
 				{#if place.badge}
-					<span class="badge" aria-label="{place.badge} à surveiller">{place.badge}</span>
+					<span class="badge" aria-label={t('{badge} à surveiller', { badge: place.badge })}>
+						{place.badge}
+					</span>
 				{/if}
 			</Link>
 		{/each}
 		<Menu presentation="auto" onAction={(href) => goto(href)}>
 			<MenuTrigger class={['place', 'more', { current: rest.some(isCurrent) }]}>
-				<Icon name="more" /><span>Plus</span>
+				<Icon name="more" /><span>{t('Plus')}</span>
 			</MenuTrigger>
 			<MenuContent class="popup">
 				{#each rest as { href, name, icon } (href)}
@@ -101,7 +105,7 @@
 			</MenuContent>
 		</Menu>
 		{#if live.simulated}
-			<p class="simulated">Maison simulée, aucun appareil réel n’est relié.</p>
+			<p class="simulated">{t('Maison simulée, aucun appareil réel n’est relié.')}</p>
 		{/if}
 	</nav>
 	<div class="page">{@render children()}</div>

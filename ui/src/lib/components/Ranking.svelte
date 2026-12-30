@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import { amount } from '#lib/format.ts';
 	import type { Share, Unit } from '#lib/model.ts';
 	import Button from './Button.svelte';
@@ -21,7 +22,9 @@
 				{name}{#if detail}<small>{detail}</small>{/if}
 			</span>
 			<span class="amount">
-				{amount(unit, value)}<small>{Math.round(part(value, total))}&nbsp;%</small>
+				{amount(unit, value)}<small>
+					{t('{value} %', { value: Math.round(part(value, total)) }).replace(' ', '\u00a0')}
+				</small>
 			</span>
 			<span class="gauge" aria-hidden="true">
 				<span style:width="{part(value, shares[0].value)}%"></span>
@@ -31,7 +34,7 @@
 </ol>
 {#if shares.length > FIRST}
 	<Button variant="plain" aria-expanded={open} onclick={() => (open = !open)}>
-		{open ? 'Voir moins' : `Voir les ${shares.length}`}
+		{open ? t('Voir moins') : t('Voir les {length}', { length: shares.length })}
 	</Button>
 {/if}
 

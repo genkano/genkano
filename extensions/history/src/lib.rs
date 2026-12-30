@@ -1,7 +1,8 @@
 //! L'écran Historique. Cette extension est livrée avec Rusty Home.
 
 use rusty_home_kit::screens::{
-    self, Arrangement, Choice, Content, Control, Curve, One, Page, Point, Removal, Section, Unit, chosen, one, set,
+    self, Arrangement, Choice, Content, Control, Curve, Language, One, Page, Point, Removal, Section, Unit, chosen,
+    one, set,
 };
 use rusty_home_kit::{Capability, Device, Event, Extension, State, Visit, extension, history, home, log};
 
@@ -17,13 +18,38 @@ struct Measure {
     capability: Capability,
     key: &'static str,
     name: &'static str,
+    english: &'static str,
     unit: Unit,
 }
 
+impl Measure {
+    fn named(&self, language: Language) -> &'static str {
+        language.say(self.name, self.english)
+    }
+}
+
 const MEASURES: [Measure; 3] = [
-    Measure { capability: Capability::Temperature, key: "temperature", name: "Température", unit: Unit::Temperature },
-    Measure { capability: Capability::Humidity, key: "humidity", name: "Humidité", unit: Unit::Humidity },
-    Measure { capability: Capability::Consumption, key: "consumption", name: "Consommation", unit: Unit::Power },
+    Measure {
+        capability: Capability::Temperature,
+        key: "temperature",
+        name: "Température",
+        english: "Temperature",
+        unit: Unit::Temperature,
+    },
+    Measure {
+        capability: Capability::Humidity,
+        key: "humidity",
+        name: "Humidité",
+        english: "Humidity",
+        unit: Unit::Humidity,
+    },
+    Measure {
+        capability: Capability::Consumption,
+        key: "consumption",
+        name: "Consommation",
+        english: "Power use",
+        unit: Unit::Power,
+    },
 ];
 
 struct History;
@@ -44,9 +70,14 @@ impl Extension for History {
 }
 
 fn page(visit: &Visit) -> Page {
+    let language = Language::of(visit);
     let devices = home::devices();
     let mut page = Page {
-        text: Some("Compare les mesures de toute la maison.".into()),
+        text: Some(
+            language
+                .say("Compare les mesures de toute la maison.", "Compare measurements across the whole home.")
+                .into(),
+        ),
         now: None,
         controls: Vec::new(),
         arrangement: Arrangement::Grid,
@@ -57,7 +88,11 @@ fn page(visit: &Visit) -> Page {
     let known: Vec<_> = MEASURES.iter().filter(|measure| !measuring(&devices, measure).is_empty()).collect();
     let wanted = chosen(visit, "measure");
     let Some(measure) = known.iter().find(|measure| measure.key == wanted).or(known.first()) else {
-        page.note = Some("Aucun appareil ne mesure la température, l’humidité ou la consommation.".into());
+        let note = language.say(
+            "Aucun appareil ne mesure la température, l’humidité ou la consommation.",
+            "No device measures temperature, humidity or power use.",
+        );
+        page.note = Some(note.into());
         return page;
     };
     let all = measuring(&devices, measure);
@@ -67,10 +102,16 @@ fn page(visit: &Visit) -> Page {
         let (label, setting, value) = (label.into(), setting.into(), Some(value.into()));
         Control::Segments(Choice { label, setting, value, options, also: Vec::new() })
     };
-    let kinds = known.iter().map(|measure| one(measure.key, measure.name)).collect();
-    let periods = vec![one("day", "Jour"), one("week", "Semaine"), one("month", "Mois")];
-    page.controls =
-        vec![segments("Mesure", "measure", measure.key, kinds), segments("Durée", "period", period, periods)];
+    let kinds = known.iter().map(|measure| one(measure.key, measure.named(language))).collect();
+    let periods = vec![
+        one("day", language.say("Jour", "Day")),
+        one("week", language.say("Semaine", "Week")),
+        one("month", language.say("Mois", "Month")),
+    ];
+    page.controls = vec![
+        segments(language.say("Mesure", "Measurement"), "measure", measure.key, kinds),
+        segments(language.say("Durée", "Period"), "period", period, periods),
+    ];
 
     let start_s = visit.now_s - length_s;
     let start_s = start_s - start_s.rem_euclid(i64::from(step_s));
@@ -79,13 +120,22 @@ fn page(visit: &Visit) -> Page {
         let title = titled(device);
         let points = history::measures(id, measure.capability, start_s, visit.now_s + 1, step_s);
         let content = match points {
-            Err(_) => Content::Text("L’historique n’a pas pu être lu. Réessaie dans un instant.".into()),
+            Err(_) => {
+                let text = language.say(
+                    "L’historique n’a pas pu être lu. Réessaie dans un instant.",
+                    "History could not be read. Try again in a moment.",
+                );
+                Content::Text(text.into())
+            }
             Ok(points) if points.is_empty() => {
-                let text = "Aucune mesure pour l’instant. La première arrive cinq minutes après le démarrage.";
+                let text = language.say(
+                    "Aucune mesure pour l’instant. La première arrive cinq minutes après le démarrage.",
+                    "No measurement yet. The first one arrives five minutes after startup.",
+                );
                 Content::Text(text.into())
             }
             Ok(points) => Content::Curve(Curve {
-                label: format!("{}, {title}", measure.name),
+                label: format!("{}, {title}", measure.named(language)),
                 unit: measure.unit,
                 start_s,
                 end_s: visit.now_s,
@@ -94,8 +144,10 @@ fn page(visit: &Visit) -> Page {
             }),
         };
         let without: Vec<_> = ids.iter().filter(|other| *other != id).copied().collect();
-        let remove =
-            Removal { label: format!("Retirer {title}"), settings: vec![set(measure.key, &without.join(BETWEEN))] };
+        let remove = Removal {
+            label: format!("{} {title}", language.say("Retirer", "Remove")),
+            settings: vec![set(measure.key, &without.join(BETWEEN))],
+        };
         page.sections.push(Section {
             title: Some(title.clone()),
             label: title,
@@ -106,15 +158,21 @@ fn page(visit: &Visit) -> Page {
 
     let others: Vec<_> = all.iter().filter(|device| !ids.contains(&device.id.as_str())).collect();
     if ids.len() >= MOST {
-        page.note = Some("Six courbes au plus. Retires-en une pour en voir une autre.".into());
+        let note = language.say(
+            "Six courbes au plus. Retires-en une pour en voir une autre.",
+            "Six curves at most. Remove one to see another.",
+        );
+        page.note = Some(note.into());
     } else if !others.is_empty() {
         let options = others.into_iter().map(|device| One {
             value: device.id.clone(),
             label: device.name.clone(),
-            group: Some(device.room.as_ref().map_or("Sans pièce", |room| &room.name).to_owned()),
+            group: Some(
+                device.room.as_ref().map_or(language.say("Sans pièce", "No room"), |room| &room.name).to_owned(),
+            ),
         });
         page.controls.push(Control::Menu(Choice {
-            label: "Ajouter une courbe".into(),
+            label: language.say("Ajouter une courbe", "Add a curve").into(),
             setting: "add".into(),
             value: None,
             options: options.collect(),

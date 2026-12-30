@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import { CurveReader } from '#lib/reader.svelte.ts';
 	import type { Measure } from '#lib/history.ts';
 	import { PERIODS } from '#lib/board.ts';
@@ -16,17 +17,17 @@
 </script>
 
 <section aria-labelledby="history">
-	<h2 id="history">Historique</h2>
+	<h2 id="history">{t('Historique')}</h2>
 	<div class="filters">
 		<Choice
-			label="Durée"
+			label={t('Durée')}
 			quiet
 			options={PERIODS}
 			value={period}
 			onchange={(next) => (period = next)}
 		/>
 		<Picker
-			label="Mesure"
+			label={t('Mesure')}
 			value={measure.key}
 			options={measures.map(({ key, label }) => ({ value: key, label }))}
 			disabled={measures.length === 1}

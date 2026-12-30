@@ -1,6 +1,7 @@
 //! Les durées de l'écran, à l'heure de la personne, et leurs noms.
 
 use rusty_home_kit::clock::Moment;
+use rusty_home_kit::screens::Language;
 
 pub(crate) const HOUR_S: i64 = 3600;
 const MONTHS: [&str; 12] = [
@@ -18,6 +19,22 @@ const MONTHS: [&str; 12] = [
     "décembre",
 ];
 const DAYS: [&str; 7] = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"];
+
+const ENGLISH_MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+const ENGLISH_DAYS: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
 /// L'horloge de la personne. Un essai la remplace.
 pub(crate) trait Clock {
@@ -64,12 +81,13 @@ pub(crate) struct Calendar<C> {
     clock: C,
     now_s: i64,
     today: Moment,
+    language: Language,
 }
 
 impl<C: Clock> Calendar<C> {
-    pub(crate) fn new(clock: C, now_s: i64) -> Option<Self> {
+    pub(crate) fn new(clock: C, now_s: i64, language: Language) -> Option<Self> {
         let today = clock.local(now_s)?;
-        Some(Self { clock, now_s, today })
+        Some(Self { clock, now_s, today, language })
     }
 
     /// Le début d'une barre de la durée, `back` durées avant celle de maintenant.
@@ -99,23 +117,43 @@ impl<C: Clock> Calendar<C> {
     fn name(&self, span: Span, back: i32, start_s: i64, end_s: i64) -> Option<String> {
         let start = self.clock.local(start_s)?;
         Some(match (span, back) {
-            (Span::Day, 0) => "Aujourd’hui".into(),
-            (Span::Day, 1) => "Hier".into(),
-            (Span::Day, _) => capital(&named_day(&start)),
-            (Span::Week, 0) => "Cette semaine".into(),
-            (Span::Week, 1) => "La semaine dernière".into(),
+            (Span::Day, 0) => self.language.say("Aujourd’hui", "Today").into(),
+            (Span::Day, 1) => self.language.say("Hier", "Yesterday").into(),
+            (Span::Day, _) => self.named_day(&start),
+            (Span::Week, 0) => self.language.say("Cette semaine", "This week").into(),
+            (Span::Week, 1) => self.language.say("La semaine dernière", "Last week").into(),
             (Span::Week, _) => {
                 let last = self.clock.local(end_s - 1)?;
-                let month = |moment: &Moment| MONTHS[usize::from(moment.month) - 1];
-                if start.month == last.month {
-                    format!("Du {} au {} {}", ordinal(start.day), last.day, month(&last))
-                } else {
-                    format!("Du {} {} au {} {}", ordinal(start.day), month(&start), ordinal(last.day), month(&last))
+                let (from, to) = (self.month(&start), self.month(&last));
+                match (self.language, start.month == last.month) {
+                    (Language::French, true) => format!("Du {} au {} {to}", ordinal(start.day), last.day),
+                    (Language::French, false) => {
+                        format!("Du {} {from} au {} {to}", ordinal(start.day), ordinal(last.day))
+                    }
+                    (Language::English, true) => format!("{from} {} to {}", start.day, last.day),
+                    (Language::English, false) => format!("{from} {} to {to} {}", start.day, last.day),
                 }
             }
-            (Span::Month, _) => format!("{} {}", capital(MONTHS[usize::from(start.month) - 1]), start.year),
+            (Span::Month, _) => format!("{} {}", capital(self.month(&start)), start.year),
             (Span::Year, _) => start.year.to_string(),
         })
+    }
+
+    fn month(&self, moment: &Moment) -> &'static str {
+        self.language.say(MONTHS, ENGLISH_MONTHS)[usize::from(moment.month) - 1]
+    }
+
+    fn weekday(&self, moment: &Moment) -> &'static str {
+        self.language.say(DAYS, ENGLISH_DAYS)[usize::from(moment.weekday) - 1]
+    }
+
+    /// Un jour avec sa date, par exemple « Lundi 28 décembre ».
+    fn named_day(&self, moment: &Moment) -> String {
+        let (day, month) = (self.weekday(moment), self.month(moment));
+        match self.language {
+            Language::French => capital(&format!("{day} {} {month}", ordinal(moment.day))),
+            Language::English => format!("{day}, {month} {}", moment.day),
+        }
     }
 
     /// Une barre en quelques mots, et le repère écrit dessous s'il y a la place.
@@ -124,19 +162,21 @@ impl<C: Clock> Calendar<C> {
         Some(match span {
             Span::Day => {
                 let end = self.clock.local(end_s)?;
-                let mark = start.hour.is_multiple_of(6).then(|| format!("{} h", start.hour));
-                (format!("De {} h à {} h", start.hour, end.hour), mark)
+                let hour = |hour: u8| self.language.say(format!("{hour} h"), format!("{hour}:00"));
+                let (from, to) = (hour(start.hour), hour(end.hour));
+                let name = self.language.say(format!("De {from} à {to}"), format!("{from} to {to}"));
+                (name, start.hour.is_multiple_of(6).then_some(from))
             }
             Span::Week => {
-                let short = DAYS[usize::from(start.weekday) - 1].chars().take(3).collect::<String>();
-                (capital(&named_day(&start)), Some(format!("{short}.")))
+                let short = self.weekday(&start).chars().take(3).collect::<String>();
+                (self.named_day(&start), Some(self.language.say(format!("{short}."), short)))
             }
             Span::Month => {
                 let mark = (start.day % 5 == 1 && start.day < 31).then(|| start.day.to_string());
-                (capital(&named_day(&start)), mark)
+                (self.named_day(&start), mark)
             }
             Span::Year => {
-                let name = capital(MONTHS[usize::from(start.month) - 1]);
+                let name = capital(self.month(&start));
                 let letter = name.chars().next().map(String::from);
                 (name, letter)
             }
@@ -163,11 +203,6 @@ impl<C: Clock> Calendar<C> {
 
 fn ordinal(day: u8) -> String {
     if day == 1 { "1er".into() } else { day.to_string() }
-}
-
-fn named_day(moment: &Moment) -> String {
-    let (day, month) = (DAYS[usize::from(moment.weekday) - 1], MONTHS[usize::from(moment.month) - 1]);
-    format!("{day} {} {month}", ordinal(moment.day))
 }
 
 fn capital(text: &str) -> String {
@@ -221,9 +256,13 @@ mod tests {
     }
 
     fn calendar() -> Calendar<Utc> {
+        in_language(Language::French)
+    }
+
+    fn in_language(language: Language) -> Calendar<Utc> {
         // Mercredi 30 décembre 2026, 15 h 20.
         let now = Utc.day_start(2026, 12, 30).unwrap() + 15 * HOUR_S + 20 * 60;
-        Calendar::new(Utc, now).unwrap()
+        Calendar::new(Utc, now, language).unwrap()
     }
 
     fn stretch(span: Span, back: i32) -> (String, usize) {
@@ -256,6 +295,23 @@ mod tests {
         assert_eq!(bar(Span::Week, 0, 0), ("Lundi 28 décembre".into(), Some("lun.".into())));
         assert_eq!(bar(Span::Month, 0, 0), ("Mardi 1er décembre".into(), Some("1".into())));
         assert_eq!(bar(Span::Year, 0, 11), ("Décembre".into(), Some("D".into())));
+    }
+
+    #[test]
+    fn spans_read_in_english() {
+        let calendar = in_language(Language::English);
+        let name = |span, back| calendar.stretch(span, back).unwrap().name;
+        assert_eq!(name(Span::Day, 0), "Today");
+        assert_eq!(name(Span::Day, 2), "Monday, December 28");
+        assert_eq!(name(Span::Week, 2), "December 14 to 20");
+        assert_eq!(name(Span::Week, 4), "November 30 to December 6");
+        assert_eq!(name(Span::Month, 1), "November 2026");
+        let bar = |span, index: usize| {
+            let edges = calendar.stretch(span, 0).unwrap().edges;
+            calendar.bar(span, edges[index], edges[index + 1]).unwrap()
+        };
+        assert_eq!(bar(Span::Day, 18), ("18:00 to 19:00".into(), Some("18:00".into())));
+        assert_eq!(bar(Span::Week, 0), ("Monday, December 28".into(), Some("Mon".into())));
     }
 
     #[test]

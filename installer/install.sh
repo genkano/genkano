@@ -1182,6 +1182,9 @@ prune() {
 cmd_install() {
     load_settings
     parse_options "$@"
+    if [ -e /usr/lib/systemd/system/rusty-home.service ]; then
+        die "Rusty Home est déjà installé par son paquet Debian. Le retirer d'abord : sudo apt remove rusty-home"
+    fi
     detect_origin
     # Une version identique ne vaut pas une coupure, sauf pour changer un réglage.
     if [ -n "$ONLY_IF_NEWER" ] && [ "$ORIGIN" = sources ]; then

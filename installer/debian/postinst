@@ -1,0 +1,22 @@
+#!/bin/sh
+set -e
+[ "$1" = configure ] || exit 0
+new=
+if [ -e /run/rusty-home.install ]; then
+    new=1
+    rm -f /run/rusty-home.install
+fi
+# Sans systemd, dans un conteneur par exemple, seul le programme est installé.
+[ -d /run/systemd/system ] || exit 0
+systemctl daemon-reload
+if [ -n "$new" ]; then
+    systemctl enable --now rusty-home
+    # Des réglages gardés d'une installation précédente servent encore.
+    if grep -q '^OPTIONS=""' /etc/default/rusty-home; then
+        echo "Rusty Home montre une maison simulée : http://127.0.0.1:8420"
+        echo "Pour une vraie maison, modifier /etc/default/rusty-home."
+    fi
+else
+    # Un service arrêté exprès le reste.
+    systemctl try-restart rusty-home
+fi

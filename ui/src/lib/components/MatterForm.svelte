@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import { request } from '#lib/api.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
@@ -27,25 +28,28 @@
 	}
 </script>
 
-<h2>Saisis le code de l’appareil Matter</h2>
+<h2>{t('Saisis le code de l’appareil Matter')}</h2>
 {#if bluetooth}
-	<p>Branche l’appareil près du serveur Matter. Son code est à côté du logo Matter.</p>
+	<p>{t('Branche l’appareil près du serveur Matter. Son code est à côté du logo Matter.')}</p>
 {:else}
 	<p>
-		L’appareil doit déjà être sur le réseau de la maison. Dans l’application qui le pilote,
-		partage-le avec une autre plateforme : elle affiche un code à recopier ici.
+		{t(
+			'L’appareil doit déjà être sur le réseau de la maison. Dans l’application qui le pilote, partage-le avec une autre plateforme : elle affiche un code à recopier ici.'
+		)}
 	</p>
 {/if}
-<Form action={searching ? 'Recherche en cours' : 'Ajouter l’appareil'} onsubmit={add}>
+<Form action={searching ? t('Recherche en cours') : t('Ajouter l’appareil')} onsubmit={add}>
 	<Field
-		label="Code d’association"
-		hint="11 ou 21 chiffres, ou un texte qui commence par MT:"
+		label={t('Code d’association')}
+		hint={t('11 ou 21 chiffres, ou un texte qui commence par MT:')}
 		autocomplete="off"
 		autocapitalize="characters"
 		spellcheck="false"
 		disabled={searching}
 		bind:value={code}
 	/>
-	{#if searching}<p role="status">Garde l’appareil allumé. Cela peut prendre 3 minutes.</p>{/if}
+	{#if searching}<p role="status">
+			{t('Garde l’appareil allumé. Cela peut prendre 3 minutes.')}
+		</p>{/if}
 </Form>
-<Button variant="outlined" disabled={searching} onclick={onclose}>Annuler</Button>
+<Button variant="outlined" disabled={searching} onclick={onclose}>{t('Annuler')}</Button>

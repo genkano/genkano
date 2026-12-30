@@ -1,3 +1,4 @@
+import { HOUR, LOCALE, t } from './i18n';
 import { amount } from './format';
 import type { Curve, Device, MeasureCapability, Period, Unit } from './model';
 
@@ -10,9 +11,9 @@ export interface Measure {
 }
 
 const NAMES: Record<MeasureCapability, string> = {
-	temperature: 'Température',
-	humidity: 'Humidité',
-	consumption: 'Consommation'
+	temperature: t('Température'),
+	humidity: t('Humidité'),
+	consumption: t('Consommation')
 };
 
 /** L'écart le plus petit montré, pour qu'un frémissement ne ressemble pas à une montagne. */
@@ -86,14 +87,14 @@ function roundTicks(low: number, high: number): number[] {
 	return Array.from({ length: last - first + 1 }, (_, index) => (first + index) * step);
 }
 
-const HOURS = new Intl.DateTimeFormat('fr', { hour: '2-digit', minute: '2-digit' });
-const WEEKDAY = new Intl.DateTimeFormat('fr', { weekday: 'short' });
-const DATE = new Intl.DateTimeFormat('fr', { day: 'numeric', month: 'short' });
-const MOMENT = new Intl.DateTimeFormat('fr', {
+const HOURS = new Intl.DateTimeFormat(LOCALE, { hour: HOUR, minute: '2-digit' });
+const WEEKDAY = new Intl.DateTimeFormat(LOCALE, { weekday: 'short' });
+const DATE = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short' });
+const MOMENT = new Intl.DateTimeFormat(LOCALE, {
 	weekday: 'short',
 	day: 'numeric',
 	month: 'short',
-	hour: '2-digit',
+	hour: HOUR,
 	minute: '2-digit'
 });
 
@@ -147,5 +148,5 @@ export function summarize({ points }: Curve, unit: Unit): string {
 	const high = Math.max(...points.map(([, , , high]) => high));
 	const mean = Math.round(points.reduce((sum, [, , mean]) => sum + mean, 0) / points.length);
 	const [from, to, middle] = [low, high, mean].map((value) => amount(unit, value));
-	return `De ${from} à ${to}, ${middle} en moyenne`;
+	return t('De {from} à {to}, {middle} en moyenne', { from, to, middle });
 }

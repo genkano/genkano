@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { measuresOf } from './history';
 import type { Board, Card, ExtensionCard, Numbered, Period, Scene, Snapshot } from './model';
 import { controlIcon } from './room';
@@ -11,9 +12,9 @@ export interface Known {
 }
 
 export const PERIODS: { value: Period; name: string }[] = [
-	{ value: 'day', name: 'Jour' },
-	{ value: 'week', name: 'Semaine' },
-	{ value: 'month', name: 'Mois' }
+	{ value: 'day', name: t('Jour') },
+	{ value: 'week', name: t('Semaine') },
+	{ value: 'month', name: t('Mois') }
 ];
 
 /** Le nom de ce qu'une carte montre, ou `undefined` si cela n'existe plus. */
@@ -71,33 +72,33 @@ export function choicesOf({ home, scenes, cards }: Known): Choices[] {
 	};
 	const all: Choices[] = [
 		{
-			label: 'Appareil',
+			label: t('Appareil'),
 			choices: home.devices.map(({ id, name }) => ({
 				name: name + place(id),
 				card: { card: 'device', device: id, full: false }
 			}))
 		},
 		{
-			label: 'Pièce',
+			label: t('Pièce'),
 			choices: rooms.map(({ id, name }) => ({ name, card: { card: 'room', room: id } }))
 		},
 		{
-			label: 'Scène',
+			label: t('Scène'),
 			choices: scenes.map(({ id, name }) => ({ name, card: { card: 'scene', scene: id } }))
 		},
 		{
-			label: 'Courbe',
+			label: t('Courbe'),
 			choices: measuresOf(home.devices).map(({ device, capability, label }) => ({
 				name: label + place(device),
 				card: { card: 'curve', device, capability, period: 'day' }
 			}))
 		},
 		{
-			label: 'Étage',
+			label: t('Étage'),
 			choices: home.floors.map(({ id, name }) => ({ name, card: { card: 'floor', floor: id } }))
 		},
 		{
-			label: 'Extension',
+			label: t('Extension'),
 			choices: cards.map(({ extension, name, id, title }) => ({
 				name: `${title}, ${name}`,
 				card: { card: 'extension', extension, id }

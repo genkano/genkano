@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import Button from './Button.svelte';
 	import Icon, { type IconName } from './Icon.svelte';
 	import LightButton from './LightButton.svelte';
@@ -54,7 +55,9 @@
 		</div>
 	{/if}
 	<h2>
-		{#if href}<Link {href} aria-label="Ouvrir {title}">{title}</Link>{:else}{title}{/if}
+		{#if href}<Link {href} aria-label={t('Ouvrir {title}', { title })}>
+				{title}
+			</Link>{:else}{title}{/if}
 	</h2>
 	<p>{text}</p>
 </article>

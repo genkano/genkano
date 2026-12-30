@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { several, t } from '#lib/i18n/index.ts';
 	import { UNITS, unitOf } from '#lib/automation.ts';
 	import NumberWord from './NumberWord.svelte';
 	import Word from './Word.svelte';
@@ -13,18 +14,18 @@
 </script>
 
 <NumberWord
-	label="Durée"
+	label={t('Durée')}
 	value={count}
 	min={1}
 	max={LONGEST / unit.seconds}
 	onchange={(next) => onchange(Math.round(next) * unit.seconds)}
 />
 <Word
-	label="Unité de la durée"
+	label={t('Unité de la durée')}
 	value={String(unit.seconds)}
 	options={UNITS.map(({ seconds, one, many }) => ({
 		value: String(seconds),
-		label: count > 1 ? many : one
+		label: several(count) ? many : one
 	}))}
 	onchange={(next) => onchange(Math.min(LONGEST, count * Number(next)))}
 />

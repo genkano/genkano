@@ -134,6 +134,7 @@ L'extension décrit, Rusty Home dessine. Une page contient des commandes (`Segme
 - `settings` rend ce que l'extension a choisi elle-même, comme les premières courbes. L'interface le renvoie à la demande suivante, et l'écran ne change pas tout seul.
 - `history::measures` rend les courbes d'un appareil, par tranches d'au moins 5 minutes, et `history::energy` ce que chaque appareil a consommé entre des dates.
 - `clock::local` et `clock::day_start` donnent l'heure de la personne. `day_start` accepte un jour ou un mois qui déborde : le jour 0 est la veille du premier.
+- `Language::of(&visit)` donne la langue de l'écran qui regarde, français ou anglais. Elle arrive comme un réglage nommé `language`, qui vaut `en` en anglais et manque en français : ne pas donner ce nom à un autre réglage. Une phrase s'écrit dans les deux langues au même endroit, comme `language.say("Durée", "Period")`.
 - Tous les membres de la maison voient l'écran : ne pas y montrer un secret.
 
 `extensions/energy` et `extensions/history` sont des exemples complets.

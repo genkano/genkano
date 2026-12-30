@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import { deviceName, roomName } from '#lib/automation.ts';
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import type { Device } from '#lib/model.ts';
@@ -19,13 +20,13 @@
 		home.devices.filter(keep).map((known) => ({
 			value: known.id,
 			label: known.name,
-			group: roomName(home, known) ?? 'Sans place sur le plan'
+			group: roomName(home, known) ?? t('Sans place sur le plan')
 		}))
 	);
 </script>
 
 <Word
-	label="Appareil"
+	label={t('Appareil')}
 	value={device}
 	{options}
 	text={deviceName(home, device)}

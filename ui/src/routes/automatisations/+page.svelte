@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { LOCALE, t } from '#lib/i18n/index.ts';
 	import { read, request } from '#lib/api.ts';
 	import { sentence, unlocking, usesSun } from '#lib/automation.ts';
 	import Button from '#lib/components/Button.svelte';
@@ -39,7 +40,7 @@
 			]);
 			problem = null;
 		} catch {
-			problem = 'Les automatisations n’ont pas pu être lues.';
+			problem = t('Les automatisations n’ont pas pu être lues.');
 		}
 	}
 
@@ -54,18 +55,18 @@
 	}
 </script>
 
-<svelte:head><title>Automatisations · Rusty Home</title></svelte:head>
+<svelte:head><title>{t('Automatisations')} · Rusty Home</title></svelte:head>
 
 <main>
 	<div>
-		<PageHeader title="Automatisations" />
+		<PageHeader title={t('Automatisations')} />
 		<Notices />
 	</div>
 	{#if problem}<p role="alert">{problem}</p>{/if}
 	{#if !connection.live.automated}
 		<p role="status">
-			Les automatisations sont arrêtées : rien ne se fait tout seul.
-			{#if admin}<Link href="/extensions/">Remettre leur extension en marche</Link>{/if}
+			{t('Les automatisations sont arrêtées : rien ne se fait tout seul.')}
+			{#if admin}<Link href="/extensions/">{t('Remettre leur extension en marche')}</Link>{/if}
 		</p>
 	{/if}
 
@@ -87,16 +88,16 @@
 								<Link
 									class="trace"
 									href="/trace/?id={automation.id}"
-									aria-label="Ce que {automation.name} a fait"
+									aria-label={t('Ce que {name} a fait', { name: automation.name })}
 								>
-									Ce qu’elle a fait
+									{t('Ce qu’elle a fait')}
 								</Link>
 							</div>
 							<Switch
-								label="{automation.name} active"
+								label={t('{name} active', { name: automation.name })}
 								confirm={automation.enabled
 									? undefined
-									: `Activer l’automatisation « ${automation.name} ».`}
+									: t('Activer l’automatisation « {name} ».', { name: automation.name })}
 								checked={automation.enabled}
 								disabled={!admin || !open}
 								onchange={(enabled) => enable(automation, enabled)}
@@ -106,23 +107,28 @@
 				</ul>
 			{:else}
 				<p>
-					Rien ne se fait tout seul pour l’instant.
-					{admin ? 'Écris une première phrase, par exemple pour éteindre le couloir.' : ''}
+					{t('Rien ne se fait tout seul pour l’instant. {value}', {
+						value: admin
+							? t('Écris une première phrase, par exemple pour éteindre le couloir.')
+							: ''
+					})}
 				</p>
 			{/if}
 			{#if admin}
-				<Link class="new" href="/automatisation/"><Icon name="plus" />Nouvelle automatisation</Link>
+				<Link class="new" href="/automatisation/">
+					<Icon name="plus" />{t('Nouvelle automatisation')}
+				</Link>
 			{/if}
 		</section>
 
 		{#if sunless}
 			<p role="status">
-				Une automatisation suit le soleil, mais le lieu de la maison manque : elle attend.
+				{t('Une automatisation suit le soleil, mais le lieu de la maison manque : elle attend.')}
 			</p>
 		{/if}
 
 		<section>
-			<h2>Scènes</h2>
+			<h2>{t('Scènes')}</h2>
 			{#if scenes.length > 0}
 				<ul>
 					{#each scenes as { id, name, commands } (id)}
@@ -131,42 +137,46 @@
 								<h3>
 									{#if admin}<Link href="/scene/?id={id}">{name}</Link>{:else}{name}{/if}
 								</h3>
-								<p>{commands.length > 1 ? `${commands.length} réglages` : '1 réglage'}</p>
+								<p>
+									{commands.length > 1
+										? t('{length} réglages', { length: commands.length })
+										: t('1 réglage')}
+								</p>
 							</div>
 							<Button
 								variant="outlined"
-								aria-label="Appliquer {name}"
+								aria-label={t('Appliquer {name}', { name })}
 								confirm={unlocking({ name, commands })}
 								disabled={!ready}
 								onclick={() => change('POST', `scenes/${id}/run`)}
 							>
-								Appliquer
+								{t('Appliquer')}
 							</Button>
 						</li>
 					{/each}
 				</ul>
 			{:else}
-				<p>Une scène applique plusieurs réglages d’un seul geste.</p>
+				<p>{t('Une scène applique plusieurs réglages d’un seul geste.')}</p>
 			{/if}
 			{#if admin}
-				<Link class="new" href="/scene/"><Icon name="plus" />Nouvelle scène</Link>
+				<Link class="new" href="/scene/"><Icon name="plus" />{t('Nouvelle scène')}</Link>
 			{/if}
 		</section>
 
 		{#if presence}
 			<section>
-				<h2>Présence</h2>
+				<h2>{t('Présence')}</h2>
 				<div class="line">
 					<p>
 						{#if connection.account}
-							{presence.home ? 'Tu es à la maison.' : 'Tu es ailleurs.'}
-							{presence.occupied === false ? 'La maison est vide.' : ''}
+							{presence.home ? t('Tu es à la maison.') : t('Tu es ailleurs.')}
+							{presence.occupied === false ? t('La maison est vide.') : ''}
 						{:else}
-							{presence.home ? 'Quelqu’un est à la maison.' : 'La maison est vide.'}
+							{presence.home ? t('Quelqu’un est à la maison.') : t('La maison est vide.')}
 						{/if}
 					</p>
 					<Switch
-						label={connection.account ? 'Je suis à la maison' : 'Quelqu’un est à la maison'}
+						label={connection.account ? t('Je suis à la maison') : t('Quelqu’un est à la maison')}
 						checked={presence.home}
 						disabled={!open}
 						onchange={(home) => change('PUT', 'presence', { home })}
@@ -177,7 +187,7 @@
 
 		{#if admin}
 			<section>
-				<h2>Lieu de la maison</h2>
+				<h2>{t('Lieu de la maison')}</h2>
 				{#if placing}
 					<PlaceForm
 						{place}
@@ -190,11 +200,15 @@
 					<div class="line">
 						<p>
 							{place
-								? `Latitude ${place.latitude.toLocaleString('fr')}, longitude ${place.longitude.toLocaleString('fr')}, fuseau ${place.time_zone}.`
-								: 'Il sert à connaître l’heure du lever et du coucher du soleil.'}
+								? t('Latitude {value}, longitude {value2}, fuseau {time_zone}.', {
+										value: place.latitude.toLocaleString(LOCALE),
+										value2: place.longitude.toLocaleString(LOCALE),
+										time_zone: place.time_zone
+									})
+								: t('Il sert à connaître l’heure du lever et du coucher du soleil.')}
 						</p>
 						<Button variant="outlined" onclick={() => (placing = true)}>
-							{place ? 'Modifier le lieu' : 'Indiquer le lieu'}
+							{place ? t('Modifier le lieu') : t('Indiquer le lieu')}
 						</Button>
 					</div>
 				{/if}

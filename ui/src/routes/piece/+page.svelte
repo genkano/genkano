@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import { page } from '$app/state';
 	import { browser } from '$app/env';
 	import Button from '#lib/components/Button.svelte';
@@ -42,18 +43,19 @@
 	);
 </script>
 
-<svelte:head><title>{room?.name ?? 'Pièce'} · Rusty Home</title></svelte:head>
+<svelte:head><title>{room?.name ?? t('Pièce')} · Rusty Home</title></svelte:head>
 
 <main>
 	<PageHeader
-		title={room?.name ?? (status === 'connecting' ? 'Connexion à la maison' : 'Pièce introuvable')}
-		back={{ href: '/', label: 'Retour à la maison' }}
+		title={room?.name ??
+			(status === 'connecting' ? t('Connexion à la maison') : t('Pièce introuvable'))}
+		back={{ href: '/', label: t('Retour à la maison') }}
 	>
 		{#each climate as line, index (index)}<span class="climate">{line}</span>{/each}
 	</PageHeader>
 	<Notices />
 	{#if room && devices.length === 0}
-		<p>Aucun appareil dans cette pièce. <a href="/plan/">Placer un appareil</a></p>
+		<p>{t('Aucun appareil dans cette pièce.')} <a href="/plan/">{t('Placer un appareil')}</a></p>
 	{:else if room}
 		<div class="columns">
 			<RoomPlan
@@ -87,7 +89,7 @@
 							{#if icon}
 								<Button
 									class="row"
-									aria-label="Choisir, {device.name}"
+									aria-label={t('Choisir, {name}', { name: device.name })}
 									aria-pressed={device.id === selected?.id}
 									onclick={() => (chosen = device.id)}
 								>

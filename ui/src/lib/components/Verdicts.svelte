@@ -1,9 +1,10 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import type { Line } from '#lib/trace.ts';
 
 	let { lines }: { lines: Line[] } = $props();
 
-	const SIGNS = { true: ['✓', 'Vrai'], false: ['✕', 'Faux'], null: ['?', 'Inconnu'] };
+	const SIGNS = { true: ['✓', t('Vrai')], false: ['✕', t('Faux')], null: ['?', t('Inconnu')] };
 </script>
 
 <ul>
@@ -12,8 +13,8 @@
 		<li style:--depth={depth}>
 			<span class={['sign', { held }]} role="img" aria-label={word}>{sign}</span>
 			<span>
-				{text}{#if found}<em>, valeur : {found}</em>{:else if held === null}<em>
-						, valeur inconnue
+				{text}{#if found}<em>{t(', valeur : {found}', { found })}</em>{:else if held === null}<em>
+						{t(', valeur inconnue')}
 					</em>{/if}
 			</span>
 		</li>

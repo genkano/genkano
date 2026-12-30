@@ -1,3 +1,5 @@
+import { t } from './i18n';
+import { said } from './i18n/phrases';
 /** Envoie une demande au serveur. Rend le problème à montrer, ou `null`. */
 export async function request(
 	method: 'POST' | 'PUT' | 'DELETE',
@@ -11,9 +13,9 @@ export async function request(
 			body: body === undefined ? undefined : JSON.stringify(body)
 		});
 		if (response.ok) return null;
-		return (await response.text()) || 'Le serveur a refusé la demande.';
+		return said(await response.text()) || t('Le serveur a refusé la demande.');
 	} catch {
-		return 'Le serveur ne répond pas. Rien n’est enregistré.';
+		return t('Le serveur ne répond pas. Rien n’est enregistré.');
 	}
 }
 
@@ -30,9 +32,9 @@ export async function ask<T>(
 			signal: AbortSignal.timeout(PATIENCE)
 		});
 		if (response.ok) return { answer: (await response.json()) as T };
-		return { problem: (await response.text()) || 'Le serveur a refusé la demande.' };
+		return { problem: said(await response.text()) || t('Le serveur a refusé la demande.') };
 	} catch {
-		return { problem: 'Le serveur ne répond pas.' };
+		return { problem: t('Le serveur ne répond pas.') };
 	}
 }
 
@@ -55,8 +57,8 @@ export async function upload(path: string, file: Blob): Promise<string | null> {
 			body: file
 		});
 		if (response.ok) return null;
-		return (await response.text()) || 'Le serveur a refusé ce fichier.';
+		return said(await response.text()) || t('Le serveur a refusé ce fichier.');
 	} catch {
-		return 'Le fichier n’a pas pu être envoyé.';
+		return t('Le fichier n’a pas pu être envoyé.');
 	}
 }

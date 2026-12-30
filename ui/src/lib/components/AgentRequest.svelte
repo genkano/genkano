@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import {
 		AlertDialog,
 		AlertDialogBackdrop,
@@ -28,12 +29,14 @@
 >
 	<AlertDialogBackdrop class="veil" data-agent-hidden />
 	<AlertDialogContent class="request" data-agent-hidden>
-		<AlertDialogTitle class="title">Un assistant demande ton accord</AlertDialogTitle>
+		<AlertDialogTitle class="title">{t('Un assistant demande ton accord')}</AlertDialogTitle>
 		<AlertDialogDescription>{text}</AlertDialogDescription>
 		<!-- De vrais boutons : un composant de l'UI SDK pourrait être pressé par l'agent. -->
 		<div>
-			<button type="button" onclick={() => assistant.answer(false)}>Refuser</button>
-			<button type="button" class="main" onclick={() => assistant.answer(true)}>Accepter</button>
+			<button type="button" onclick={() => assistant.answer(false)}>{t('Refuser')}</button>
+			<button type="button" class="main" onclick={() => assistant.answer(true)}>
+				{t('Accepter')}
+			</button>
 		</div>
 	</AlertDialogContent>
 </AlertDialog>

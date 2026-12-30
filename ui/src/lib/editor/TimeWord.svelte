@@ -27,6 +27,16 @@
 		font-weight: var(--strong);
 	}
 
+	:global(.time input) {
+		width: 2ch;
+		padding: 0;
+		border: 0;
+		background: none;
+		color: inherit;
+		font: inherit;
+		text-align: center;
+	}
+
 	:global(.time [data-type]:focus) {
 		border-radius: 0.25rem;
 		outline: none;

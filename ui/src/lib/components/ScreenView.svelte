@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
+	import { said } from '#lib/i18n/phrases.ts';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { getConnection } from '#lib/connection.svelte.ts';
@@ -52,8 +54,11 @@
 </script>
 
 <main>
-	<PageHeader title={screen.title} text={shown?.answer.text ?? undefined}>
-		{#if !screen.shipped}<p class="tag">Extension {screen.name}</p>{/if}
+	<PageHeader
+		title={screen.shipped ? said(screen.title) : screen.title}
+		text={shown?.answer.text ?? undefined}
+	>
+		{#if !screen.shipped}<p class="tag">{t('Extension {name}', { name: screen.name })}</p>{/if}
 		{#if shown?.answer.now}
 			{const { label, capability } = $derived(shown.answer.now)}
 			<p class="tag">
@@ -63,7 +68,7 @@
 	</PageHeader>
 	<Notices />
 	{#if reader.failed}
-		<p role="status">Cet écran n’a pas pu être lu. Nouvel essai dans cinq minutes.</p>
+		<p role="status">{t('Cet écran n’a pas pu être lu. Nouvel essai dans cinq minutes.')}</p>
 	{/if}
 	{#if shown}
 		{const { controls, arrangement, sections, note } = $derived(shown.answer)}

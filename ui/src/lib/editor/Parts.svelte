@@ -1,4 +1,5 @@
 <script lang="ts" generics="Part">
+	import { t } from '#lib/i18n/index.ts';
 	import type { Snippet } from 'svelte';
 	import Button from '#lib/components/Button.svelte';
 	import Icon from '#lib/components/Icon.svelte';
@@ -33,14 +34,14 @@
 			</div>
 			<div class="tools">
 				{#if raisable}
-					<Button class="tool" aria-label="Avancer cette ligne" onclick={() => raise(index)}>
+					<Button class="tool" aria-label={t('Avancer cette ligne')} onclick={() => raise(index)}>
 						<Icon name="up" />
 					</Button>
 				{/if}
 				{#if removable}
 					<Button
 						class="tool"
-						aria-label="Retirer cette ligne"
+						aria-label={t('Retirer cette ligne')}
 						onclick={() => parts.splice(index, 1)}
 					>
 						<Icon name="close" />

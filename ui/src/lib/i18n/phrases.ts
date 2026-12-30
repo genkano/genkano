@@ -1,0 +1,255 @@
+import { language } from './index';
+
+/**
+ * Ce que le serveur et les extensions livrées écrivent, en français, avec l'anglais.
+ * `server.test.ts` relit les sources du serveur : un nouveau message s'ajoute ici.
+ * Une partie entre accolades peut elle-même être une phrase connue.
+ */
+const PHRASES: Record<string, string> = {
+	// Comptes et droits
+	'Nom ou mot de passe incorrect.': 'Wrong name or password.',
+	"Code incorrect. Il s'affiche dans la fenêtre où Rusty Home a été lancé.":
+		'Wrong code. It is shown in the window where Rusty Home was started.',
+	"Trop d'essais. Attends 30 secondes.": 'Too many attempts. Wait 30 seconds.',
+	'Le premier compte existe déjà. Connecte-toi.': 'The first account already exists. Sign in.',
+	'Le nom doit avoir de 1 à 50 caractères.': 'The name must have 1 to 50 characters.',
+	'Le mot de passe doit avoir au moins 8 caractères.':
+		'The password must have at least 8 characters.',
+	'Ce nom est déjà pris.': 'This name is already taken.',
+	'Tu ne peux pas supprimer ton propre compte.': 'You cannot delete your own account.',
+	"Le serveur n'a pas pu enregistrer la demande.": 'The server could not save the request.',
+	"Le serveur n'a pas pu vérifier le mot de passe.": 'The server could not check the password.',
+	'Seul un administrateur peut faire cela.': 'Only an administrator can do that.',
+	'Connecte-toi pour continuer.': 'Sign in to continue.',
+	"La maison simulée n'a pas de sauvegarde.": 'The simulated home has no backups.',
+	"La maison simulée n'a pas de compte.": 'The simulated home has no accounts.',
+	'Demande refusée : {error}.': 'Request refused: {error}.',
+	'{error} at line {line} column {column}': '{error} at line {line} column {column}',
+	'commande illisible : {error}': 'unreadable command: {error}',
+	'Cette page ne peut pas piloter la maison.': 'This page cannot control the home.',
+
+	// Réseaux
+	'Zigbee2MQTT ne répond pas.': 'Zigbee2MQTT is not responding.',
+	'Choisis un nom de 1 à 100 caractères, sans + ni #, qui ne finit pas par une barre et un nombre.':
+		'Choose a name of 1 to 100 characters, without + or #, that does not end with a slash and a number.',
+	"Zigbee2MQTT n'a pas pu le faire.": 'Zigbee2MQTT could not do it.',
+	'Le serveur Matter ne répond pas.': 'The Matter server is not responding.',
+	'Choisis un nom plus court : un appareil Matter en garde 32 lettres au plus, moins avec des accents.':
+		'Choose a shorter name: a Matter device keeps at most 32 letters, fewer with accents.',
+	"Appareil introuvable ou ajout refusé. Vérifie qu'il est allumé, en mode d'association, et que le code est le sien.":
+		'Device not found or refused. Check that it is powered on, in pairing mode, and that the code is the right one.',
+	"Le serveur Matter n'a pas pu le faire.": 'The Matter server could not do it.',
+	'Le réseau ne répond pas.': 'The network is not responding.',
+	"Cet appareil n'est plus dans le réseau.": 'This device is no longer in the network.',
+	'Choisis un autre nom.': 'Choose another name.',
+	'Un autre appareil porte déjà ce nom.': 'Another device already has this name.',
+	"Ce code n'est pas valide. Vérifie chaque caractère.":
+		'This code is not valid. Check every character.',
+	'La demande a été refusée.': 'The request was refused.',
+	"Aucune réponse n'est arrivée à temps.": 'No answer arrived in time.',
+	"Cette maison n'a pas de réseau Zigbee.": 'This home has no Zigbee network.',
+	"Cette maison n'a pas de réseau Matter.": 'This home has no Matter network.',
+
+	// Extensions, écrans et historique
+	'Ce fichier est trop gros pour une extension.': 'This file is too big for an extension.',
+	"L'extension de cet écran est arrêtée ou retirée.":
+		'The extension behind this screen is stopped or removed.',
+	'Ce réglage est illisible.': 'This setting is unreadable.',
+	"L'extension n'a pas pu préparer cet écran.": 'The extension could not prepare this screen.',
+	"Cette valeur n'a pas d'historique.": 'This value has no history.',
+	"Cette extension n'est pas installée.": 'This extension is not installed.',
+	'Ce nom est réservé à une extension livrée avec Rusty Home.':
+		'This name is reserved for an extension shipped with Rusty Home.',
+	"Cette extension est livrée avec Rusty Home. Elle s'arrête, mais ne se retire pas.":
+		'This extension is shipped with Rusty Home. It can be stopped, but not removed.',
+	"Cette extension demande d'autres permissions que celles acceptées. Relis-les.":
+		'This extension asks for other permissions than those accepted. Read them again.',
+	"Cette version n'est pas signée par l'auteur de celle installée. Demande-lui le bon fichier, ou retire d'abord l'extension.":
+		'This version is not signed by the author of the installed one. Ask them for the right file, or remove the extension first.',
+	"Il y a déjà {count} extensions. Retires-en une d'abord.":
+		'There are already {count} extensions. Remove one first.',
+	'Installation refusée : {reason}.': 'Installation refused: {reason}.',
+	'Cette carte a changé. Regarde-la de nouveau.': 'This card has changed. Look at it again.',
+	"« {name} » exécute déjà les automatisations. Arrête-la d'abord.":
+		'“{name}” already runs automations. Stop it first.',
+	'Cette extension est trop occupée. Réessaie dans un instant.':
+		'This extension is too busy. Try again in a moment.',
+	"Le changement n'a pas pu être enregistré sur le disque.":
+		'The change could not be saved to disk.',
+	'elle a planté': 'it crashed',
+	'elle a planté : {error}': 'it crashed: {error}',
+	"elle n'a pas répondu à temps": 'it did not respond in time',
+	"elle n'a pas pu démarrer : {error}": 'it could not start: {error}',
+	'sa signature ne correspond pas, le fichier a été modifié ou abîmé':
+		'its signature does not match, the file was changed or damaged',
+	'le programme dépasse {size} Mo': 'the program is larger than {size} MB',
+	"ce programme n'est pas une extension compatible : {error}":
+		'this program is not a compatible extension: {error}',
+	"la fiche de l'extension est illisible, {error}":
+		'the manifest of the extension is unreadable, {error}',
+	"ce n'est pas un programme WebAssembly": 'it is not a WebAssembly program',
+	'il contient plusieurs fiches': 'it contains several manifests',
+	'il ne contient pas de fiche': 'it contains no manifest',
+	'un identifiant a de 1 à {max} lettres minuscules, chiffres ou tirets':
+		'an identifier has 1 to {max} lowercase letters, digits or dashes',
+	'un nom a de 1 à {max} caractères': 'a name has 1 to {max} characters',
+	'une version a de 1 à {max} lettres, chiffres, points, tirets ou plus':
+		'a version has 1 to {max} letters, digits, dots, dashes or plus signs',
+	'une description a {max} caractères au plus': 'a description has at most {max} characters',
+	'une extension joint {max} adresses au plus': 'an extension reaches at most {max} addresses',
+	'une extension utilise {max} sujets MQTT au plus': 'an extension uses at most {max} MQTT topics',
+	'une extension a {max} écrans au plus, avec chacun son identifiant et un titre de 1 à {title} caractères':
+		'an extension has at most {max} screens, each with its own identifier and a title of 1 to {title} characters',
+	'rien ne se commande avec la capacité {capability}':
+		'nothing can be controlled with the capability {capability}',
+	'un sujet MQTT a de 1 à {max} caractères, « + » remplace un niveau et « # » tous les derniers':
+		'an MQTT topic has 1 to {max} characters, “+” stands for one level and “#” for all the last ones',
+	"une adresse s'écrit « https://nom » ou « https://nom:port », sans chemin":
+		'an address is written “https://name” or “https://name:port”, without a path',
+	"une adresse d'Internet commence par https ; http est réservé au réseau de la maison":
+		'an Internet address starts with https; http is reserved for the home network',
+	'appareil inconnu': 'unknown device',
+	'commande impossible pour cet appareil': 'this device cannot take this command',
+	'la maison est occupée': 'the home is busy',
+	'historique illisible': 'unreadable history',
+	'message illisible': 'unreadable message',
+
+	// Commandes
+	"l'extension n'a pas envoyé la commande": 'the extension did not send the command',
+	"l'extension qui relie cet appareil est arrêtée":
+		'the extension that connects this device is stopped',
+	"une commande plus récente l'a remplacée": 'a newer command replaced it',
+	"l'appareil n'a pas confirmé la commande": 'the device did not confirm the command',
+	'la connexion aux appareils est arrêtée': 'the connection to the devices is stopped',
+	"l'appareil a refusé la commande ou ne répond pas":
+		'the device refused the command or is not responding',
+	"le serveur Matter n'est pas joignable": 'the Matter server cannot be reached',
+	"Zigbee2MQTT n'est pas joignable": 'Zigbee2MQTT cannot be reached',
+	"l'appareil est inconnu": 'the device is unknown',
+	"l'appareil ne sait pas exécuter la commande": 'the device cannot run the command',
+	'la commande est illisible': 'the command is unreadable',
+	"le serveur s'arrête": 'the server is stopping',
+	"l'appareil {device} n'existe pas": 'the device {device} does not exist',
+	"l'appareil ne répond pas en ce moment": 'the device is not responding right now',
+	"l'appareil n'a pas la capacité {capability}":
+		'the device does not have the capability {capability}',
+	"{value} est hors de l'intervalle {min} à {max}": '{value} is outside the range {min} to {max}',
+	'la consigne la plus basse doit être sous la plus haute':
+		'the lowest target must be below the highest',
+
+	// Automatisations et scènes
+	"Cet élément n'existe plus.": 'This item no longer exists.',
+	"Une scène de cette automatisation n'existe plus.":
+		'A scene of this automation no longer exists.',
+	"L'automatisation « {name} » utilise cette scène.": 'The automation “{name}” uses this scene.',
+	'Les automatisations sont arrêtées. Remets leur extension en marche.':
+		'Automations are stopped. Restart their extension.',
+	"Les automatisations n'ont pas répondu. Réessaie dans un instant.":
+		'The automations did not respond. Try again in a moment.',
+	'Réglages impossibles dans cette scène : {refused}.':
+		'Settings that cannot work in this scene: {refused}.',
+	"cette scène n'existe plus": 'this scene no longer exists',
+	"Ce déclencheur n'existe pas.": 'This trigger does not exist.',
+	"L'heure du soleil est inconnue ici. Indique d'abord le lieu de la maison.":
+		'The time of the sun is unknown here. Set the location of the home first.',
+	'le nom doit avoir de 1 à {max} caractères': 'the name must have 1 to {max} characters',
+	'il faut au moins un déclencheur': 'at least one trigger is needed',
+	'il faut au moins une action': 'at least one action is needed',
+	'elle dépasse {max} éléments': 'it has more than {max} parts',
+	'elle dépasse {max} niveaux imbriqués': 'it has more than {max} nested levels',
+	"cette valeur n'a pas de seuil": 'this value has no threshold',
+	'une durée va de 1 seconde à 24 heures': 'a duration goes from 1 second to 24 hours',
+	"une heure s'écrit « 07:30 »": 'a time is written “07:30”',
+	"les deux heures d'une plage doivent différer": 'the two times of a range must differ',
+	'un décalage ne dépasse pas 6 heures': 'an offset is at most 6 hours',
+	"ces coordonnées n'existent pas": 'these coordinates do not exist',
+	'ce fuseau horaire est inconnu': 'this time zone is unknown',
+	"une scène ne règle chaque valeur qu'une fois": 'a scene sets each value only once',
+	"le nombre d'exécutions va de 1 à {max}": 'the number of runs goes from 1 to {max}',
+
+	// Sauvegardes
+	"Cette copie n'existe plus.": 'This backup no longer exists.',
+	"Ce fichier n'est pas une copie de Rusty Home, ou il est abîmé.":
+		'This file is not a Rusty Home backup, or it is damaged.',
+	"Cette copie vient d'une version plus récente de Rusty Home. Mets d'abord Rusty Home à jour.":
+		'This backup comes from a newer version of Rusty Home. Update Rusty Home first.',
+	'Ce fichier est trop gros pour une copie de Rusty Home.':
+		'This file is too big for a Rusty Home backup.',
+	"Le fichier n'est pas arrivé en entier.": 'The file did not arrive in full.',
+	"La copie n'a pas pu être écrite : {error}.": 'The backup could not be written: {error}.',
+	'La copie a été interrompue.': 'The backup was interrupted.',
+	'sauvegarde : {error}': 'storage: {error}',
+	'plan enregistré illisible : {error}': 'unreadable saved floor plan: {error}',
+	"la sauvegarde vient d'une version plus récente de Rusty Home (format {format})":
+		'the storage comes from a newer version of Rusty Home (format {format})',
+	'fichier de sauvegarde : {error}': 'storage file: {error}',
+	'contenu inattendu : {error}': 'unexpected content: {error}',
+	'sauvegarde interrompue': 'storage interrupted',
+
+	// Tableaux
+	"Ce tableau n'existe plus.": 'This dashboard no longer exists.',
+	'Seul un administrateur change les tableaux de toute la maison.':
+		'Only an administrator changes the dashboards of the whole house.',
+	"Il y a déjà {max} tableaux. Supprimes-en un d'abord.":
+		'There are already {max} dashboards. Delete one first.',
+	'choisis un nom de 1 à {max} caractères': 'choose a name of 1 to {max} characters',
+	'un tableau a {max} cartes au plus': 'a dashboard has at most {max} cards',
+	"cette valeur n'a pas de courbe": 'this value has no curve',
+
+	// Plan
+	'Le plan a été modifié sur un autre écran.': 'The floor plan was changed on another screen.',
+	"Le plan n'a pas pu être enregistré sur le disque.": 'The floor plan could not be saved to disk.',
+	'la pièce {room} est trop petite': 'the room {room} is too small',
+	"la pièce {room} dépasse de l'étage": 'the room {room} extends beyond the floor',
+	'la pièce {room} existe déjà': 'the room {room} already exists',
+	"l'étage {floor} existe déjà": 'the floor {floor} already exists',
+	"l'appareil {device} existe déjà": 'the device {device} already exists',
+	"l'appareil {device} est dans la pièce inconnue {room}":
+		'the device {device} is in the unknown room {room}',
+	"l'appareil {device} est hors de la pièce {room}":
+		'the device {device} is outside the room {room}',
+	'les pièces {one} et {other} se chevauchent': 'the rooms {one} and {other} overlap',
+	'un identifiant ne peut pas être vide': 'an identifier cannot be empty',
+
+	// Extensions livrées
+	Automatisations: 'Automations',
+	'Exécute les automatisations de la maison : déclencheurs, conditions, attentes, horaires et présence.':
+		'Runs the automations of the home: triggers, conditions, waits, schedules and presence.',
+	Énergie: 'Energy',
+	'Montre ce que consomme la maison, par jour, semaine, mois ou année.':
+		'Shows what the home consumes, by day, week, month or year.',
+	Historique: 'History',
+	"Compare les températures, l'humidité et la consommation de toute la maison.":
+		'Compares temperatures, humidity and power across the whole home.',
+	'Relie les appareils Matter par matterjs-server.':
+		'Connects Matter devices through matterjs-server.',
+	'Relie les appareils Zigbee par Zigbee2MQTT.': 'Connects Zigbee devices through Zigbee2MQTT.',
+	Matter: 'Matter',
+	Zigbee: 'Zigbee'
+};
+
+/** Les phrases à trous, la plus précise d'abord. */
+const PATTERNS = Object.entries(PHRASES)
+	.filter(([french]) => french.includes('{'))
+	.map(([french, english]) => ({
+		pattern: new RegExp(
+			`^${french.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\{(\w+)\}/g, '(?<$1>.+)')}$`,
+			's'
+		),
+		english,
+		weight: french.replace(/\{\w+\}/g, '').length
+	}))
+	.sort((one, other) => other.weight - one.weight);
+
+/** Traduit ce qui est connu. Le reste garde sa langue : mieux vaut le lire que le perdre. */
+export function english(text: string): string {
+	if (Object.hasOwn(PHRASES, text)) return PHRASES[text];
+	for (const { pattern, english: known } of PATTERNS) {
+		const parts = pattern.exec(text)?.groups;
+		if (parts) return known.replace(/\{(\w+)\}/g, (_, name) => english(parts[name]));
+	}
+	return text;
+}
+
+/** Un texte écrit par le serveur ou une extension livrée, dans la langue de l'écran. */
+export const said = (text: string): string => (language === 'en' ? english(text) : text);

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import { read, request } from '#lib/api.ts';
 	import Button from '#lib/components/Button.svelte';
 	import Field from '#lib/components/Field.svelte';
@@ -8,8 +9,12 @@
 	import type { Account, Role } from '#lib/model.ts';
 
 	const ROLES: { role: Role; name: string; can: string }[] = [
-		{ role: 'member', name: 'Membre', can: 'Pilote la maison.' },
-		{ role: 'admin', name: 'Administrateur', can: 'Dessine aussi le plan et gère les comptes.' }
+		{ role: 'member', name: t('Membre'), can: t('Pilote la maison.') },
+		{
+			role: 'admin',
+			name: t('Administrateur'),
+			can: t('Dessine aussi le plan et gère les comptes.')
+		}
 	];
 
 	const connection = getConnection();
@@ -37,7 +42,7 @@
 			accounts = await read<Account[]>('accounts');
 			problem = null;
 		} catch {
-			problem = 'La liste des comptes n’a pas pu être lue.';
+			problem = t('La liste des comptes n’a pas pu être lue.');
 		}
 	}
 
@@ -72,18 +77,18 @@
 	}
 </script>
 
-<svelte:head><title>Comptes · Rusty Home</title></svelte:head>
+<svelte:head><title>{t('Comptes')} · Rusty Home</title></svelte:head>
 
 <!-- Les comptes et les mots de passe restent hors de vue d'un agent IA. -->
 <main data-agent-hidden>
-	<PageHeader title="Comptes" />
+	<PageHeader title={t('Comptes')} />
 
 	{#if problem}<p role="alert">{problem}</p>{/if}
 
 	{#if account}
 		{#if admin}
 			<section>
-				<h2>Personnes de la maison</h2>
+				<h2>{t('Personnes de la maison')}</h2>
 				<ul>
 					{#each accounts as { id, name, role } (id)}
 						<li>
@@ -91,20 +96,22 @@
 								<strong>{name}</strong>
 								<span>
 									{ROLES.find((known) => known.role === role)?.name}{id === account.id
-										? ', c’est toi'
+										? t(', c’est toi')
 										: ''}
 								</span>
 							</div>
 							{#if leaving === id}
-								<Button onclick={() => remove(id)}>Supprimer {name}</Button>
-								<Button variant="outlined" onclick={() => (leaving = undefined)}>Garder</Button>
+								<Button onclick={() => remove(id)}>{t('Supprimer {name}', { name })}</Button>
+								<Button variant="outlined" onclick={() => (leaving = undefined)}>
+									{t('Garder')}
+								</Button>
 							{:else if id !== account.id}
 								<Button
 									variant="outlined"
-									aria-label="Supprimer {name}"
+									aria-label={t('Supprimer {name}', { name })}
 									onclick={() => (leaving = id)}
 								>
-									Supprimer
+									{t('Supprimer')}
 								</Button>
 							{/if}
 						</li>
@@ -113,19 +120,19 @@
 			</section>
 
 			<section>
-				<h2>Ajouter une personne</h2>
-				<Form action="Ajouter" onsubmit={add}>
-					<Field label="Nom" autocomplete="off" maxlength={50} bind:value={name} />
+				<h2>{t('Ajouter une personne')}</h2>
+				<Form action={t('Ajouter')} onsubmit={add}>
+					<Field label={t('Nom')} autocomplete="off" maxlength={50} bind:value={name} />
 					<Field
-						label="Mot de passe"
+						label={t('Mot de passe')}
 						type="password"
-						hint="Au moins 8 caractères. La personne pourra le changer."
+						hint={t('Au moins 8 caractères. La personne pourra le changer.')}
 						minlength={8}
 						autocomplete="new-password"
 						bind:value={password}
 					/>
 					<fieldset>
-						<legend>Rôle</legend>
+						<legend>{t('Rôle')}</legend>
 						{#each ROLES as { role: value, name, can } (value)}
 							<label>
 								<input type="radio" name="role" {value} bind:group={role} />
@@ -138,32 +145,32 @@
 		{/if}
 
 		<section>
-			<h2>Mon mot de passe</h2>
-			<Form action="Changer le mot de passe" onsubmit={changePassword}>
+			<h2>{t('Mon mot de passe')}</h2>
+			<Form action={t('Changer le mot de passe')} onsubmit={changePassword}>
 				<Field
-					label="Mot de passe actuel"
+					label={t('Mot de passe actuel')}
 					type="password"
 					autocomplete="current-password"
 					bind:value={current}
 				/>
 				<Field
-					label="Nouveau mot de passe"
+					label={t('Nouveau mot de passe')}
 					type="password"
-					hint="Au moins 8 caractères. Tes autres appareils devront se reconnecter."
+					hint={t('Au moins 8 caractères. Tes autres appareils devront se reconnecter.')}
 					minlength={8}
 					autocomplete="new-password"
 					bind:value={next}
 				/>
 			</Form>
-			<p class="done" role="status">{changed ? 'Mot de passe changé.' : ''}</p>
+			<p class="done" role="status">{changed ? t('Mot de passe changé.') : ''}</p>
 		</section>
 
 		<section>
 			<h2>{account.name}</h2>
-			<Button variant="outlined" onclick={signOut}>Me déconnecter</Button>
+			<Button variant="outlined" onclick={signOut}>{t('Me déconnecter')}</Button>
 		</section>
 	{:else if connection.session?.status === 'open'}
-		<p>La maison simulée n’a pas de compte. Ils apparaissent avec de vrais appareils.</p>
+		<p>{t('La maison simulée n’a pas de compte. Ils apparaissent avec de vrais appareils.')}</p>
 	{/if}
 </main>
 

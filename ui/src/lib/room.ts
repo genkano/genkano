@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import type { IconName } from './components/Icon.svelte';
 import { describe, lastPress } from './format';
 import { isOn, numberOf, switchOf, type LiveHome } from './live';
@@ -32,7 +33,7 @@ export function dangersOf({ home, states }: Pick<LiveHome, 'home' | 'states'>): 
 		const place = room ? `${name}, ${room.name}` : name;
 		return (states[id] ?? [])
 			.filter(({ capability, value }) => DANGERS.includes(capability) && value === true)
-			.map((state) => `${describe(state)} : ${place}`);
+			.map((state) => t('{value} : {place}', { value: describe(state), place }));
 	});
 }
 
@@ -48,11 +49,11 @@ export function isActive(live: LiveHome, device: Device): boolean {
 
 /** Les valeurs d'un appareil en une ligne. */
 export function valuesOf(live: LiveHome, device: Device): string {
-	if (live.unavailable.includes(device.id)) return 'Injoignable';
+	if (live.unavailable.includes(device.id)) return t('Injoignable');
 	const press = live.actions[device.id];
 	const values = (live.states[device.id] ?? []).filter((state) => !isQuiet(state)).map(describe);
 	const text = [...(press ? [lastPress(press)] : []), ...values].join(', ');
-	return bound(text) || 'Aucune valeur reçue';
+	return bound(text) || t('Aucune valeur reçue');
 }
 
 /** Une unité ne quitte pas son nombre en fin de ligne. */

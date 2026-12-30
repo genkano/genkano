@@ -1,3 +1,4 @@
+import { LOCALE, t } from './i18n';
 import type { NumberCapability } from './model';
 
 /** Un nombre du modèle, tel qu'une personne l'écrit. */
@@ -24,9 +25,9 @@ const tenths = {
 const percent = { unit: '%', min: 0, max: 100, step: 1, ...same };
 
 export const QUANTITIES: Record<NumberCapability, Quantity> = {
-	brightness: { noun: 'une luminosité', usual: 50, ...percent },
+	brightness: { noun: t('une luminosité'), usual: 50, ...percent },
 	color_temperature: {
-		noun: 'un blanc',
+		noun: t('un blanc'),
 		unit: 'K',
 		min: 2000,
 		max: 6500,
@@ -36,9 +37,9 @@ export const QUANTITIES: Record<NumberCapability, Quantity> = {
 		show: (raw) => Math.round(1_000_000 / raw / 100) * 100,
 		read: (shown) => Math.round(1_000_000 / shown)
 	},
-	cover_position: { noun: 'une ouverture', usual: 50, ...percent },
+	cover_position: { noun: t('une ouverture'), usual: 50, ...percent },
 	target_temperature: {
-		noun: 'une consigne',
+		noun: t('une consigne'),
 		unit: '°C',
 		min: 5,
 		max: 35,
@@ -47,7 +48,7 @@ export const QUANTITIES: Record<NumberCapability, Quantity> = {
 		...tenths
 	},
 	temperature: {
-		noun: 'une température',
+		noun: t('une température'),
 		unit: '°C',
 		min: -50,
 		max: 100,
@@ -55,9 +56,9 @@ export const QUANTITIES: Record<NumberCapability, Quantity> = {
 		usual: 20,
 		...tenths
 	},
-	humidity: { noun: 'une humidité', ...percent, usual: 60 },
+	humidity: { noun: t('une humidité'), ...percent, usual: 60 },
 	illuminance: {
-		noun: 'un éclairement',
+		noun: t('un éclairement'),
 		unit: 'lux',
 		min: 0,
 		max: 200_000,
@@ -66,7 +67,7 @@ export const QUANTITIES: Record<NumberCapability, Quantity> = {
 		...same
 	},
 	consumption: {
-		noun: 'une consommation',
+		noun: t('une consommation'),
 		unit: 'W',
 		min: 0,
 		max: 20_000,
@@ -74,13 +75,14 @@ export const QUANTITIES: Record<NumberCapability, Quantity> = {
 		usual: 100,
 		...same
 	},
-	battery: { noun: 'une pile', ...percent, usual: 15 }
+	battery: { noun: t('une pile'), ...percent, usual: 15 }
 };
 
-const number = new Intl.NumberFormat('fr', { maximumFractionDigits: 1 });
+const number = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 1 });
 
 /** Par exemple « 21,5 °C ». L'unité ne quitte pas son nombre en fin de ligne. */
 export function written(capability: NumberCapability, raw: number): string {
 	const { show, unit } = QUANTITIES[capability];
-	return `${number.format(show(raw))}\u00a0${unit}`;
+	const value = number.format(show(raw));
+	return unit === '%' ? t('{value} %', { value }).replace(' ', '\u00a0') : `${value}\u00a0${unit}`;
 }

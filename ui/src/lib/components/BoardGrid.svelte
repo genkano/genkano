@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import { tick } from 'svelte';
 	import { flip } from 'svelte/animate';
 	import { cardName, isBroad, isWide, move, type Known } from '#lib/board.ts';
@@ -79,8 +80,11 @@
 					type="button"
 					class="handle"
 					aria-pressed={index === selected}
-					aria-label="{cardName(card, known) ?? 'Carte introuvable'}, carte {index +
-						1} sur {cards.length}"
+					aria-label={t('{value}, carte {value2} sur {length}', {
+						value: cardName(card, known) ?? t('Carte introuvable'),
+						value2: index + 1,
+						length: cards.length
+					})}
 					onfocus={() => {
 						if (!dragging) selected = index;
 					}}

@@ -1,8 +1,9 @@
 name: Publier
 
-# Une étiquette v1.2.3 publie les archives que l'installateur télécharge.
+# Une étiquette v1.2.3 publie les archives que l'installateur télécharge, les
+# paquets Debian et l'image de conteneur.
 # Lancé à la main, il reprend la publication d'une étiquette qui existe déjà.
-# Sur une branche, il vérifie seulement que les archives se construisent.
+# Sur une branche, il construit et essaie le tout, sans rien publier.
 on:
   workflow_dispatch:
     inputs:
@@ -12,7 +13,7 @@ on:
   push:
     tags: ['v*']
     branches: ['**']
-    paths: ['.github/workflows/publier.yml', 'installer/package.sh']
+    paths: ['.github/workflows/publier.yml', 'installer/package.sh', 'installer/container/**', 'installer/debian/**']
 
 permissions:
   contents: read
@@ -50,13 +51,25 @@ jobs:
           echo "$(pipx environment --value PIPX_LOCAL_VENVS)/cargo-zigbuild/bin" >>"$GITHUB_PATH"
       # À part : GITHUB_PATH ne vaut que pour les étapes suivantes.
       - if: runner.os == 'Linux'
-        run: sh installer/package.sh --release --target ${{ matrix.target }}
+        run: |
+          sh installer/package.sh --release --target ${{ matrix.target }}
+          sh installer/debian/build.sh target/paquet/*.tar.gz
+      - name: Essayer l'image de conteneur
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        run: |
+          docker build -f installer/container/Dockerfile -t ghcr.io/vtalbot/rusty-home:essai target/paquet
+          sh installer/container/test.sh
+      - name: Essayer le paquet Debian
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        run: sudo sh installer/debian/test.sh target/paquet/*.deb
       - if: runner.os == 'macOS'
         run: sh installer/package.sh --release
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.target }}
-          path: target/paquet/*.tar.gz
+          path: |
+            target/paquet/*.tar.gz
+            target/paquet/*.deb
           if-no-files-found: error
 
   publier:
@@ -64,15 +77,31 @@ jobs:
     needs: compiler
     if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: write
+      packages: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
+          path: paquets
           merge-multiple: true
-      - run: sha256sum rusty-home-*.tar.gz >SHA256SUMS
-      - run: gh release create "$TAG" rusty-home-*.tar.gz SHA256SUMS --verify-tag --generate-notes
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+      - name: Image pour x86-64 et ARM64
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker buildx create --use
+          docker buildx build --push --platform linux/amd64,linux/arm64 --file installer/container/Dockerfile \
+            --annotation "index:org.opencontainers.image.source=https://github.com/$GH_REPO" \
+            --annotation "index:org.opencontainers.image.version=${TAG#v}" \
+            --tag "ghcr.io/$GH_REPO:${TAG#v}" --tag "ghcr.io/$GH_REPO:latest" paquets
+      - run: |
+          cd paquets
+          sha256sum rusty-home-*.tar.gz rusty-home-*.deb >SHA256SUMS
+          gh release create "$TAG" rusty-home-*.tar.gz rusty-home-*.deb SHA256SUMS --verify-tag --generate-notes

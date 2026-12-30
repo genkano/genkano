@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { isOn, numberOf, type LiveHome } from './live';
 import type { Position, Rect } from './model';
 
@@ -41,6 +42,15 @@ export function roomLight(lamps: Lamp[]): number {
 	return Math.round(on.reduce((sum, lamp) => sum + lamp.brightness, 0) / on.length);
 }
 
+/** Le nombre de pièces où au moins une lampe est allumée. */
+export function litRooms(live: LiveHome): number {
+	return new Set(
+		lampsOf(live)
+			.filter((lamp) => lamp.on && lamp.brightness > 0)
+			.map((lamp) => lamp.room)
+	).size;
+}
+
 /** Part minimale de lumière dans une pièce allumée, pour garder son nom lisible. */
 export const MIN_LIGHT_SHARE = 75;
 
@@ -56,6 +66,6 @@ export function glowRadius(area: Rect, lamp: Lamp): number {
 
 /** Résumé en une phrase de l'éclairage de la maison. */
 export function summary(litRooms: number): string {
-	if (litRooms === 0) return 'Tout est éteint';
-	return litRooms === 1 ? '1 pièce allumée' : `${litRooms} pièces allumées`;
+	if (litRooms === 0) return t('Tout est éteint');
+	return litRooms === 1 ? t('1 pièce allumée') : t('{litRooms} pièces allumées', { litRooms });
 }

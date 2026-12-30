@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import { request } from '#lib/api.ts';
 	import { concerns } from '#lib/health.ts';
 	import type { Member } from '#lib/live.ts';
@@ -18,10 +19,10 @@
 	let { node, fresh = false, unplaced = false, disabled }: Props = $props();
 
 	const PROGRESS = {
-		joining: 'Reconnaissance en cours, garde l’appareil éveillé',
+		joining: t('Reconnaissance en cours, garde l’appareil éveillé'),
 		ready: '',
-		failed: 'Reconnaissance échouée. Retire-le, puis recommence près du coordinateur.',
-		unsupported: 'Aucune fonction reconnue'
+		failed: t('Reconnaissance échouée. Retire-le, puis recommence près du coordinateur.'),
+		unsupported: t('Aucune fonction reconnue')
 	};
 
 	let mode = $state<'closed' | 'rename' | 'remove'>('closed');
@@ -38,9 +39,13 @@
 	const details = $derived(
 		[
 			node.product,
-			matter && node.devices.length > 1 ? `${node.devices.length} appareils` : '',
+			matter && node.devices.length > 1
+				? t('{length} appareils', { length: node.devices.length })
+				: '',
 			PROGRESS[node.progress],
-			node.health.battery === null ? '' : `Pile ${node.health.battery}\u00a0%`
+			node.health.battery === null
+				? ''
+				: t('Pile {battery}\u00a0%', { battery: node.health.battery })
 		]
 			.filter(Boolean)
 			.join(', ')
@@ -76,60 +81,68 @@
 			<strong>{node.name}</strong>
 			<p class={{ waiting: node.progress === 'joining' }}>{details}</p>
 			{#each concerns(node) as concern (concern)}<p class="concern">{concern}</p>{/each}
-			{#if unplaced && node.progress === 'ready'}<a href="/plan/">Placer sur le plan</a>{/if}
+			{#if unplaced && node.progress === 'ready'}<a href="/plan/">{t('Placer sur le plan')}</a>{/if}
 		</div>
 		{#if mode === 'closed'}
 			<div class="actions">
 				<Button
 					variant="outlined"
 					{disabled}
-					aria-label="Renommer {node.name}"
+					aria-label={t('Renommer {name}', { name: node.name })}
 					onclick={() => choose('rename')}
 				>
-					Renommer
+					{t('Renommer')}
 				</Button>
 				<Button
 					variant="outlined"
 					{disabled}
-					aria-label="Retirer {node.name}"
+					aria-label={t('Retirer {name}', { name: node.name })}
 					onclick={() => choose('remove')}
 				>
-					Retirer
+					{t('Retirer')}
 				</Button>
 			</div>
 		{/if}
 	</div>
 
 	{#if mode === 'rename'}
-		<Form action="Enregistrer le nom" onsubmit={rename}>
-			<Field label="Nom" autocomplete="off" maxlength={longest} bind:value={name} />
+		<Form action={t('Enregistrer le nom')} onsubmit={rename}>
+			<Field label={t('Nom')} autocomplete="off" maxlength={longest} bind:value={name} />
 		</Form>
-		<Button variant="outlined" onclick={() => choose('closed')}>Annuler</Button>
+		<Button variant="outlined" onclick={() => choose('closed')}>{t('Annuler')}</Button>
 	{:else if mode === 'remove'}
 		<p role="alert">
 			{#if stuck}
-				{problem} Tu peux l’oublier quand même. S’il fonctionne encore, réinitialise-le ensuite, car il
-				garde la clé du réseau.
+				{t(
+					'{problem} Tu peux l’oublier quand même. S’il fonctionne encore, réinitialise-le ensuite, car il garde la clé du réseau.',
+					{ problem: problem ?? '' }
+				)}
 			{:else if matter}
-				{problem}
-				{node.name} quittera la maison. Pour le reprendre, il faudra l’ajouter de nouveau avec un code.
+				{t(
+					'{problem} {name} quittera la maison. Pour le reprendre, il faudra l’ajouter de nouveau avec un code.',
+					{ problem: problem ?? '', name: node.name }
+				)}
 				{#if node.health.silent}
-					Comme il ne répond pas, il gardera ses anciens réglages : réinitialise-le ensuite.
+					{t('Comme il ne répond pas, il gardera ses anciens réglages : réinitialise-le ensuite.')}
 				{/if}
 			{:else}
-				{node.name} quittera le réseau Zigbee. Pour le reprendre, il faudra l’ajouter de nouveau.
+				{t('{name} quittera le réseau Zigbee. Pour le reprendre, il faudra l’ajouter de nouveau.', {
+					name: node.name
+				})}
 			{/if}
 		</p>
 		<div class="actions">
 			<Button
-				confirm="Retirer {node.name} de la maison."
+				confirm={t('Retirer {name} de la maison.', { name: node.name })}
 				aria-busy={busy}
 				disabled={disabled || busy}
 				onclick={remove}
 			>
-				{busy ? 'Retrait en cours' : stuck ? 'Oublier l’appareil' : 'Retirer l’appareil'}
+				{busy ? t('Retrait en cours') : stuck ? t('Oublier l’appareil') : t('Retirer l’appareil')}
 			</Button>
-			<Button variant="outlined" disabled={busy} onclick={() => choose('closed')}>Garder</Button>
+			<Button variant="outlined" disabled={busy} onclick={() => choose('closed')}>
+				{t('Garder')}
+			</Button>
 		</div>
 	{/if}
 </li>

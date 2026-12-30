@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
+	import { said } from '#lib/i18n/phrases.ts';
 	import { read, request, upload } from '#lib/api.ts';
 	import Button from '#lib/components/Button.svelte';
 	import Notices from '#lib/components/Notices.svelte';
@@ -8,10 +10,10 @@
 	import type { Backup, Backups } from '#lib/model.ts';
 
 	const KINDS: Record<Backup['kind'], string> = {
-		nightly: 'Copie de la nuit',
-		manual: 'Faite à la main',
-		before: 'Juste avant une restauration',
-		imported: 'Ajoutée depuis un fichier'
+		nightly: t('Copie de la nuit'),
+		manual: t('Faite à la main'),
+		before: t('Juste avant une restauration'),
+		imported: t('Ajoutée depuis un fichier')
 	};
 
 	const connection = getConnection();
@@ -67,39 +69,45 @@
 	}
 </script>
 
-<svelte:head><title>Sauvegardes · Rusty Home</title></svelte:head>
+<svelte:head><title>{t('Sauvegardes')} · Rusty Home</title></svelte:head>
 
 <main>
-	<PageHeader title="Sauvegardes" />
+	<PageHeader title={t('Sauvegardes')} />
 	<Notices />
 
 	{#if simulated}
-		<p>La maison simulée n’a pas de sauvegarde. Elles apparaissent avec de vrais appareils.</p>
+		<p>
+			{t('La maison simulée n’a pas de sauvegarde. Elles apparaissent avec de vrais appareils.')}
+		</p>
 	{:else if restarting}
 		<p role="status">
-			Rusty Home redémarre avec cette copie. Tu devras te reconnecter, avec le mot de passe de cette
-			copie.
+			{t(
+				'Rusty Home redémarre avec cette copie. Tu devras te reconnecter, avec le mot de passe de cette copie.'
+			)}
 		</p>
 	{:else if connection.status !== 'connecting' && !admin}
-		<p>Seul un administrateur peut gérer les sauvegardes.</p>
+		<p>{t('Seul un administrateur peut gérer les sauvegardes.')}</p>
 	{:else if admin}
-		<section aria-label="Nouvelle copie">
+		<section aria-label={t('Nouvelle copie')}>
 			<p>
-				Rusty Home copie la maison chaque nuit : plan, comptes, scènes, automatisations, extensions
-				et historique. Il garde les sept dernières nuits, puis une copie par semaine pendant un
-				mois.
+				{t(
+					'Rusty Home copie la maison chaque nuit : plan, comptes, scènes, automatisations, extensions et historique. Il garde les sept dernières nuits, puis une copie par semaine pendant un mois.'
+				)}
 			</p>
 			<p>
-				Ces copies sont sur la même machine : télécharges-en une de temps en temps pour la ranger
-				ailleurs. Les réseaux Zigbee et Matter n’y sont pas.
+				{t(
+					'Ces copies sont sur la même machine : télécharges-en une de temps en temps pour la ranger ailleurs. Les réseaux Zigbee et Matter n’y sont pas.'
+				)}
 			</p>
 			{#if known?.problem}
-				<p role="alert">La dernière copie de la nuit a échoué. {known.problem}</p>
+				<p role="alert">
+					{t('La dernière copie de la nuit a échoué. {problem}', { problem: said(known.problem) })}
+				</p>
 			{/if}
 			{#if problem}<p role="alert">{problem}</p>{/if}
 			<div class="gestures">
 				<Button onclick={copy} disabled={doing !== undefined}>
-					{doing === 'copy' ? 'Copie en cours' : 'Copier maintenant'}
+					{doing === 'copy' ? t('Copie en cours') : t('Copier maintenant')}
 				</Button>
 				<label class={{ busy: doing !== undefined }} data-agent-hidden>
 					<input
@@ -108,14 +116,14 @@
 						disabled={doing !== undefined}
 						onchange={(event) => add(event.currentTarget)}
 					/>
-					{doing === 'import' ? 'Lecture du fichier' : 'Ajouter depuis un fichier'}
+					{doing === 'import' ? t('Lecture du fichier') : t('Ajouter depuis un fichier')}
 				</label>
 			</div>
 		</section>
 
-		{#if unread}<p role="alert">La liste des copies n’a pas pu être lue.</p>{/if}
+		{#if unread}<p role="alert">{t('La liste des copies n’a pas pu être lue.')}</p>{/if}
 		{#if known?.backups.length === 0}
-			<p>Aucune copie pour l’instant.</p>
+			<p>{t('Aucune copie pour l’instant.')}</p>
 		{:else if known}
 			<ul>
 				{#each known.backups as { id, kind, at_ms, size } (id)}
@@ -128,30 +136,35 @@
 						{#if asked?.id === id}
 							<p>
 								{asked.gesture === 'restore'
-									? `La maison reviendra à ${kind === 'imported' ? 'l’état de ce fichier' : 'cette date'}, avec ses comptes et ses mots de passe. L’état actuel est d’abord copié, puis Rusty Home redémarre.`
-									: 'Cette copie sera effacée pour toujours.'}
+									? t(
+											'La maison reviendra à {value}, avec ses comptes et ses mots de passe. L’état actuel est d’abord copié, puis Rusty Home redémarre.',
+											{ value: kind === 'imported' ? t('l’état de ce fichier') : t('cette date') }
+										)
+									: t('Cette copie sera effacée pour toujours.')}
 							</p>
 							<div class="gestures">
 								<Button
 									disabled={doing !== undefined}
 									confirm={asked.gesture === 'restore'
-										? `Revenir à la maison du ${date} et redémarrer.`
-										: `Effacer la copie du ${date}.`}
+										? t('Revenir à la maison du {date} et redémarrer.', { date })
+										: t('Effacer la copie du {date}.', { date })}
 									onclick={() => (asked?.gesture === 'restore' ? restore(id) : remove(id))}
 								>
-									{asked.gesture === 'restore' ? 'Restaurer et redémarrer' : 'Effacer'}
+									{asked.gesture === 'restore' ? t('Restaurer et redémarrer') : t('Effacer')}
 								</Button>
-								<Button variant="outlined" onclick={() => (asked = undefined)}>Annuler</Button>
+								<Button variant="outlined" onclick={() => (asked = undefined)}>
+									{t('Annuler')}
+								</Button>
 							</div>
 						{:else}
 							<div class="gestures">
 								<Button
 									variant="outlined"
-									aria-label="Restaurer la copie du {date}"
+									aria-label={t('Restaurer la copie du {date}', { date })}
 									disabled={doing !== undefined}
 									onclick={() => (asked = { id, gesture: 'restore' })}
 								>
-									Restaurer
+									{t('Restaurer')}
 								</Button>
 								<!-- Un fichier du serveur, pas une page. -->
 								<a
@@ -160,17 +173,17 @@
 									download
 									data-sveltekit-reload
 									data-agent-hidden
-									aria-label="Télécharger la copie du {date}"
+									aria-label={t('Télécharger la copie du {date}', { date })}
 								>
-									Télécharger
+									{t('Télécharger')}
 								</a>
 								<Button
 									variant="plain"
-									aria-label="Effacer la copie du {date}"
+									aria-label={t('Effacer la copie du {date}', { date })}
 									disabled={doing !== undefined}
 									onclick={() => (asked = { id, gesture: 'delete' })}
 								>
-									Effacer
+									{t('Effacer')}
 								</Button>
 							</div>
 						{/if}

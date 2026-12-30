@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import { browser } from '$app/env';
 	import { page } from '$app/state';
 	import { read } from '#lib/api.ts';
@@ -49,67 +50,69 @@
 			}
 			const found = automations.find((automation) => automation.id === id);
 			if (!found) {
-				problem = 'Cette automatisation n’existe plus.';
+				problem = t('Cette automatisation n’existe plus.');
 				return;
 			}
 			const { id: _, ...automation } = found;
 			draft = automation;
 		} catch {
-			problem = 'L’automatisation n’a pas pu être lue.';
+			problem = t('L’automatisation n’a pas pu être lue.');
 		}
 	}
 </script>
 
-<svelte:head><title>{draft?.name || 'Automatisation'} · Rusty Home</title></svelte:head>
+<svelte:head><title>{draft?.name || t('Automatisation')} · Rusty Home</title></svelte:head>
 
 <main>
 	{#if draft}
 		<EditorPage
-			title={id ? 'Modifier l’automatisation' : 'Nouvelle automatisation'}
+			title={id ? t('Modifier l’automatisation') : t('Nouvelle automatisation')}
 			path="automations"
 			{id}
-			consent="Enregistrer l’automatisation « {draft.name} ». Elle agira ensuite toute seule."
+			consent={t('Enregistrer l’automatisation « {name} ». Elle agira ensuite toute seule.', {
+				name: draft.name
+			})}
 			bind:draft
 		>
 			<section>
-				<h2>Quand</h2>
-				<Parts bind:parts={draft.triggers} link="ou quand" least={1}>
+				<h2>{t('Quand')}</h2>
+				<Parts bind:parts={draft.triggers} link={t('ou quand')} least={1}>
 					{#snippet part(index)}
 						{#if draft}<TriggerPart bind:trigger={draft.triggers[index]} />{/if}
 					{/snippet}
 				</Parts>
 				<AddPart
-					label="Ou quand"
+					label={t('Ou quand')}
 					kinds={TRIGGER_KINDS}
 					onadd={(kind) => draft?.triggers.push(newTrigger(kind))}
 				/>
 			</section>
 
 			<section>
-				<h2>Seulement si</h2>
+				<h2>{t('Seulement si')}</h2>
 				{#if draft.conditions.length > 0}
-					<Parts bind:parts={draft.conditions} link="et">
+					<Parts bind:parts={draft.conditions} link={t('et')}>
 						{#snippet part(index)}
 							{#if draft}<ConditionPart bind:condition={draft.conditions[index]} />{/if}
 						{/snippet}
 					</Parts>
 				{/if}
 				<AddPart
-					label={draft.conditions.length > 0 ? 'Et si' : 'Ajouter une condition'}
+					label={draft.conditions.length > 0 ? t('Et si') : t('Ajouter une condition')}
 					kinds={CONDITION_KINDS}
 					onadd={(kind) => draft?.conditions.push(newCondition(kind))}
 				/>
 			</section>
 
 			<section>
-				<h2>Alors</h2>
+				<h2>{t('Alors')}</h2>
 				<ActionParts bind:actions={draft.actions} {scenes} least={1} />
 			</section>
 
 			<p class="mode">
-				Si cela se reproduit avant la fin,
+				{t('Si cela se reproduit avant la fin,')}
 				<Word
-					label="Si cela se reproduit avant la fin"
+					label={t('Si cela se reproduit avant la fin')}
 					value={draft.mode.type}
 					options={MODE_NAMES.map(([value, label]) => ({ value, label }))}
 					onchange={(type) => {
@@ -117,13 +120,13 @@
 					}}
 				/>
 				{#if limited}
-					avec au plus
+					{t('avec au plus')}
 					<NumberWord
-						label="Nombre d’exécutions"
+						label={t('Nombre d’exécutions')}
 						value={limited.max}
 						min={1}
 						max={20}
-						unit="fois"
+						unit={t('fois')}
 						onchange={(max) => (limited.max = Math.round(max))}
 					/>
 				{/if}
@@ -132,7 +135,7 @@
 			<TrialPart {draft} {scenes} />
 		</EditorPage>
 	{:else if problem}
-		<p role="alert">{problem} <a href="/automatisations/">Retour aux automatisations</a></p>
+		<p role="alert">{problem} <a href="/automatisations/">{t('Retour aux automatisations')}</a></p>
 	{/if}
 </main>
 

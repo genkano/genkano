@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import { request } from '#lib/api.ts';
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import type { Lamp } from '#lib/lighting.ts';
@@ -47,13 +48,13 @@
 	});
 	const floor: Floor = {
 		id: 'exemple',
-		name: 'Exemple',
+		name: t('Exemple'),
 		width: 900,
 		length: 420,
 		rooms: [
-			room('salon', 'Salon', 0, 0, 400, 420),
-			room('cuisine', 'Cuisine', 400, 0, 500, 200),
-			room('chambre', 'Chambre', 400, 200, 500, 220)
+			room('salon', t('Salon'), 0, 0, 400, 420),
+			room('cuisine', t('Cuisine'), 400, 0, 500, 200),
+			room('chambre', t('Chambre'), 400, 200, 500, 220)
 		]
 	};
 	const lamp = (room: string, x: number, y: number, brightness: number): Lamp => ({
@@ -74,7 +75,7 @@
 </script>
 
 <fieldset class="presets">
-	<legend>Partir d’un thème</legend>
+	<legend>{t('Partir d’un thème')}</legend>
 	<div>
 		{#each PRESETS as { name, theme } (name)}
 			<label>
@@ -98,7 +99,7 @@
 
 <div class="panel">
 	<Slider
-		label="Couleur de la maison"
+		label={t('Couleur de la maison')}
 		value={shown.hue}
 		max={359}
 		text={hueName(shown.hue)}
@@ -106,14 +107,14 @@
 		onchange={(hue) => change({ hue })}
 	/>
 	<Slider
-		label="Intensité"
+		label={t('Intensité')}
 		value={shown.vividness}
-		text={`${shown.vividness} %`}
+		text={t('{value} %', { value: shown.vividness })}
 		tint="strength"
 		onchange={(vividness) => change({ vividness })}
 	/>
 	<Slider
-		label="Couleur de la lumière"
+		label={t('Couleur de la lumière')}
 		value={shown.light}
 		min={40}
 		max={140}
@@ -122,7 +123,7 @@
 		onchange={(light) => change({ light })}
 	/>
 	<Choice
-		label="Coins"
+		label={t('Coins')}
 		options={CORNERS}
 		value={shown.corners}
 		onchange={(corners) => change({ corners })}
@@ -131,9 +132,11 @@
 
 {#if problem}<p role="alert">{problem}</p>{/if}
 <div class="buttons">
-	<Button disabled={!changed} aria-busy={busy} onclick={save}>Enregistrer pour la maison</Button>
+	<Button disabled={!changed} aria-busy={busy} onclick={save}>
+		{t('Enregistrer pour la maison')}
+	</Button>
 	{#if changed}
-		<Button variant="outlined" onclick={() => (connection.draft = null)}>Annuler</Button>
+		<Button variant="outlined" onclick={() => (connection.draft = null)}>{t('Annuler')}</Button>
 	{/if}
 </div>
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import { ACTION_KINDS, newAction } from '#lib/automation.ts';
 	import type { Action, Numbered, Scene } from '#lib/model.ts';
 	import ActionParts from './ActionParts.svelte';
@@ -21,7 +22,7 @@
 </script>
 
 <div class="actions">
-	<Parts bind:parts={actions} link="puis" {least} ordered>
+	<Parts bind:parts={actions} link={t('puis')} {least} ordered>
 		{#snippet part(index)}
 			{const action = $derived(actions[index])}
 			{#if action.do === 'command'}
@@ -30,24 +31,24 @@
 					onchange={(order) => (actions[index] = { do: 'command', ...order })}
 				/>
 			{:else if action.do === 'scene'}
-				appliquer la scène
+				{t('appliquer la scène')}
 				<Word
-					label="Scène"
+					label={t('Scène')}
 					value={action.scene ? String(action.scene) : ''}
 					options={scenes.map(({ id, name }) => ({ value: String(id), label: name }))}
 					onchange={(id) => (action.scene = Number(id))}
 				/>
 			{:else if action.do === 'wait'}
-				attendre
+				{t('attendre')}
 				<DurationWord seconds={action.seconds} onchange={(seconds) => (action.seconds = seconds)} />
 			{:else}
-				<ConditionPart bind:condition={action.condition} lead="si" />
+				<ConditionPart bind:condition={action.condition} lead={t('si')} />
 				<div class="branch">
-					<strong>alors</strong>
+					<strong>{t('alors')}</strong>
 					<ActionParts bind:actions={action.then} {scenes} />
 				</div>
 				<div class="branch">
-					<strong>sinon</strong>
+					<strong>{t('sinon')}</strong>
 					<ActionParts
 						bind:actions={() => action.else ?? [], (next) => (action.else = next)}
 						{scenes}
@@ -57,7 +58,7 @@
 		{/snippet}
 	</Parts>
 	<AddPart
-		label={actions.length > 0 ? 'Puis' : 'Ajouter une action'}
+		label={actions.length > 0 ? t('Puis') : t('Ajouter une action')}
 		{kinds}
 		onadd={(kind) => (actions = [...actions, newAction(kind)])}
 	/>
