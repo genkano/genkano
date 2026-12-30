@@ -60,14 +60,42 @@ pub(crate) struct Described {
     pub attributes: Attributes,
 }
 
-/// Les attributs d'un appareil physique. Une adresse illisible est ignorée.
+/// Les groupes de fonctions lus ici. Un appareil en a bien d'autres, inutiles à
+/// garder en mémoire.
+const KNOWN: [u32; 18] = [
+    ON_OFF,
+    LEVEL,
+    DESCRIPTOR,
+    BASIC,
+    POWER_SOURCE,
+    BRIDGED,
+    SWITCH,
+    BOOLEAN,
+    SMOKE_CO,
+    ELECTRICAL_POWER,
+    DOOR_LOCK,
+    COVER,
+    THERMOSTAT,
+    COLOR,
+    ILLUMINANCE,
+    TEMPERATURE,
+    HUMIDITY,
+    OCCUPANCY,
+];
+
+/// Les attributs utiles d'un appareil physique. Une adresse illisible est ignorée.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(from = "BTreeMap<String, Value>")]
 pub(crate) struct Attributes(BTreeMap<Path, Value>);
 
 impl From<BTreeMap<String, Value>> for Attributes {
     fn from(raw: BTreeMap<String, Value>) -> Self {
-        Self(raw.into_iter().filter_map(|(path, value)| Some((read_path(&path)?, value))).collect())
+        Self(
+            raw.into_iter()
+                .filter_map(|(path, value)| Some((read_path(&path)?, value)))
+                .filter(|((_, cluster, _), _)| KNOWN.contains(cluster))
+                .collect(),
+        )
     }
 }
 
@@ -80,7 +108,9 @@ pub(crate) fn read_path(text: &str) -> Option<Path> {
 
 impl Attributes {
     pub fn set(&mut self, path: Path, value: Value) {
-        self.0.insert(path, value);
+        if KNOWN.contains(&path.1) {
+            self.0.insert(path, value);
+        }
     }
 
     fn get(&self, endpoint: u16, cluster: u32, attribute: u32) -> Option<&Value> {

@@ -36,7 +36,10 @@ impl Extension for Zigbee {
             Event::Message(Message { topic, payload, retained: true }) => bridge.retained(&topic, &payload, now_ms()),
             Event::Message(Message { topic, payload, .. }) => bridge.message(&topic, &payload, now_ms()),
             Event::Ordered(order) => ordered(bridge, order),
-            Event::Asked(Ask { id, wish }) => bridge.request(id, &wish.into(), now_ms()),
+            Event::Asked(Ask { id, wish }) => match wish.try_into() {
+                Ok(request) => bridge.request(id, &request, now_ms()),
+                Err(error) => vec![Output::Answer(id, Err(error))],
+            },
             Event::Timer => {
                 woken = true;
                 bridge.expire(now_ms())

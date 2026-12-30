@@ -7,9 +7,9 @@ use std::time::Duration;
 
 use rusty_home_extension::{
     Author, Broker, Card, CardId, Courier, Devices, Extension, ExtensionId, Failure, Grant, Health, House, Kept,
-    LoadError, Manifest, Permissions, Program, Refusal, Runtime, SeenDevice, SeenRoom, Setup,
+    LoadError, Manifest, MatterServer, Permissions, Program, Refusal, Runtime, SeenDevice, SeenRoom, Setup,
 };
-use rusty_home_link::{Network, Update};
+use rusty_home_link::Update;
 use rusty_home_model::{Command, Device, DeviceId, DeviceStates, Event};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, watch};
@@ -20,10 +20,8 @@ use crate::hub::{Source, World};
 use crate::store::{Store, StoreError};
 
 const MAX_EXTENSIONS: usize = 30;
-/// L'extension livrée qui relie Zigbee.
-const ZIGBEE: &str = "zigbee";
-/// Les noms qu'une autre extension ne peut pas prendre.
-const RESERVED: [&str; 2] = [ZIGBEE, "matter"];
+/// Les extensions livrées. Aucune autre ne peut prendre leur nom.
+const SHIPPED: [(&str, Source); 2] = [("zigbee", Source::Zigbee), ("matter", Source::Matter)];
 /// Commandes d'une extension en attente d'envoi : toutes celles permises en une
 /// minute, pour qu'une grande maison ferme tous ses volets d'un coup.
 const QUEUE: usize = 60;
@@ -35,6 +33,8 @@ const SAVE_GAP: Duration = Duration::from_secs(10);
 pub struct Site {
     /// Le courtier MQTT de la maison. Sans lui, l'extension Zigbee reste absente.
     pub broker: Option<Broker>,
+    /// Le serveur Matter de la maison. Sans lui, l'extension Matter reste absente.
+    pub matter: Option<MatterServer>,
     /// Le dossier des extensions livrées avec Rusty Home.
     pub shipped: PathBuf,
     /// Où garder les extensions compilées.
@@ -184,13 +184,29 @@ pub(crate) struct Extensions {
     site: Site,
 }
 
+impl Site {
+    /// Ce que cette extension livrée relie est utilisé par la maison.
+    fn uses(&self, source: &Source) -> bool {
+        match source {
+            Source::Zigbee => self.broker.is_some(),
+            Source::Matter => self.matter.is_some(),
+            Source::Extension(_) => false,
+        }
+    }
+}
+
+/// Ce que relie une extension livrée, ou rien si elle ne l'est pas.
+fn shipped(id: &str) -> Option<Source> {
+    SHIPPED.into_iter().find(|(name, _)| *name == id).map(|(_, source)| source)
+}
+
 fn is_shipped(id: &ExtensionId) -> bool {
-    id.as_str() == ZIGBEE
+    shipped(id.as_str()).is_some()
 }
 
 impl From<&ExtensionId> for Source {
     fn from(id: &ExtensionId) -> Self {
-        if is_shipped(id) { Self::Zigbee } else { Self::Extension(id.clone()) }
+        shipped(id.as_str()).unwrap_or_else(|| Self::Extension(id.clone()))
     }
 }
 
@@ -265,7 +281,7 @@ impl Hub {
         let _changing = self.extensions.changing.lock().await;
         let program = self.extensions.runtime()?.load(written.clone()).await?;
         let id = program.manifest().id().clone();
-        if RESERVED.contains(&id.as_str()) {
+        if is_shipped(&id) {
             return Err(ExtensionRefused::Reserved);
         }
         let known = {
@@ -362,7 +378,8 @@ impl Hub {
                 source,
             });
             let prefix = if is_shipped(&id) { String::new() } else { format!("{}:", id.as_str()) };
-            let setup = Setup { grant, broker: self.extensions.site.broker.clone(), prefix };
+            let Site { broker, matter, .. } = &self.extensions.site;
+            let setup = Setup { grant, broker: broker.clone(), matter: matter.clone(), prefix };
             Extension::spawn(runtime, program.clone(), setup, house)
         });
         let installed = Installed { program, granted, enabled, memory, cards, running };
@@ -394,12 +411,12 @@ pub(crate) async fn start_extensions(hub: Weak<Hub>) {
         Ok(stored) => stored,
         Err(error) => return tracing::error!(%error, "extensions illisibles, aucune ne démarre"),
     };
-    if hub.extensions.site.broker.is_some()
-        && let Err(reason) = start_shipped(&hub, ZIGBEE, &stored).await
-    {
-        tracing::error!(reason, "l'extension Zigbee ne démarre pas, ses appareils sont absents");
+    for (name, _) in SHIPPED.iter().filter(|(_, source)| hub.extensions.site.uses(source)) {
+        if let Err(reason) = start_shipped(&hub, name, &stored).await {
+            tracing::error!(extension = name, reason, "extension livrée absente, et ses appareils avec elle");
+        }
     }
-    for id in stored.into_iter().filter(|id| !RESERVED.contains(&id.as_str())) {
+    for id in stored.into_iter().filter(|id| shipped(id).is_none()) {
         let restored = async {
             let (written, granted, enabled, data) = hub.store().extension(id.clone()).await?;
             let program = hub.extensions.runtime()?.load(written).await?;
@@ -501,7 +518,7 @@ impl House for Residence {
         self.hub.upgrade()?.place().map(|place| place.coordinates())
     }
 
-    fn update(&self, update: Update<Network>) {
+    fn update(&self, update: Update) {
         if let Some(hub) = self.hub.upgrade() {
             hub.apply(&self.source, update);
         }
@@ -656,7 +673,7 @@ mod tests {
     async fn works(hub: &Hub, sent: &mut Sent) {
         let cold = EventKind::StateChanged(State::Temperature(Celsius::new(185).unwrap()));
         let event = Event { at_ms: 1, device: DeviceId::new("sensor").unwrap(), kind: cold };
-        hub.apply(&Source::Zigbee, Update::<Network>::Event(event));
+        hub.apply(&Source::Zigbee, Update::Event(event));
         let order = timeout(Duration::from_secs(5), sent.recv()).await.unwrap().unwrap();
         assert_eq!(order, (DeviceId::new("lamp").unwrap(), Command::SetPower(true)));
     }
@@ -714,11 +731,7 @@ mod tests {
         let lamp = DeviceId::new("lamp").unwrap();
         hub.apply(
             &Source::Zigbee,
-            Update::<Network>::Event(Event {
-                at_ms: 2,
-                device: lamp,
-                kind: EventKind::ActionTriggered("cards".into()),
-            }),
+            Update::Event(Event { at_ms: 2, device: lamp, kind: EventKind::ActionTriggered("cards".into()) }),
         );
         let cards = next_cards(&mut messages).await;
         assert_eq!((&cards[0]["name"], &cards[0]["title"]), (&json!("Essai"), &json!("Essai")));

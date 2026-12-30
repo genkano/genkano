@@ -39,8 +39,18 @@ jobs:
           cache-dependency-path: crates/matter/tests/maison/package-lock.json
       - run: npm ci --prefix crates/matter/tests/maison
       - run: cargo test --workspace --locked -- --include-ignored
-      - name: Mémoire, démarrage et latence
-        run: cargo test --release --locked -p rusty-home-server --test performance -- --ignored --nocapture
+
+  performance:
+    name: Mémoire, démarrage et latence
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal --target wasm32-wasip2 && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update && sudo apt-get install -y mosquitto
+      - run: sudo apparmor_parser -R /etc/apparmor.d/*mosquitto*
+      - run: cargo test --release --locked -p rusty-home-server --test performance -- --ignored --nocapture
 
   arm64:
     name: Compilation ARM64

@@ -395,6 +395,8 @@ export interface Permissions {
 	place: boolean;
 	/** Des sujets du courtier MQTT, par exemple `zigbee2mqtt/#`. */
 	mqtt: string[];
+	/** Parler au serveur Matter de la maison, donc à tous ses appareils. */
+	matter: boolean;
 	/** Apporter ses propres appareils à la maison. */
 	provide: boolean;
 }

@@ -8,6 +8,7 @@ const permissions: Permissions = {
 	network: ['https://api.example.com', 'http://192.168.1.4'],
 	place: false,
 	mqtt: [],
+	matter: false,
 	provide: false
 };
 
@@ -75,12 +76,20 @@ describe('permissions d’une extension', () => {
 		const bridge = { ...permissions, read: [], control: [], network: [], mqtt: ['z/#'] };
 		const groups = rightsOf(
 			extension({
-				permissions: { ...bridge, provide: true },
+				permissions: { ...bridge, matter: true, provide: true },
 				granted: { permissions: bridge, devices: 'all' }
 			})
 		);
 		expect(groups.map(({ rights }) => rights)).toEqual([
 			[{ key: 'z/#', text: 'z/#', fresh: false, serious: true }],
+			[
+				{
+					key: 'matter',
+					text: 'tous les appareils Matter, serrures comprises',
+					fresh: true,
+					serious: true
+				}
+			],
 			[{ key: 'provide', text: 'ses propres appareils', fresh: true, serious: false }]
 		]);
 	});
@@ -91,6 +100,7 @@ describe('permissions d’une extension', () => {
 		expect(leaks({ ...permissions, read: [] })).toBe(false);
 		expect(leaks({ ...permissions, read: [], place: true })).toBe(true);
 		expect(leaks({ ...permissions, read: [], mqtt: ['z/#'] })).toBe(true);
+		expect(leaks({ ...permissions, read: [], matter: true })).toBe(true);
 	});
 
 	it('ne concernent que certains appareils', () => {

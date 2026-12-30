@@ -209,8 +209,10 @@ impl Bridge {
         if let Err(error) = self.check(request) {
             return vec![Output::Answer(id, Err(error))];
         }
+        let Some((topic, payload)) = message(request, &transaction(id)) else {
+            return vec![Output::Answer(id, Err(RequestError::Refused))];
+        };
         self.requests.insert(id, now_ms.saturating_add(delay_ms(request)));
-        let (topic, payload) = message(request, &transaction(id));
         vec![Output::Publish { topic: self.topic(&format!("bridge/request/{topic}")), payload: payload.to_string() }]
     }
 
@@ -220,7 +222,7 @@ impl Bridge {
         }
         let known = |address: &str| self.network.nodes.iter().any(|node| node.address == address);
         match request {
-            Request::Open(_) => Ok(()),
+            Request::Open(_) | Request::Add(_) => Ok(()),
             Request::Rename { address, .. } | Request::Remove { address, .. } if !known(address) => {
                 Err(RequestError::UnknownNode)
             }
@@ -252,7 +254,8 @@ impl Bridge {
         // Un message conservé par le courtier peut dater d'avant la fermeture.
         let end = info.permit_join_end.filter(|&end| info.permit_join && end > now_ms);
         let availability = info.config.availability.enabled;
-        let network = Network { open_until_ms: end, availability, nodes: self.network.nodes.clone() };
+        let network =
+            Network { open_until_ms: end, availability, nodes: self.network.nodes.clone(), ..Network::default() };
         self.set_network(network)
     }
 

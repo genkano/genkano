@@ -28,8 +28,7 @@ pub fn built(folder: &str, name: &str) -> Vec<u8> {
 
 /// Compile une extension livrée et rend le dossier où elle se trouve.
 pub fn shipped(name: &str) -> PathBuf {
-    static BUILT: OnceLock<()> = OnceLock::new();
-    BUILT.get_or_init(|| drop(built(&format!("extensions/{name}"), name)));
+    built(&format!("extensions/{name}"), name);
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/guest/wasm32-wasip2/release")
 }
 
