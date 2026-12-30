@@ -90,6 +90,26 @@ if [ "$(uname -s)" = Linux ]; then
     answer=$(RUSTY_HOME_SYSFS=$work/sys "$control" coordinator /dev/null)
     expect "de type ember" "$answer"
     expect "la clé Zigbee ne répond pas" "$answer"
+
+    # Une ZBDongle-E à puce CP2102N, désignée par son nom permanent : Zigbee2MQTT doit la reconnaître seul.
+    name=usb-Itead_Sonoff_Zigbee_3.0_USB_Dongle_Plus_V2_0123456789abcdef-if00-port0
+    mkdir -p /dev/serial/by-id
+    mknod -m 666 /dev/ttyUSB99 c 1 3
+    ln -s ../../ttyUSB99 "/dev/serial/by-id/$name"
+    cat >/usr/local/bin/udevadm <<EOF
+#!/bin/sh
+echo "P: /devices/essai/ttyUSB99"
+echo "N: ttyUSB99"
+echo "E: DEVNAME=/dev/ttyUSB99"
+echo "E: ID_VENDOR_ENC=Itead"
+echo "E: ID_VENDOR_ID=10c4"
+echo "E: ID_MODEL_ID=ea60"
+echo "E: DEVLINKS=/dev/serial/by-id/$name"
+EOF
+    chmod 755 /usr/local/bin/udevadm
+    expect "la clé Zigbee ne répond pas" "$("$control" coordinator "/dev/serial/by-id/$name")"
+    expect "Matched adapter=ember" "$("$control" logs rusty-home-zigbee)"
+    rm /usr/local/bin/udevadm "/dev/serial/by-id/$name" /dev/ttyUSB99
 fi
 answer=$("$control" coordinator /dev/null)
 expect "ne reconnaît pas cette clé" "$answer"

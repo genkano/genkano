@@ -990,7 +990,10 @@ export Z2M_ONBOARD_NO_SERVER=1
 export ZIGBEE2MQTT_CONFIG_MQTT_SERVER=mqtt://127.0.0.1:$MQTT_PORT
 export ZIGBEE2MQTT_CONFIG_MQTT_USER=rusty-home
 export ZIGBEE2MQTT_CONFIG_MQTT_PASSWORD=$LOCAL_PASSWORD
-export ZIGBEE2MQTT_CONFIG_SERIAL_PORT=$(quote "$COORDINATOR")
+port=$(quote "$COORDINATOR")
+# Zigbee2MQTT ne reconnaît une clé que sous son vrai nom, comme /dev/ttyUSB0.
+case \$port in /dev/serial/*) [ ! -e "\$port" ] || port=\$(readlink -f "\$port") ;; esac
+export ZIGBEE2MQTT_CONFIG_SERIAL_PORT="\$port"
 ${ADAPTER:+export ZIGBEE2MQTT_CONFIG_SERIAL_ADAPTER=$ADAPTER}
 cd $OPT/current/zigbee2mqtt/node_modules/zigbee2mqtt
 exec $OPT/current/node index.js
