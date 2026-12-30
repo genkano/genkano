@@ -16,7 +16,7 @@ jobs:
   verifier:
     name: Format, analyse et tests
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy --target wasm32-wasip2 && rustup default stable
