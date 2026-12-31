@@ -835,6 +835,11 @@ asset_url() {
 fetch_release() {
     archive=genkano-$OS-$ARCH.tar.gz
     url=$(asset_url "$archive")
+    if [ -z "$url" ]; then
+        # Jusqu'à la 0.1.3, les archives portent l'ancien nom.
+        archive=rusty-home-$OS-$ARCH.tar.gz
+        url=$(asset_url "$archive")
+    fi
     sums=$(asset_url SHA256SUMS)
     [ -n "$url" ] && [ -n "$sums" ] || die "la version $RELEASE n'a pas d'archive pour cette machine ($OS-$ARCH)"
     say "Téléchargement de Genkano $RELEASE"
@@ -850,7 +855,8 @@ unpack() {
     mkdir -p "$WORK/archive"
     tar -xzf "$1" -C "$WORK/archive"
     PACKAGE=$WORK/archive/genkano
-    [ -f "$PACKAGE/VERSION" ] && [ -f "$PACKAGE/genkano" ] || die "ce n'est pas une archive de Genkano : $1"
+    [ -d "$PACKAGE" ] || PACKAGE=$WORK/archive/rusty-home
+    [ -f "$PACKAGE/VERSION" ] && [ -f "$PACKAGE/install.sh" ] || die "ce n'est pas une archive de Genkano : $1"
 }
 
 build() {
