@@ -720,8 +720,12 @@ port_used() {
     [ "$code" -ne 7 ]
 }
 
-# Matter ne parle qu'en IPv6, et son serveur s'arrête aussitôt sans lui.
-has_ipv6() { [ "$OS" != linux ] || [ -s /proc/net/if_inet6 ]; }
+# Le serveur Matter s'arrête aussitôt sur un noyau sans IPv6.
+has_ipv6() { [ "$OS" != linux ] || [ -e /proc/net/if_inet6 ]; }
+
+# Les appareils Matter se joignent par l'adresse IPv6 d'une carte réseau. Ce
+# fichier du noyau a toujours une taille nulle : il faut le lire.
+has_ipv6_address() { [ "$OS" != linux ] || grep -qv ' lo$' /proc/net/if_inet6 2>/dev/null; }
 
 foreign_zigbee2mqtt() { [ -d /opt/zigbee2mqtt ] || [ -f /etc/systemd/system/zigbee2mqtt.service ]; }
 
@@ -743,7 +747,11 @@ describe_plan() {
         '') ;;
         local)
             ok "serveur Matter sur cette machine"
-            has_ipv6 || note "IPv6 est désactivé sur cette machine : le serveur Matter ne démarrera pas sans lui"
+            if ! has_ipv6; then
+                note "IPv6 est désactivé sur cette machine : le serveur Matter ne démarrera pas sans lui"
+            elif ! has_ipv6_address; then
+                note "cette machine n'a aucune adresse IPv6 : le serveur Matter ne trouvera pas d'appareil"
+            fi
             ;;
         *) ok "serveur Matter existant : $MATTER" ;;
     esac

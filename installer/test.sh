@@ -131,7 +131,7 @@ done
 
 title "Serveur Matter"
 answer=$("$control" install --matter)
-if [ "$(uname -s)" = Darwin ] || [ -s /proc/net/if_inet6 ]; then
+if [ "$(uname -s)" = Darwin ] || [ -e /proc/net/if_inet6 ]; then
     expect "le serveur Matter répond" "$answer"
     expect "le serveur Matter répond" "$("$control" status)"
     tries=0
