@@ -18,6 +18,8 @@ use tokio::time::sleep;
 use crate::store::private_file;
 
 const LATEST: &str = "https://api.github.com/repos/vtalbot/rusty-home/releases/latest";
+/// La fiche d'une version fait quelques dizaines de kilooctets.
+const MAX_ANSWER: usize = 1024 * 1024;
 const PAGE: &str = "https://github.com/vtalbot/rusty-home/releases/tag/v";
 
 /// Le serveur finit d'abord de démarrer.
@@ -201,7 +203,7 @@ impl Updates {
 
     /// Demande à GitHub la dernière version publiée, et la retient.
     pub(crate) async fn published(&self) -> Result<Published, UpdateError> {
-        let answer = rusty_home_extension::fetch(LATEST).await.map_err(|reason| {
+        let answer = rusty_home_extension::download(LATEST, MAX_ANSWER).await.map_err(|reason| {
             tracing::warn!(reason, "recherche d'une nouvelle version impossible");
             UpdateError::Unreachable
         })?;

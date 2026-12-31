@@ -180,14 +180,8 @@ pub(crate) fn public_roots() -> RootCertStore {
     RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() }
 }
 
-/// Lit une adresse d'Internet pour Rusty Home lui-même, avec les mêmes limites.
-pub async fn fetch(url: &str) -> Result<Vec<u8>, String> {
-    let client = client(public_roots())?;
-    read(client.get(url).send().await.map_err(|error| error.to_string())?, MAX_RESPONSE).await
-}
-
-/// Télécharge un fichier publié pour Rusty Home lui-même, peut-être gros. GitHub
-/// le garde sur un autre serveur : la réponse peut y renvoyer.
+/// Lit ce que GitHub publie pour Rusty Home lui-même. La réponse peut renvoyer
+/// ailleurs : un fichier est gardé sur un autre serveur, et un dépôt peut déménager.
 pub async fn download(url: &str, max: usize) -> Result<Vec<u8>, String> {
     let client = client(public_roots())?;
     let mut url = Url::parse(url).map_err(|error| error.to_string())?;
