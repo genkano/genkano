@@ -70,8 +70,10 @@ mkdir "$package/extensions"
 for extension in zigbee matter automation energy history; do
     cp "extensions/target/wasm32-wasip2/release/$extension.wasm" "$package/extensions/"
 done
-cp -R installer/zigbee2mqtt "$package/zigbee2mqtt"
-rm -rf "$package/zigbee2mqtt/node_modules"
+for program in zigbee2mqtt matter-server; do
+    cp -R "installer/$program" "$package/$program"
+    rm -rf "$package/$program/node_modules"
+done
 cp installer/install.sh "$package/install.sh"
 chmod 755 "$package/install.sh" "$package/rusty-home"
 echo "$version" >"$package/VERSION"

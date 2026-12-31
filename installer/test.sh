@@ -129,6 +129,23 @@ done
 # Un port qui n'est pas une clé, pour la suite.
 "$control" coordinator /dev/null --adapter zstack
 
+title "Serveur Matter"
+answer=$("$control" install --matter)
+if [ "$(uname -s)" = Darwin ] || [ -e /proc/net/if_inet6 ]; then
+    expect "le serveur Matter répond" "$answer"
+    expect "le serveur Matter répond" "$("$control" status)"
+    tries=0
+    until "$control" logs | grep -q "connecté au serveur Matter"; do
+        tries=$((tries + 1))
+        [ "$tries" -lt 20 ] || { "$control" logs; fail "Rusty Home ne joint pas le serveur Matter"; }
+        sleep 1
+    done
+else
+    expect "il lui faut IPv6" "$answer"
+fi
+# Les mises à jour suivantes ne doivent pas l'arrêter pour rien.
+rm -rf "$data"/sauvegardes/[0-9]*
+
 title "Mise à jour"
 repack 9.0.0
 "$control" update --archive "$work/9.0.0.tar.gz"
@@ -138,6 +155,7 @@ expect signed_out "$(api "$url/session")"
 for copy in "$data"/sauvegardes/*; do
     [ -d "$copy/serveur" ] || fail "sauvegarde absente"
     [ ! -d "$copy/zigbee" ] || fail "Zigbee2MQTT a été arrêté pour rien"
+    [ ! -d "$copy/matter" ] || fail "le serveur Matter a été arrêté pour rien"
 done
 
 title "Mise à jour qui échoue"
@@ -200,6 +218,18 @@ title "Nouveaux réglages"
 "$control" install --address 127.0.0.1:8421
 expect signed_out "$(api http://127.0.0.1:8421/api/v1/session)"
 "$control" restart
+
+title "Matter sans Zigbee, puis Zigbee sans Matter"
+"$control" install --no-zigbee
+status=$("$control" status)
+expect rusty-home-matter "$status"
+case $status in *rusty-home-zigbee* | *rusty-home-mqtt*) fail "Zigbee est encore là : $status" ;; esac
+! "$control" install --no-matter || fail "une maison sans rien à relier est acceptée"
+"$control" install --coordinator /dev/null --adapter zstack --no-matter
+status=$("$control" status)
+expect rusty-home-zigbee "$status"
+case $status in *atter*) fail "Matter est encore là : $status" ;; esac
+[ -d "$data/matter" ] || fail "le réseau Matter a disparu"
 
 title "Retrait, retour, puis effacement"
 "$control" uninstall --yes

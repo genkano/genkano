@@ -7,8 +7,6 @@
 | [Paquet Debian](#avec-le-paquet-debian) | Debian ou Ubuntu, avec un Zigbee2MQTT ou un matterjs-server déjà installé |
 | [Depuis le code](developper.md#lancer-depuis-le-code) | Essayer ou modifier Rusty Home |
 
-L'image Docker et le paquet Debian paraissent avec chaque version publiée après la 0.1.0. S'ils manquent sur la [page des versions](https://github.com/vtalbot/rusty-home/releases), prendre une autre façon.
-
 ## En une ligne
 
 Sur Linux 64 bits (x86-64 ou ARM64, Raspberry Pi compris) avec systemd ou OpenRC, ou sur macOS avec Homebrew :
@@ -37,6 +35,7 @@ L'installateur ajoute les dépendances absentes, trouve la clé Zigbee, règle M
 | `rusty-homectl logs rusty-home-zigbee` | Derniers messages d'un service |
 | `rusty-homectl coordinator` | Choisit la clé Zigbee branchée après l'installation |
 | `rusty-homectl install --address 127.0.0.1:8420` | Change un réglage |
+| `rusty-homectl install --matter` | Ajoute le [serveur Matter](#relier-matter) |
 | `rusty-homectl uninstall` | Retire tout sauf les données, que `--purge` efface aussi |
 
 `rusty-homectl help` donne toutes les options : maison simulée, Zigbee2MQTT déjà en marche, clé Zigbee en réseau.
@@ -84,12 +83,21 @@ Installer le fichier d'une version plus récente met à jour sans toucher aux r�
 
 ## Relier Matter
 
-Installer [matterjs-server](https://github.com/matter-js/matterjs-server), le serveur Matter de l'Open Home Foundation, sur une machine reliée en IPv6 au réseau de la maison, puis donner son adresse à Rusty Home avec `--matter hôte:5580`. Cette option va avec `--zigbee2mqtt`.
+Les appareils Matter passent par [matterjs-server](https://github.com/matter-js/matterjs-server), le serveur Matter de l'Open Home Foundation. `rusty-homectl` l'installe à la demande, à côté de Zigbee ou seul :
 
-- Avec Docker, l'ajouter à la ligne `command` du fichier compose. Avec le paquet Debian, dans `/etc/default/rusty-home`.
-- `rusty-homectl` n'installe pas encore ce serveur et ne prend pas encore cette option.
-- Ce serveur n'a pas de mot de passe : ne pas l'ouvrir au-delà de la machine ou d'un réseau de confiance.
-- Sans Bluetooth, il n'ajoute que des appareils déjà présents sur le réseau, partagés depuis une autre application.
+```sh
+sudo rusty-homectl install --matter                # avec ce qui est déjà réglé
+sudo rusty-homectl install --matter --no-zigbee    # Matter seulement
+```
+
+À la première installation, ces options vont à la fin de la ligne : `| bash -s -- --matter`. `--no-matter` retire ce serveur, mais garde son réseau dans les données.
+
+- La machine doit être reliée en IPv6 au réseau de la maison. L'adresse locale que Linux et macOS se donnent seuls suffit, sans IPv6 chez le fournisseur Internet.
+- Ce serveur n'a pas de mot de passe. Celui de Rusty Home n'écoute que cette machine, sur le port 18840. Tout programme de cette machine peut donc le joindre.
+- Il prend environ 150 Mo de mémoire et 210 Mo de disque. Sa version est fixe, vérifiée par empreinte, dans `installer/matter-server/package.json`.
+- Le Bluetooth n'est pas réglé : un appareil neuf rejoint d'abord le réseau avec l'application de son fabricant ou du téléphone, puis se partage avec Rusty Home par un nouveau code.
+
+Avec un matterjs-server déjà en marche, donner son adresse : `--matter-server hôte:5580` avec `rusty-homectl`, ou `--matter hôte:5580` avec Docker (à la ligne `command` du fichier compose) et le paquet Debian (dans `/etc/default/rusty-home`). Ne pas ouvrir ce serveur au-delà d'un réseau de confiance.
 
 ## Relier un courtier Mosquitto existant
 

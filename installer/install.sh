@@ -6,7 +6,7 @@ umask 022
 REPOSITORY=vtalbot/rusty-home
 API=${RUSTY_HOME_API:-https://api.github.com}
 
-# Le Node.js qui fait tourner Zigbee2MQTT, vérifié par son empreinte.
+# Le Node.js qui fait tourner Zigbee2MQTT et le serveur Matter, vérifié par son empreinte.
 NODE_VERSION=24.24.0
 # shellcheck disable=SC2034
 {
@@ -19,9 +19,11 @@ RUST_MINIMUM=1.100
 
 # Un port à part : un Mosquitto déjà installé garde le sien et ses réglages.
 MQTT_PORT=18830
+# De même pour le serveur Matter d'une autre domotique, sur le port 5580.
+MATTER_PORT=18840
 OPT=/opt/rusty-home
 CONTROL=/usr/local/bin/rusty-homectl
-SERVICES="rusty-home-mqtt rusty-home-zigbee rusty-home"
+SERVICES="rusty-home-mqtt rusty-home-zigbee rusty-home-matter rusty-home"
 KEPT_BACKUPS=3
 
 USAGE="Usage : rusty-homectl COMMANDE [options]   (ou sh installer/install.sh COMMANDE)
@@ -32,7 +34,7 @@ USAGE="Usage : rusty-homectl COMMANDE [options]   (ou sh installer/install.sh CO
   rollback               revient à la version d'avant la dernière mise à jour
   status                 version, services et adresse
   code                   code qui crée le premier compte
-  logs [SERVICE]         derniers messages (rusty-home, rusty-home-mqtt ou rusty-home-zigbee)
+  logs [SERVICE]         derniers messages (rusty-home, rusty-home-mqtt, rusty-home-zigbee ou rusty-home-matter)
   start | stop | restart
   coordinator [PORT]     choisit la clé Zigbee, trouvée toute seule s'il n'y en a qu'une
   uninstall              retire tout sauf les données ; --purge les efface aussi
@@ -43,7 +45,11 @@ Options de « install » :
   --adapter TYPE         zstack, ember, deconz, zigate, zboss ou zoh, si Zigbee2MQTT ne le devine pas
   --broker HÔTE:PORT     utilise un Zigbee2MQTT déjà en marche derrière ce courtier MQTT
                          (compte dans les variables MQTT_USERNAME et MQTT_PASSWORD)
-  --simulation           maison simulée, sans Zigbee
+  --matter               ajoute un serveur Matter, à côté de Zigbee ou seul avec --no-zigbee
+  --matter-server HÔTE   utilise un matterjs-server déjà en marche, « hôte » ou « hôte:port »
+  --no-matter            retire le serveur Matter ; son réseau reste dans les données
+  --no-zigbee            Matter seulement, sans clé ni courtier
+  --simulation           maison simulée, sans Zigbee ni Matter
   --archive FICHIER      installe cette archive au lieu de télécharger ou de compiler
   --yes                  ne pose aucune question"
 
@@ -117,6 +123,7 @@ detect_linux() {
     VAR=/var/lib/rusty-home
     SERVER_USER=rusty-home
     ZIGBEE_USER=rusty-home-mqtt
+    MATTER_USER=rusty-home-matter
     if [ -d /run/systemd/system ]; then
         INIT=systemd
     elif has openrc-run && has rc-service; then
@@ -149,6 +156,7 @@ detect_macos() {
     [ ! -f /Library/LaunchDaemons/home.rusty-home.plist ] ||
         SERVER_USER=$(/usr/libexec/PlistBuddy -c 'Print :UserName' /Library/LaunchDaemons/home.rusty-home.plist)
     ZIGBEE_USER=$SERVER_USER
+    MATTER_USER=$SERVER_USER
 }
 
 need_root() {
@@ -400,6 +408,8 @@ load_settings() {
     LOCAL_PASSWORD=
     COORDINATOR=
     ADAPTER=
+    # Vide, « local » pour le nôtre, ou l'adresse d'un autre serveur Matter.
+    MATTER=
     CHECKOUT=
     if [ -r "$SETTINGS" ]; then
         # shellcheck source=/dev/null
@@ -411,7 +421,7 @@ save_settings() {
     mkdir -p "$ETC"
     (
         umask 077
-        for name in ADDRESS MODE BROKER BROKER_USERNAME BROKER_PASSWORD LOCAL_PASSWORD COORDINATOR ADAPTER CHECKOUT; do
+        for name in ADDRESS MODE BROKER BROKER_USERNAME BROKER_PASSWORD LOCAL_PASSWORD COORDINATOR ADAPTER MATTER CHECKOUT; do
             eval "value=\$$name"
             # shellcheck disable=SC2154
             printf '%s=%s\n' "$name" "$(quote "$value")"
@@ -430,7 +440,7 @@ parse_options() {
     PURGE=
     while [ $# -gt 0 ]; do
         case $1 in
-            --address | --coordinator | --adapter | --broker | --archive | --package | --paquet)
+            --address | --coordinator | --adapter | --broker | --matter-server | --archive | --package | --paquet)
                 [ $# -ge 2 ] || die "il manque la valeur de $1"
                 ;;
         esac
@@ -445,7 +455,11 @@ parse_options() {
                 BROKER_PASSWORD=${MQTT_PASSWORD:-}
                 shift
                 ;;
-            --simulation) MODE=simulation ;;
+            --simulation) MODE=simulation; MATTER= ;;
+            --matter) MATTER=local; [ "$MODE" != simulation ] || MODE=matter ;;
+            --matter-server) MATTER=$2; [ "$MODE" != simulation ] || MODE=matter; shift ;;
+            --no-matter) MATTER= ;;
+            --no-zigbee) MODE=matter ;;
             --archive) ARCHIVE=$2; shift ;;
             # Options internes : la mise à jour confie la suite à la nouvelle version.
             # Leurs noms français viennent de la première version de rusty-homectl.
@@ -458,6 +472,11 @@ parse_options() {
         esac
         shift
     done
+    [ "$MODE" != matter ] || [ -n "$MATTER" ] ||
+        die "il ne reste rien à relier : ajouter --matter, --coordinator, --broker ou --simulation"
+    case $MATTER in
+        *[!A-Za-z0-9.:_-]* | :* | *: | *:*:* | -*) die "serveur Matter invalide : $MATTER (par exemple pi.local:5580)" ;;
+    esac
     # Le type d'une ancienne clé ne vaut pas pour une nouvelle.
     if [ -n "$new_coordinator" ] && [ -z "$new_adapter" ]; then ADAPTER=; fi
     case $ADDRESS in
@@ -586,6 +605,9 @@ detect_origin() {
     [ "$ORIGIN" != github ] || [ -z "$CHECKOUT" ] || ORIGIN=sources
 }
 
+# Zigbee2MQTT et le serveur Matter sont des programmes Node.js.
+needs_node() { [ "$MODE" = zigbee ] || [ "$MATTER" = local ]; }
+
 installed_version() { cat "$OPT/current/VERSION" 2>/dev/null || true; }
 
 # Remplit MISSING avec les paquets absents.
@@ -600,14 +622,16 @@ check_dependencies() {
     fi
     if [ "$MODE" = zigbee ]; then
         require mosquitto mosquitto
+    fi
+    if needs_node; then
         if [ "$MANAGER" = apk ]; then
             # Node.js ne publie pas de version pour toutes les Alpine.
             require node nodejs
             require npm npm
         elif [ -x "$OPT/node/$NODE_VERSION/bin/node" ]; then
-            ok "Node.js $NODE_VERSION, réservé à Zigbee2MQTT"
+            ok "Node.js $NODE_VERSION, réservé à Rusty Home"
         else
-            todo "Node.js $NODE_VERSION, réservé à Zigbee2MQTT, à télécharger"
+            todo "Node.js $NODE_VERSION, réservé à Rusty Home, à télécharger"
         fi
     fi
     [ "$ORIGIN" = sources ] || return 0
@@ -669,6 +693,7 @@ check_machine() {
     [ -n "$INIT" ] || die "ni systemd ni OpenRC n'est en marche. Sous WSL, ajouter « systemd=true » sous « [boot] » dans /etc/wsl.conf."
     ok "services gérés par $INIT"
     case $ORIGIN in sources) needed=4000 ;; *) needed=700 ;; esac
+    [ "$MATTER" != local ] || needed=$((needed + 300))
     folder=$OPT
     while [ ! -d "$folder" ]; do folder=$(dirname "$folder"); done
     free=$(df -Pm "$folder" | awk 'NR == 2 { print $4 }')
@@ -684,6 +709,8 @@ check_machine() {
         [ "$MODE" != zigbee ] || ! foreign_zigbee2mqtt || die "un Zigbee2MQTT est déjà installé, et une clé Zigbee ne se partage pas.
 Pour l'utiliser, relancer avec --broker localhost:1883, et son compte dans MQTT_USERNAME et MQTT_PASSWORD."
     fi
+    [ "$MATTER" != local ] || service_known rusty-home-matter || ! port_used "$MATTER_PORT" ||
+        die "le port $MATTER_PORT est déjà utilisé"
 }
 
 port_used() {
@@ -693,11 +720,19 @@ port_used() {
     [ "$code" -ne 7 ]
 }
 
+# Le serveur Matter s'arrête aussitôt sur un noyau sans IPv6.
+has_ipv6() { [ "$OS" != linux ] || [ -e /proc/net/if_inet6 ]; }
+
+# Les appareils Matter se joignent par l'adresse IPv6 d'une carte réseau. Ce
+# fichier du noyau a toujours une taille nulle : il faut le lire.
+has_ipv6_address() { [ "$OS" != linux ] || grep -qv ' lo$' /proc/net/if_inet6 2>/dev/null; }
+
 foreign_zigbee2mqtt() { [ -d /opt/zigbee2mqtt ] || [ -f /etc/systemd/system/zigbee2mqtt.service ]; }
 
 describe_plan() {
     case $MODE in
-        simulation) ok "maison simulée, sans Zigbee" ;;
+        simulation) ok "maison simulée, sans Zigbee ni Matter" ;;
+        matter) ok "sans Zigbee" ;;
         courtier) ok "Zigbee2MQTT existant, par le courtier $BROKER" ;;
         zigbee)
             check_coordinator
@@ -707,6 +742,18 @@ describe_plan() {
                 note "aucune clé Zigbee choisie : Zigbee2MQTT attendra « rusty-homectl coordinator »"
             fi
             ;;
+    esac
+    case $MATTER in
+        '') ;;
+        local)
+            ok "serveur Matter sur cette machine"
+            if ! has_ipv6; then
+                note "IPv6 est désactivé sur cette machine : le serveur Matter ne démarrera pas sans lui"
+            elif ! has_ipv6_address; then
+                note "cette machine n'a aucune adresse IPv6 : le serveur Matter ne trouvera pas d'appareil"
+            fi
+            ;;
+        *) ok "serveur Matter existant : $MATTER" ;;
     esac
     case $ORIGIN in
         sources) ok "programme compilé depuis $CHECKOUT" ;;
@@ -871,32 +918,43 @@ place_version() {
         rm -rf "$NEW"
         die "le programme ne fonctionne pas sur cette machine"
     fi
-    [ "$MODE" = zigbee ] || return 0
+    needs_node || return 0
 
     if [ "$MANAGER" = apk ]; then
         node=$(command -v node)
+        # Le serveur Matter refuse un Node.js plus ancien.
+        if [ "$MATTER" = local ] && ! version_at_least "$("$node" --version | tr -d v)" 22.13; then
+            rm -rf "$NEW"
+            die "le Node.js de cette version d'Alpine est trop ancien, il faut la 22.13 ou plus"
+        fi
     else
         fetch_node "$OPT/node/$NODE_VERSION"
         node=$OPT/node/$NODE_VERSION/bin/node
     fi
     rm -f "$NEW/node"
     ln -s "$node" "$NEW/node"
-    # Installé une seule fois par version, à partir des empreintes du dépôt.
-    zigbee=$OPT/zigbee2mqtt/$(sha256_of "$NEW/zigbee2mqtt/package-lock.json" | cut -c 1-16)
-    if [ ! -d "$zigbee" ]; then
-        say "Installation de Zigbee2MQTT"
-        rm -rf "$zigbee.nouveau"
-        mkdir -p "$zigbee.nouveau"
-        cp "$NEW/zigbee2mqtt/package.json" "$NEW/zigbee2mqtt/package-lock.json" "$zigbee.nouveau/"
+    [ "$MODE" != zigbee ] || place_program zigbee2mqtt "de Zigbee2MQTT"
+    [ "$MATTER" != local ] || place_program matter-server "du serveur Matter"
+}
+
+# place_program DOSSIER NOM : un programme Node.js, installé une seule fois par
+# version, à partir des empreintes du dépôt.
+place_program() {
+    program=$OPT/$1/$(sha256_of "$NEW/$1/package-lock.json" | cut -c 1-16)
+    if [ ! -d "$program" ]; then
+        say "Installation $2"
+        rm -rf "$program.nouveau"
+        mkdir -p "$program.nouveau"
+        cp "$NEW/$1/package.json" "$NEW/$1/package-lock.json" "$program.nouveau/"
         (
-            cd "$zigbee.nouveau"
+            cd "$program.nouveau"
             PATH=$(dirname "$node"):$PATH
             quietly npm ci --omit=dev --ignore-scripts --no-audit --no-fund --loglevel=error --cache "$WORK/npm"
         )
-        mv "$zigbee.nouveau" "$zigbee"
+        mv "$program.nouveau" "$program"
     fi
-    rm -rf "$NEW/zigbee2mqtt"
-    ln -s "$zigbee" "$NEW/zigbee2mqtt"
+    rm -rf "${NEW:?}/$1"
+    ln -s "$program" "$NEW/$1"
 }
 
 # private FICHIER GROUPE : lisible par root et ce groupe seulement.
@@ -919,6 +977,11 @@ write_configuration() {
         chmod 700 "$VAR/zigbee"
         [ -n "$LOCAL_PASSWORD" ] || LOCAL_PASSWORD=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
     fi
+    if [ "$MATTER" = local ]; then
+        mkdir -p "$VAR/matter"
+        chown "$MATTER_USER" "$VAR/matter"
+        chmod 700 "$VAR/matter"
+    fi
     save_settings
     if [ "$INIT" = openrc ] && [ ! -e /var/log/messages ]; then
         # Le journal passe par syslog, qui garde une taille limitée.
@@ -934,6 +997,7 @@ write_configuration() {
         write_mqtt
         write_zigbee
     fi
+    [ "$MATTER" != local ] || write_matter
 }
 
 write_server_script() {
@@ -951,6 +1015,11 @@ write_server_script() {
             password=$BROKER_PASSWORD
             set -- "$@" --zigbee2mqtt "$BROKER"
             ;;
+    esac
+    case $MATTER in
+        '') ;;
+        local) set -- "$@" --matter "127.0.0.1:$MATTER_PORT" ;;
+        *) set -- "$@" --matter "$MATTER" ;;
     esac
     [ "$MODE" = simulation ] ||
         set -- "$@" --data "$VAR/serveur/rusty-home.db" --backups "$VAR/copies" --code-file "$VAR/serveur/code"
@@ -1054,6 +1123,20 @@ EOF
     write_service rusty-home-zigbee "Zigbee2MQTT de Rusty Home" "$ZIGBEE_USER" "$VAR/zigbee" rusty-home-mqtt
 }
 
+# Ce serveur n'a pas de mot de passe : il n'écoute que cette machine.
+write_matter() {
+    file=$ETC/rusty-home-matter.sh
+    cat >"$file" <<EOF
+# Écrit par rusty-homectl.
+export NODE_ENV=production
+cd $OPT/current/matter-server/node_modules/matter-server
+exec $OPT/current/node dist/esm/MatterServer.js --listen-address 127.0.0.1 --port $MATTER_PORT \\
+    --storage-path $VAR/matter --default-fabric-label "Rusty Home" --disable-dashboard --disable-ota --log-level notice
+EOF
+    private "$file" "$(group_of "$MATTER_USER")"
+    write_service rusty-home-matter "Serveur Matter de Rusty Home" "$MATTER_USER" "$VAR/matter"
+}
+
 # --- Bascule ------------------------------------------------------------------
 
 # zigbee_state DOSSIER : ce qui change le comportement de Zigbee2MQTT ou du courtier.
@@ -1061,6 +1144,13 @@ zigbee_state() {
     readlink "$1/zigbee2mqtt" 2>/dev/null || true
     readlink "$1/node" 2>/dev/null || true
     cat "$ETC/rusty-home-zigbee.sh" "$MQTT_CONFIG/rusty-home.conf" 2>/dev/null || true
+}
+
+# matter_state DOSSIER : de même pour le serveur Matter.
+matter_state() {
+    readlink "$1/matter-server" 2>/dev/null || true
+    readlink "$1/node" 2>/dev/null || true
+    cat "$ETC/rusty-home-matter.sh" 2>/dev/null || true
 }
 
 switch_to() {
@@ -1078,6 +1168,9 @@ start_all() {
         if [ -n "$COORDINATOR" ] && { [ -n "$RESTART_ZIGBEE" ] || ! service_active rusty-home-zigbee; }; then
             service_start rusty-home-zigbee
         fi
+    fi
+    if [ "$MATTER" = local ] && { [ -n "$RESTART_MATTER" ] || ! service_active rusty-home-matter; }; then
+        service_start rusty-home-matter
     fi
     service_start rusty-home
 }
@@ -1128,6 +1221,28 @@ explain_zigbee() {
     say "    Détails : rusty-homectl logs rusty-home-zigbee"
 }
 
+# Attend que le serveur Matter écoute, ou dit pourquoi il n'y arrive pas.
+explain_matter() {
+    say "Démarrage du serveur Matter"
+    tries=0
+    while [ "$tries" -lt 60 ]; do
+        if port_used "$MATTER_PORT"; then
+            ok "le serveur Matter répond"
+            return
+        fi
+        # Sans IPv6, attendre ne change rien.
+        has_ipv6 || break
+        tries=$((tries + 1))
+        sleep 1
+    done
+    if has_ipv6; then
+        note "le serveur Matter ne répond pas"
+    else
+        note "le serveur Matter ne démarre pas : il lui faut IPv6, désactivé sur cette machine"
+    fi
+    say "    Détails : rusty-homectl logs rusty-home-matter"
+}
+
 # Le serveur répond-il ? Le certificat est le nôtre, et l'adresse est locale.
 healthy() {
     host=$HOST
@@ -1154,11 +1269,12 @@ save_copy() {
     mkdir "$COPY.partiel" &&
         cp -Rp "$VAR/serveur" "$COPY.partiel/serveur" &&
         { [ -z "$RESTART_ZIGBEE" ] || [ ! -d "$VAR/zigbee" ] || cp -Rp "$VAR/zigbee" "$COPY.partiel/zigbee"; } &&
+        { [ -z "$RESTART_MATTER" ] || [ ! -d "$VAR/matter" ] || cp -Rp "$VAR/matter" "$COPY.partiel/matter"; } &&
         mv "$COPY.partiel" "$COPY"
 }
 
 restore_copy() {
-    for name in serveur zigbee; do
+    for name in serveur zigbee matter; do
         [ -d "$COPY/$name" ] || continue
         rm -rf "${VAR:?}/$name"
         cp -Rp "$COPY/$name" "$VAR/$name"
@@ -1180,6 +1296,7 @@ roll_back() {
         service_stop rusty-home-zigbee
         service_stop rusty-home-mqtt
     fi
+    [ -z "$RESTART_MATTER" ] || service_stop rusty-home-matter
     switch_to "$PREVIOUS"
     restore_copy
     cp -p "$WORK/reglages/"* "$ETC/"
@@ -1201,6 +1318,7 @@ remove_unused_services() {
         service_remove rusty-home-zigbee
         service_remove rusty-home-mqtt
     fi
+    [ "$MATTER" = local ] || service_remove rusty-home-matter
 }
 
 # Le format des données, écrit par SQLite au début du fichier.
@@ -1236,11 +1354,11 @@ prune() {
         [ "$version" = "$NEW" ] || [ "$version" = "$PREVIOUS" ] ||
             [ "$version" = "$(readlink "$OPT/previous" 2>/dev/null)" ] || rm -rf "$version"
     done
-    for folder in "$OPT"/zigbee2mqtt/* "$OPT"/node/*; do
+    for folder in "$OPT"/zigbee2mqtt/* "$OPT"/matter-server/* "$OPT"/node/*; do
         [ -e "$folder" ] || continue
         used=
         for version in "$OPT"/versions/*; do
-            for link in zigbee2mqtt node; do
+            for link in zigbee2mqtt matter-server node; do
                 case $(readlink "$version/$link" 2>/dev/null) in "$folder" | "$folder"/*) used=1 ;; esac
             done
         done
@@ -1303,6 +1421,7 @@ cmd_install() {
     obtain_package
     create_user "$SERVER_USER"
     [ "$MODE" != zigbee ] || create_user "$ZIGBEE_USER"
+    [ "$MATTER" != local ] || create_user "$MATTER_USER"
     place_version
     ok "Rusty Home $VERSION"
 
@@ -1310,8 +1429,10 @@ cmd_install() {
     PREVIOUS=$(readlink "$OPT/current" 2>/dev/null || true)
     line_before=$(zigbee_start_line)
     RESTART_ZIGBEE=
+    RESTART_MATTER=
     choose_mqtt_folder
     before=$(zigbee_state "$OPT/current")
+    matter_before=$(matter_state "$OPT/current")
     mkdir "$WORK/reglages"
     [ -z "$PREVIOUS" ] || cp -p "$ETC"/* "$WORK/reglages/"
     ZIGBEE_AFTER=
@@ -1325,12 +1446,17 @@ cmd_install() {
         service_stop rusty-home-zigbee
         service_stop rusty-home-mqtt
     fi
+    if [ "$matter_before" != "$(matter_state "$NEW")" ]; then
+        RESTART_MATTER=1
+        service_stop rusty-home-matter
+    fi
     advance backup
     [ -z "$PREVIOUS" ] || save_copy || roll_back "la sauvegarde a échoué"
     advance restart
     switch_to "$NEW"
-    remove_unused_services
     if ! { start_all && wait_healthy; }; then roll_back "la nouvelle version ne répond pas"; fi
+    # Pas avant : un retour en arrière en aurait encore besoin.
+    remove_unused_services
     mkdir -p "$(dirname "$CONTROL")"
     ln -sf "$OPT/current/install.sh" "$CONTROL"
     [ ! -f /etc/systemd/system/rusty-home-update.path ] || systemctl enable --quiet --now rusty-home-update.path
@@ -1338,6 +1464,7 @@ cmd_install() {
     prune
     ok "Rusty Home répond"
     if [ "$MODE" = zigbee ] && [ -n "$COORDINATOR" ] && [ -n "$RESTART_ZIGBEE" ]; then explain_zigbee "$line_before"; fi
+    [ "$MATTER" != local ] || [ -z "$RESTART_MATTER" ] || explain_matter
     step "Rusty Home $VERSION est en marche"
     show_access
     warn_firewall
@@ -1409,6 +1536,9 @@ cmd_rollback() {
     [ -n "$older" ] && [ -d "$older" ] || die "aucune version précédente n'est gardée"
     current=$(readlink "$OPT/current")
     kept=$BACKUPS/avant-mise-a-jour
+    if [ "$MODE" = matter ] && ! grep -q write_matter "$older/install.sh"; then
+        die "la version précédente ne sait pas relier Matter, et cette maison n'a que lui"
+    fi
     question="Revenir à Rusty Home $(cat "$older/VERSION") ?"
     restores=
     if grep -q '^restores=1' "$UPDATES/previous" 2>/dev/null; then
@@ -1422,6 +1552,7 @@ cmd_rollback() {
         # La maison actuelle reste à côté, pour la retrouver avec la version récente.
         PREVIOUS=$current
         RESTART_ZIGBEE=
+        RESTART_MATTER=
         service_stop rusty-home
         save_copy || { service_start rusty-home; die "la sauvegarde a échoué, rien n'a changé"; }
         rm -rf "${VAR:?}/serveur"
@@ -1437,6 +1568,10 @@ cmd_rollback() {
     fi
     # Une version d'avant les demandes de l'interface ne les surveille pas.
     grep -q write_update_watch "$OPT/current/install.sh" 2>/dev/null || remove_update_watch
+    if [ "$MATTER" = local ] && ! grep -q write_matter "$OPT/current/install.sh"; then
+        service_remove rusty-home-matter
+        note "cette version ne sait pas relier Matter. Son réseau est gardé : le remettre avec --matter après une mise à jour."
+    fi
     forget_previous
     [ -z "$COPY" ] || note "la maison d'avant ce retour est gardée dans $COPY"
 }
@@ -1529,6 +1664,11 @@ cmd_status() {
             note "aucune clé Zigbee enregistrée : la brancher, puis lancer « rusty-homectl coordinator »"
         fi
     fi
+    case $MATTER in
+        '') ;;
+        local) if port_used "$MATTER_PORT"; then ok "le serveur Matter répond"; else note "le serveur Matter ne répond pas"; fi ;;
+        *) ok "serveur Matter : $MATTER" ;;
+    esac
     show_access
 }
 
@@ -1548,6 +1688,7 @@ cmd_log() {
 cmd_start() {
     installed
     RESTART_ZIGBEE=
+    RESTART_MATTER=
     start_all
     wait_healthy || die "Rusty Home ne répond pas. Voir « rusty-homectl logs »."
     ok "Rusty Home est en marche"
@@ -1555,7 +1696,7 @@ cmd_start() {
 
 cmd_stop() {
     installed
-    for service in rusty-home rusty-home-zigbee rusty-home-mqtt; do
+    for service in rusty-home rusty-home-zigbee rusty-home-mqtt rusty-home-matter; do
         ! service_known "$service" || service_stop "$service"
     done
     ok "Rusty Home est arrêté jusqu'au prochain démarrage de la machine"
@@ -1589,19 +1730,19 @@ cmd_uninstall() {
     load_settings
     parse_options "$@"
     if [ -n "$PURGE" ]; then
-        confirm "Retirer Rusty Home et effacer le plan, les comptes, l'historique et le réseau Zigbee ?"
+        confirm "Retirer Rusty Home et effacer le plan, les comptes, l'historique et les réseaux Zigbee et Matter ?"
     else
         confirm "Retirer Rusty Home ? Les données restent dans $VAR."
     fi
     remove_update_watch
-    for service in rusty-home rusty-home-zigbee rusty-home-mqtt; do service_remove "$service"; done
+    for service in rusty-home rusty-home-zigbee rusty-home-mqtt rusty-home-matter; do service_remove "$service"; done
     rm -rf "$OPT"
     rm -f "$CONTROL" "$UPDATES/previous" "$UPDATES/status"
     if [ -n "$PURGE" ]; then
         rm -rf "$VAR" "$ETC"
         rm -f /etc/mosquitto/rusty-home.conf /etc/mosquitto/rusty-home.passwd
         if [ "$OS" = linux ]; then
-            for user in "$SERVER_USER" "$ZIGBEE_USER"; do
+            for user in "$SERVER_USER" "$ZIGBEE_USER" "$MATTER_USER"; do
                 if ! id "$user" >/dev/null 2>&1; then continue; fi
                 if has userdel; then userdel "$user"; else deluser "$user"; fi
             done
