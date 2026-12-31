@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::net::{IpAddr, SocketAddr};
+use std::str::FromStr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -60,10 +61,10 @@ pub struct EsphomeKey([u8; 32]);
 #[error("la clé de chiffrement doit être celle de l'appareil, 44 caractères finissant par « = »")]
 pub struct InvalidKey;
 
-impl TryFrom<&str> for EsphomeKey {
-    type Error = InvalidKey;
+impl FromStr for EsphomeKey {
+    type Err = InvalidKey;
 
-    fn try_from(written: &str) -> Result<Self, InvalidKey> {
+    fn from_str(written: &str) -> Result<Self, InvalidKey> {
         let bytes = STANDARD.decode(written.trim()).map_err(|_| InvalidKey)?;
         bytes.try_into().map(Self).map_err(|_| InvalidKey)
     }
@@ -621,7 +622,7 @@ mod tests {
     const KEY: &str = "cnVzdHktaG9tZS1lc3NhaS1lY3Jhbi1jbGUtMzJvY3Q=";
 
     fn key(written: &str) -> Option<EsphomeKey> {
-        Some(EsphomeKey::try_from(written).unwrap())
+        Some(written.parse().unwrap())
     }
 
     /// Un faux appareil, qui accueille chaque connexion l'une après l'autre.
@@ -690,7 +691,7 @@ mod tests {
         assert_eq!(read.written(), KEY);
         assert_eq!(format!("{read:?}"), "EsphomeKey(…)");
         for wrong in ["", "mot de passe", "YWJj", &KEY[1..]] {
-            assert!(EsphomeKey::try_from(wrong).is_err(), "{wrong}");
+            assert!(wrong.parse::<EsphomeKey>().is_err(), "{wrong}");
         }
         assert_eq!(spelled("7C9EBD001122").as_deref(), Some(MAC));
         assert_eq!(spelled("7c9ebd00112é"), None);

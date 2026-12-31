@@ -81,7 +81,7 @@ impl TryFrom<NewBoard> for EsphomeBoard {
         }
         let key = key.trim();
         let key =
-            if key.is_empty() { None } else { Some(EsphomeKey::try_from(key).map_err(|_| BoardRefused::InvalidKey)?) };
+            if key.is_empty() { None } else { Some(key.parse::<EsphomeKey>().map_err(|_| BoardRefused::InvalidKey)?) };
         Ok(Self { host: host.to_ascii_lowercase(), port, key })
     }
 }

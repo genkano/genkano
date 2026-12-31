@@ -226,7 +226,7 @@ expect rusty-home-matter "$status"
 case $status in *rusty-home-zigbee* | *rusty-home-mqtt*) fail "Zigbee est encore là : $status" ;; esac
 ! "$control" install --no-matter || fail "une maison sans rien à relier est acceptée"
 "$control" install --esphome
-grep -q -- "--esphome" /etc/rusty-home/rusty-home.sh || fail "la maison ESPHome est restée simulée"
+cat /etc/rusty-home/rusty-home.sh /usr/local/etc/rusty-home/rusty-home.sh 2>/dev/null | grep -q -- "--esphome" || fail "la maison ESPHome est restée simulée"
 "$control" install --coordinator /dev/null --adapter zstack --no-matter
 status=$("$control" status)
 expect rusty-home-zigbee "$status"
