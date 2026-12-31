@@ -607,7 +607,6 @@ export const en = {
 	'Pièce introuvable': 'Room not found',
 	'Aucun appareil dans cette pièce.': 'No devices in this room.',
 	'Placer un appareil': 'Place a device',
-	'Choisir, {name}': 'Choose, {name}',
 
 	// Apparence et tablette murale
 	Exemple: 'Example',
@@ -721,7 +720,7 @@ export const en = {
 	'Les automatisations sont arrêtées : rien ne se fait tout seul.':
 		'Automations are stopped: nothing happens on its own.',
 	'Remettre leur extension en marche': 'Restart their extension',
-	'Ce que {name} a fait': 'What {name} did',
+	'Ce qu’elle a fait : {name}': 'What it did: {name}',
 	'Ce qu’elle a fait': 'What it did',
 	'{name} active': '{name} enabled',
 	'Activer l’automatisation « {name} ».': 'Enable the automation “{name}”.',

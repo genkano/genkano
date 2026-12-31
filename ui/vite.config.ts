@@ -10,7 +10,22 @@ export default defineConfig({
 				runes: ({ filename }) =>
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
-			adapter: adapter()
+			adapter: adapter(),
+			// Rien ne vient d'ailleurs, et seuls nos scripts s'exécutent. Le serveur
+			// ajoute l'interdiction des cadres, qu'une page ne peut pas porter.
+			csp: {
+				mode: 'hash',
+				directives: {
+					'default-src': ['self'],
+					'script-src': ['self'],
+					// Le thème et les graphiques écrivent des attributs `style`.
+					'style-src': ['self', 'unsafe-inline'],
+					'img-src': ['self', 'data:'],
+					'object-src': ['none'],
+					'base-uri': ['none'],
+					'form-action': ['self']
+				}
+			}
 		})
 	],
 	// Le serveur Rusty Home, pendant le développement de l'interface.

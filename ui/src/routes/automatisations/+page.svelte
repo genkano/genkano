@@ -88,7 +88,7 @@
 								<Link
 									class="trace"
 									href="/trace/?id={automation.id}"
-									aria-label={t('Ce que {name} a fait', { name: automation.name })}
+									aria-label={t('Ce qu’elle a fait : {name}', { name: automation.name })}
 								>
 									{t('Ce qu’elle a fait')}
 								</Link>

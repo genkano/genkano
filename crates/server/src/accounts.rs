@@ -1,7 +1,7 @@
 //! Les comptes locaux, leurs sessions et leurs rôles.
 
 use std::collections::HashMap;
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv6Addr};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -165,7 +165,7 @@ impl Accounts {
         if !code.trim().eq_ignore_ascii_case(&self.code) {
             return Err(AccountError::WrongCode);
         }
-        self.forget_attempts(address);
+        self.forgive_attempt(address);
         let name = checked_name(name)?;
         let hash = self.hash(password).await?;
         let token = Token::random()?;
@@ -203,7 +203,7 @@ impl Accounts {
         let Some(id) = id.filter(|_| valid) else {
             return Err(AccountError::WrongPassword);
         };
-        self.forget_attempts(address);
+        self.forgive_attempt(address);
         let token = Token::random()?;
         let digest = token.digest();
         self.store.run(move |connection| Ok(open_session(connection, digest, id)?)).await?;
@@ -280,7 +280,12 @@ impl Accounts {
         if by.id == id {
             return Err(AccountError::OwnAccount);
         }
-        self.store.run(move |connection| Ok(connection.execute("DELETE FROM account WHERE id = ?1", [id])?)).await?;
+        // Deux administrateurs peuvent se supprimer au même moment : le second
+        // n'existe déjà plus.
+        let query = "DELETE FROM account WHERE id = ?1
+                     AND EXISTS (SELECT 1 FROM account WHERE id = ?2 AND role = 'admin')";
+        let by = by.id;
+        self.store.run(move |connection| Ok(connection.execute(query, (id, by))?)).await?;
         self.revoked.send_replace(());
         Ok(())
     }
@@ -327,7 +332,7 @@ impl Accounts {
         if !self.verify(current, Some(hash)).await? {
             return Err(AccountError::WrongPassword);
         }
-        self.forget_attempts(address);
+        self.forgive_attempt(address);
         let hash = self.hash(new).await?;
         let digest = token.digest();
         self.store
@@ -390,7 +395,7 @@ impl Accounts {
         let mut attempts = self.attempts();
         // Les vieux échecs s'oublient, la liste ne grandit donc pas sans fin.
         attempts.retain(|_, (_, last)| last.elapsed() < PENALTY * 20);
-        let (count, last) = attempts.entry(address).or_insert((0, Instant::now()));
+        let (count, last) = attempts.entry(network(address)).or_insert((0, Instant::now()));
         if *count >= FREE_ATTEMPTS && last.elapsed() < PENALTY {
             return Err(AccountError::TooManyAttempts);
         }
@@ -399,8 +404,21 @@ impl Accounts {
         Ok(())
     }
 
-    fn forget_attempts(&self, address: IpAddr) {
-        self.attempts().remove(&address);
+    /// Retire l'essai réussi. Les échecs d'avant restent : sinon un membre qui
+    /// ouvre son propre compte pourrait essayer sans fin le mot de passe d'un autre.
+    fn forgive_attempt(&self, address: IpAddr) {
+        if let Some((count, _)) = self.attempts().get_mut(&network(address)) {
+            *count = count.saturating_sub(1);
+        }
+    }
+}
+
+/// Une machine choisit elle-même la fin de son adresse IPv6 : tout son réseau
+/// compte pour un seul visiteur.
+fn network(address: IpAddr) -> IpAddr {
+    match address.to_canonical() {
+        IpAddr::V6(address) => Ipv6Addr::from_bits(address.to_bits() >> 64 << 64).into(),
+        address => address,
     }
 }
 
@@ -501,6 +519,38 @@ mod tests {
         assert!(matches!(blocked, Err(AccountError::TooManyAttempts)));
         let elsewhere = IpAddr::from([192, 168, 1, 5]);
         assert!(accounts.log_in(elsewhere, "alice", "mot de passe".into()).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_success_does_not_hide_other_failures() {
+        let (accounts, _, _) = with_admin().await;
+        accounts.create(member("Bob")).await.unwrap();
+        for _ in 0..FREE_ATTEMPTS {
+            assert!(accounts.log_in(HOME, "Bob", "autre secret".into()).await.is_ok());
+            let guess = accounts.log_in(HOME, "Alice", "essai".into()).await;
+            assert!(matches!(guess, Err(AccountError::WrongPassword)));
+        }
+        let blocked = accounts.log_in(HOME, "Bob", "autre secret".into()).await;
+        assert!(matches!(blocked, Err(AccountError::TooManyAttempts)));
+    }
+
+    #[test]
+    fn an_ipv6_network_is_one_visitor() {
+        let of = |text: &str| network(text.parse().unwrap());
+        assert_eq!(of("fd00::1:2"), of("fd00::ffff:3"));
+        assert_ne!(of("fd00:0:0:1::1"), of("fd00:0:0:2::1"));
+        assert_ne!(of("::ffff:192.168.1.4"), of("::ffff:192.168.1.5"));
+        assert_eq!(of("::ffff:192.168.1.4"), of("192.168.1.4"));
+    }
+
+    #[tokio::test]
+    async fn one_administrator_always_remains() {
+        let (accounts, _, alice) = with_admin().await;
+        accounts.create(NewAccount { role: Role::Admin, ..member("Bob") }).await.unwrap();
+        let bob = accounts.list().await.unwrap().into_iter().find(|account| account.name == "Bob").unwrap();
+        accounts.delete(&alice, bob.id).await.unwrap();
+        accounts.delete(&bob, alice.id).await.unwrap();
+        assert_eq!(accounts.list().await.unwrap(), [alice]);
     }
 
     #[tokio::test]

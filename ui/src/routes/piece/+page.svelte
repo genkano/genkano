@@ -89,7 +89,6 @@
 							{#if icon}
 								<Button
 									class="row"
-									aria-label={t('Choisir, {name}', { name: device.name })}
 									aria-pressed={device.id === selected?.id}
 									onclick={() => (chosen = device.id)}
 								>
