@@ -15,6 +15,8 @@ Avec `rusty-homectl`, la maison est copiée avant chaque mise à jour. Si la nou
 
 Avec Docker ou le paquet Debian, une copie est faite avant chaque changement de format des données. Si l'ancienne version refuse les données, remettre à leur place la copie dont le nom finit par `-update.db`, comme expliqué [plus bas](#restaurer-sans-linterface).
 
+Les extensions se mettent à jour à part, depuis l'écran « Extensions ». Rusty Home lit une fois par jour le catalogue du magasin sur GitHub, sans rien envoyer sur la maison. Rien ne s'installe sans qu'un administrateur le demande.
+
 ## Sauvegardes
 
 Chaque nuit à partir de 3 h, la maison est copiée, puis la copie est relue en entier avant d'être gardée : les sept dernières nuits, puis la première copie de chaque semaine pendant cinq semaines. L'écran « Sauvegardes » en fait une à la demande, en télécharge, en ajoute et en restaure. Restaurer copie d'abord l'état actuel, puis redémarre : il faut se reconnecter.
@@ -68,5 +70,5 @@ Un mot de passe oublié se remplace en supprimant puis en recréant le compte, p
 - Cinq mots de passe faux imposent une attente. Une session inutilisée se ferme après 90 jours. Changer son mot de passe ferme les autres sessions.
 - Une copie, une extension et une mise à jour demandent un administrateur.
 - Une extension est isolée : elle n'a ni fichiers ni réseau, sauf les serveurs acceptés par un administrateur. Sa signature prouve que deux versions viennent du même auteur, pas qu'il est honnête.
-- Les archives téléchargées sont vérifiées par une empreinte publiée au même endroit, sur GitHub. Elles ne sont pas encore signées.
+- Les archives téléchargées sont vérifiées par une empreinte publiée au même endroit, sur GitHub. Elles ne sont pas encore signées. Il en va de même pour les extensions du magasin.
 - matterjs-server n'a pas de mot de passe : le garder sur la machine ou un réseau de confiance.

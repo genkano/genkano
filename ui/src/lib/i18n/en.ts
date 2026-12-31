@@ -338,6 +338,19 @@ export const en = {
 	'{count} sur {length}': '{count} of {length}',
 	'Toute la pièce': 'The whole room',
 	'Retirer {name} ? Son accord sera oublié.': 'Remove {name}? Its permissions will be forgotten.',
+	'Version {version} disponible, à la place de {installed}.':
+		'Version {version} available, replacing {installed}.',
+	'Mettre à jour {name}': 'Update {name}',
+	'Mettre à jour l’extension {name} depuis le magasin.':
+		'Update the {name} extension from the store.',
+	'Revenir à la version livrée de {name} ? Ses réglages sont gardés.':
+		'Go back to the shipped version of {name}? Its settings are kept.',
+	'Revenir à la version de l’extension {name} livrée avec Rusty Home.':
+		'Go back to the version of the {name} extension shipped with Rusty Home.',
+	Revenir: 'Go back',
+	'Revenir à la version livrée': 'Go back to the shipped version',
+	'Livrée avec Rusty Home, puis mise à jour depuis le magasin.':
+		'Shipped with Rusty Home, then updated from the store.',
 	'Retirer l’extension {name}.': 'Remove the {name} extension.',
 	Retirer: 'Remove',
 	'Donner à l’extension {name} les permissions et les appareils choisis.':
@@ -345,8 +358,8 @@ export const en = {
 	'Accepter et démarrer': 'Accept and start',
 	Enregistrer: 'Save',
 	'Version {version}.': 'Version {version}.',
-	'Livrée avec Rusty Home, elle se met à jour avec lui.':
-		'Shipped with Rusty Home and updated with it.',
+	'Livrée avec Rusty Home, elle se met à jour avec lui ou depuis le magasin.':
+		'Shipped with Rusty Home, it is updated with it or from the store.',
 	'Signée, empreinte de l’auteur : {author}. Les mises à jour d’un autre auteur sont refusées.':
 		'Signed, author fingerprint: {author}. Updates from another author are refused.',
 	'Sans signature : rien ne prouve qui l’a écrite, ni qui écrira ses mises à jour.':
@@ -408,6 +421,30 @@ export const en = {
 		'An extension adds a feature to the home. It only does what you accept, and nothing before that. Only install extensions whose author you know.',
 	'Installation en cours': 'Installing',
 	'Installer ou mettre à jour depuis un fichier': 'Install or update from a file',
+	'Ouvrir le magasin': 'Open the store',
+	'Nouvelles versions': 'New versions',
+	'{count} extensions ont une nouvelle version.': '{count} extensions have a new version.',
+	'Mettre à jour toutes les extensions depuis le magasin.': 'Update all extensions from the store.',
+	'Tout mettre à jour': 'Update all',
+	Magasin: 'Store',
+	'Les extensions publiées pour Rusty Home. Une extension installée ne fait rien avant que tu acceptes ce qu’elle demande.':
+		'The extensions published for Rusty Home. An installed extension does nothing until you accept what it asks for.',
+	'Le magasin n’a pas pu être lu. Vérifie la connexion à Internet, ou réessaie plus tard.':
+		'The store could not be read. Check the Internet connection, or try again later.',
+	'Lecture du magasin': 'Reading the store',
+	'Le magasin est vide pour cette version de Rusty Home.':
+		'The store is empty for this version of Rusty Home.',
+	'Voir ses extensions': 'See your extensions',
+	'Version {version}, {size} Ko.': 'Version {version}, {size} KB.',
+	'Ce qu’elle demande': 'What it asks for',
+	'Installée, à jour': 'Installed, up to date',
+	'Installée en version {installed}': 'Version {installed} installed',
+	'Livrée avec Rusty Home, pour un réseau que cette maison n’utilise pas.':
+		'Shipped with Rusty Home, for a network this home does not use.',
+	'Installer {name}': 'Install {name}',
+	'Installer l’extension {name} depuis le magasin. Elle attendra encore un accord avant de démarrer.':
+		'Install the {name} extension from the store. It will still wait for approval before starting.',
+	Installer: 'Install',
 	'La liste des extensions n’a pas pu être lue.': 'The list of extensions could not be read.',
 	'Aucune extension n’est installée.': 'No extensions are installed.',
 	Écran: 'Screen',

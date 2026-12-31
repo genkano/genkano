@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError, Weak};
 use std::time::Duration;
 
+use rusty_home_extension::Version;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tokio::time::sleep;
@@ -20,23 +21,10 @@ const LATEST: &str = "https://api.github.com/repos/vtalbot/rusty-home/releases/l
 const PAGE: &str = "https://github.com/vtalbot/rusty-home/releases/tag/v";
 
 /// Le serveur finit d'abord de démarrer.
-const SETTLE: Duration = Duration::from_secs(60);
-const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+pub(crate) const SETTLE: Duration = Duration::from_secs(60);
+pub(crate) const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 /// Au-delà, plus personne ne traite la demande : une coupure l'a arrêtée.
 const LONGEST: Duration = Duration::from_secs(60 * 60);
-
-/// Une version publiée : trois nombres.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-struct Version([u32; 3]);
-
-impl Version {
-    /// Lit « 1.2.3 », suivi ou non du commit d'une version de développement.
-    fn read(text: &str) -> Option<Self> {
-        let mut parts = text.split('+').next()?.split('.').map(|part| part.parse().ok());
-        let version = [parts.next()??, parts.next()??, parts.next()??];
-        parts.next().is_none().then_some(Self(version))
-    }
-}
 
 /// Ce qu'une personne peut demander.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -267,7 +255,7 @@ fn newest(answer: &[u8], installed: &str) -> Option<Published> {
     let version = tag_name.strip_prefix('v')?;
     let newer = Version::read(version)? > Version::read(installed)?;
     // Relu comme trois nombres, ce texte est sans danger dans une adresse.
-    let version = Version::read(version)?.0.map(|part| part.to_string()).join(".");
+    let version = Version::read(version)?.to_string();
     Some(Published { page: format!("{PAGE}{version}"), version, newer })
 }
 

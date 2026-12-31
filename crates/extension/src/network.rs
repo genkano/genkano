@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
-use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
+use reqwest::header::{HeaderMap, HeaderName, HeaderValue, LOCATION};
 use reqwest::{Client, Method, Url, redirect};
 use rustls::crypto::CryptoProvider;
 use rustls::{ClientConfig, RootCertStore};
@@ -17,6 +17,9 @@ use thiserror::Error;
 use crate::runtime::bindings::rusty_home::extension::{network, types};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
+/// Une extension du magasin fait quelques centaines de kilooctets, parfois sur un réseau lent.
+const DOWNLOAD: Duration = Duration::from_secs(60);
+const MAX_HOPS: usize = 3;
 const MAX_URL: usize = 4 * 1024;
 const MAX_HEADERS: usize = 30;
 const MAX_BODY: usize = 64 * 1024;
@@ -179,13 +182,41 @@ pub(crate) fn public_roots() -> RootCertStore {
 
 /// Lit une adresse d'Internet pour Rusty Home lui-même, avec les mêmes limites.
 pub async fn fetch(url: &str) -> Result<Vec<u8>, String> {
-    let mut response = client(public_roots())?.get(url).send().await.map_err(|error| error.to_string())?;
+    let client = client(public_roots())?;
+    read(client.get(url).send().await.map_err(|error| error.to_string())?, MAX_RESPONSE).await
+}
+
+/// Télécharge un fichier publié pour Rusty Home lui-même, peut-être gros. GitHub
+/// le garde sur un autre serveur : la réponse peut y renvoyer.
+pub async fn download(url: &str, max: usize) -> Result<Vec<u8>, String> {
+    let client = client(public_roots())?;
+    let mut url = Url::parse(url).map_err(|error| error.to_string())?;
+    for _ in 0..=MAX_HOPS {
+        let asked = client.get(url.clone()).timeout(DOWNLOAD);
+        let response = asked.send().await.map_err(|error| error.to_string())?;
+        if !response.status().is_redirection() {
+            return read(response, max).await;
+        }
+        let next = response.headers().get(LOCATION).and_then(|next| next.to_str().ok());
+        url = next.and_then(|next| elsewhere(&url, next)).ok_or("renvoi refusé")?;
+    }
+    Err("trop de renvois".into())
+}
+
+/// Où mène un renvoi. Il ne quitte jamais une connexion chiffrée, et ne mène pas
+/// à la maison.
+fn elsewhere(from: &Url, next: &str) -> Option<Url> {
+    let next = from.join(next).ok()?;
+    (next.scheme() == "https" && !local(next.host_str()?)).then_some(next)
+}
+
+async fn read(mut response: reqwest::Response, max: usize) -> Result<Vec<u8>, String> {
     if !response.status().is_success() {
         return Err(format!("réponse {}", response.status()));
     }
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|error| error.to_string())? {
-        if body.len() + chunk.len() > MAX_RESPONSE {
+        if body.len() + chunk.len() > max {
             return Err("réponse trop longue".into());
         }
         body.extend_from_slice(&chunk);
@@ -378,6 +409,21 @@ mod tests {
         };
         assert_eq!(ask(roots).await.unwrap().body, b"ok");
         assert!(matches!(ask(public_roots()).await, Err(types::RequestFailure::Unreachable)));
+    }
+
+    #[test]
+    fn a_download_stays_encrypted_and_outside() {
+        let from = Url::parse("https://github.com/a/b.wasm").unwrap();
+        for (next, kept) in [
+            ("https://files.example.com/b", Some("https://files.example.com/b")),
+            ("/c", Some("https://github.com/c")),
+            ("http://files.example.com/b", None),
+            ("https://192.168.1.1/", None),
+            ("https://pont.local/", None),
+            ("file:///etc/passwd", None),
+        ] {
+            assert_eq!(elsewhere(&from, next).as_ref().map(Url::as_str), kept, "{next}");
+        }
     }
 
     #[test]

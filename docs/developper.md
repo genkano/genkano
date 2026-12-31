@@ -30,6 +30,7 @@ Pour travailler sur l'interface, laisser le serveur ouvert et lancer `npm run de
 | `--extensions DOSSIER` | Extensions livrées, compilées |
 | `--code-file FICHIER` | Y écrit le code du premier compte au lieu de l'afficher |
 | `--updates DOSSIER` | Où demander une mise à jour à `rusty-homectl` |
+| `--store ADRESSE` | Un autre magasin d'extensions : un dossier servi en https, ou en http dans la maison, avec `catalog.json` et les programmes |
 
 Les extensions compilées sont gardées dans `rusty-home.cache`, à côté de la maison. Ce dossier peut être effacé quand le serveur est arrêté. Seul le compte du serveur doit pouvoir y écrire, car son contenu est exécuté.
 
@@ -109,6 +110,24 @@ cargo test -p rusty-home-server --test failures -- --ignored
 2. Sur GitHub, lancer le workflow « Publier » sur `main`, avec l'étiquette `v1.2.3`, égale à cette version.
 
 GitHub compile, puis publie les archives, l'image de conteneur et les paquets Debian, et crée l'étiquette à la fin. Relancer le workflow avec une étiquette qui existe déjà reprend sa publication.
+
+### Publier des extensions
+
+Une extension se publie sans nouvelle version de Rusty Home :
+
+1. Changer `version` dans son `manifest.json`, en trois nombres. Sans cela, rien n'est publié pour elle. Un changement dans `crates/zigbee`, `crates/matter` ou `crates/automation` change aussi l'extension qui l'utilise. Fusionner dans `main`.
+2. Sur GitHub, lancer le workflow « Magasin » sur `main`.
+
+Il compile les extensions, vérifie que l'hôte les accepte, puis ajoute les nouvelles à la publication `extensions`, avec leur catalogue. Le catalogue garde la dernière version de chaque extension pour chaque interface de `extension.wit` : une maison pas encore à jour continue de voir les siennes. Une nouvelle extension s'ajoute à la liste du workflow.
+
+Pour essayer un magasin sur sa machine, avec un catalogue vide au départ :
+
+```sh
+: > vide.json
+cargo run -p rusty-home-extension --bin publish-extensions -- vide.json magasin extensions/target/wasm32-wasip2/release/*.wasm
+python3 -m http.server 8999 --directory magasin
+cargo run -p rusty-home-server -- --store http://127.0.0.1:8999
+```
 
 Pour changer la version de Zigbee2MQTT, modifier `installer/zigbee2mqtt/package.json`, lancer `npm install --package-lock-only --ignore-scripts` dans ce dossier, puis changer aussi `installer/container/compose.yaml`.
 

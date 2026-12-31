@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use rusty_home_extension::{
     Author, Broker, Card, CardId, Courier, Devices, Extension, ExtensionId, Failure, Gathered, Grant, Health,
-    HistoryError, House, Kept, LoadError, Manifest, MatterServer, Measure, Permissions, Program, Refusal, Rules,
-    Runtime, Screen, SeenDevice, SeenRoom, Setup, Used, Visitor,
+    HistoryError, House, Kept, LoadError, Manifest, MatterServer, Measure, Offer, Permissions, Program, Refusal, Rules,
+    Runtime, Screen, SeenDevice, SeenRoom, Setup, Used, Version, Visitor,
 };
 use rusty_home_link::Update;
 use rusty_home_model::{Capability, Command, Device, DeviceId, DeviceStates, Event};
@@ -50,6 +50,8 @@ pub struct Site {
     pub shipped: PathBuf,
     /// Où garder les extensions compilées.
     pub kept: Option<Kept>,
+    /// L'adresse du magasin d'extensions, sans barre à la fin.
+    pub store: Option<String>,
 }
 
 /// Ce qu'une extension garde d'un démarrage à l'autre.
@@ -97,6 +99,18 @@ pub(crate) enum ExtensionRefused {
     Unknown,
     #[error("Ce nom est réservé à une extension livrée avec Rusty Home.")]
     Reserved,
+    #[error("Cette extension relie un réseau que cette maison n'utilise pas.")]
+    Unused,
+    #[error("Cette extension est déjà à jour.")]
+    UpToDate,
+    #[error("Le magasin ne propose pas cette extension.")]
+    NotOffered,
+    #[error("Le magasin n'a pas répondu comme prévu. Vérifie la connexion à Internet, ou réessaie plus tard.")]
+    NoStore,
+    #[error("Le programme reçu n'est pas celui que le magasin annonce. Rien n'est installé.")]
+    NotAsOffered,
+    #[error("Le programme livré avec Rusty Home est introuvable.")]
+    Missing,
     #[error("Cette extension est livrée avec Rusty Home. Elle s'arrête, mais ne se retire pas.")]
     Shipped,
     #[error("Cette extension demande d'autres permissions que celles acceptées. Relis-les.")]
@@ -146,17 +160,27 @@ pub(crate) struct Shown {
     /// L'accord donné, peut-être à une version plus ancienne.
     granted: Option<Grant>,
     enabled: bool,
-    /// Livrée avec Rusty Home : elle ne se retire pas et se met à jour avec lui.
+    /// Livrée avec Rusty Home : elle ne se retire pas.
     shipped: bool,
+    /// Livrée, mais remplacée par une version plus récente du magasin.
+    replaced: bool,
     #[serde(flatten)]
     status: Status,
 }
 
-struct Installed {
-    program: Program,
+/// Ce qu'une extension garde quand son programme change.
+#[derive(Clone)]
+struct Standing {
     granted: Option<Grant>,
     enabled: bool,
     memory: Memory,
+    /// Une version du magasin a pris la place de celle livrée.
+    replaced: bool,
+}
+
+struct Installed {
+    program: Program,
+    standing: Standing,
     cards: Shelf,
     /// Absente si elle est arrêtée ou attend un accord.
     running: Option<Extension>,
@@ -183,9 +207,10 @@ impl Installed {
         Shown {
             manifest: self.program.manifest().clone(),
             author: self.program.author(),
-            granted: self.granted.clone(),
-            enabled: self.enabled,
+            granted: self.standing.granted.clone(),
+            enabled: self.standing.enabled,
             shipped: is_shipped(self.program.manifest().id().as_str()),
+            replaced: self.standing.replaced,
             status,
         }
     }
@@ -196,7 +221,7 @@ impl Installed {
 
     fn accepted(&self) -> bool {
         let asked: &Permissions = self.program.manifest().permissions();
-        self.granted.as_ref().is_some_and(|granted| asked.within(&granted.permissions))
+        self.standing.granted.as_ref().is_some_and(|granted| asked.within(&granted.permissions))
     }
 }
 
@@ -210,6 +235,8 @@ pub(crate) struct Extensions {
     /// Annonce que des cartes ont changé.
     cards: watch::Sender<()>,
     site: Site,
+    /// Les dernières offres lues dans le magasin.
+    offers: Mutex<Option<Vec<Offer>>>,
 }
 
 impl Site {
@@ -222,9 +249,14 @@ impl Site {
             Some(Source::Extension(_)) | None => !self.shipped.as_os_str().is_empty(),
         }
     }
+
+    async fn read_shipped(&self, name: &str) -> Result<Vec<u8>, String> {
+        let path = self.shipped.join(name).with_extension("wasm");
+        tokio::fs::read(&path).await.map_err(|error| format!("{} : {error}", path.display()))
+    }
 }
 
-fn is_shipped(id: &str) -> bool {
+pub(crate) fn is_shipped(id: &str) -> bool {
     SHIPPED.iter().any(|(name, _)| *name == id)
 }
 
@@ -311,6 +343,20 @@ impl Extensions {
         if extension.tap(card, button) { Ok(()) } else { Err(ExtensionRefused::Busy) }
     }
 
+    /// L'adresse du magasin.
+    pub(crate) fn address(&self) -> Option<&str> {
+        self.site.store.as_deref()
+    }
+
+    pub(crate) fn offers(&self) -> MutexGuard<'_, Option<Vec<Offer>>> {
+        self.offers.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// La version installée d'une extension.
+    pub(crate) fn version(&self, id: &ExtensionId) -> Option<String> {
+        self.all().get(id).map(|installed| installed.program.manifest().version().to_owned())
+    }
+
     fn runtime(&self) -> Result<Runtime, LoadError> {
         let mut runtime = self.runtime.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(runtime) = &*runtime {
@@ -329,13 +375,24 @@ fn shelf(cards: &Shelf) -> MutexGuard<'_, Vec<Card>> {
 }
 
 impl Hub {
-    /// Installe une extension, ou remplace sa version. Elle ne démarre que si
-    /// l'accord déjà donné couvre tout ce qu'elle demande.
+    /// Installe une extension venue d'un fichier, ou remplace sa version.
     pub(crate) async fn install(self: &Arc<Self>, written: Vec<u8>) -> Result<Shown, ExtensionRefused> {
+        self.put_in_place(written, None).await
+    }
+
+    /// Met un programme à la place de l'ancien. Il ne démarre que si l'accord
+    /// déjà donné couvre tout ce qu'il demande. Seul le magasin peut remplacer
+    /// une extension livrée.
+    pub(crate) async fn put_in_place(
+        self: &Arc<Self>,
+        written: Vec<u8>,
+        offer: Option<&Offer>,
+    ) -> Result<Shown, ExtensionRefused> {
         let _changing = self.extensions.changing.lock().await;
         let program = self.extensions.runtime()?.load(written.clone()).await?;
         let id = program.manifest().id().clone();
-        if is_shipped(id.as_str()) {
+        let shipped = is_shipped(id.as_str());
+        if shipped && offer.is_none() {
             return Err(ExtensionRefused::Reserved);
         }
         let known = {
@@ -345,24 +402,39 @@ impl Hub {
                 Some(known) if known.program.author().is_some() && known.program.author() != program.author() => {
                     return Err(ExtensionRefused::OtherAuthor);
                 }
-                Some(known) => Some((known.granted.clone(), known.enabled, Arc::clone(&known.memory))),
+                Some(known) if offer.is_some_and(|offer| !offer.newer_than(known.program.manifest().version())) => {
+                    return Err(ExtensionRefused::UpToDate);
+                }
+                Some(known) => Some(known.standing.clone()),
+                None if shipped => return Err(ExtensionRefused::Unused),
                 None if all.len() >= MAX_EXTENSIONS => return Err(ExtensionRefused::TooMany),
                 None => None,
             }
         };
         self.store().save_extension(&id, written).await?;
-        let (granted, enabled, memory) = known.unwrap_or_else(|| (None, false, self.remember(&id, Vec::new())));
-        self.settle(id, program, granted, enabled, memory).map_err(Into::into)
+        let mut standing = known.unwrap_or_else(|| Standing {
+            granted: None,
+            enabled: false,
+            memory: self.remember(&id, Vec::new()),
+            replaced: false,
+        });
+        standing.replaced = shipped;
+        // L'accord d'une extension livrée vient de son programme : il est écrit
+        // avant que ce programme ne serve plus.
+        if let Some(granted) = standing.granted.as_ref().filter(|_| shipped) {
+            self.store().save_choice(&id, granted, standing.enabled).await?;
+        }
+        self.settle(id, program, standing).map_err(Into::into)
     }
 
     /// Accepte les permissions d'une extension, choisit ses appareils et la
     /// démarre ou l'arrête.
     pub(crate) async fn choose(self: &Arc<Self>, id: &ExtensionId, choice: Choice) -> Result<Shown, ExtensionRefused> {
         let _changing = self.extensions.changing.lock().await;
-        let (program, memory) = {
+        let (program, known) = {
             let all = self.extensions.all();
             let known = all.get(id).ok_or(ExtensionRefused::Unknown)?;
-            (known.program.clone(), Arc::clone(&known.memory))
+            (known.program.clone(), known.standing.clone())
         };
         let Choice { grant, enabled } = choice;
         if grant.permissions != *program.manifest().permissions() {
@@ -370,19 +442,31 @@ impl Hub {
         }
         if enabled && grant.permissions.automation() {
             let all = self.extensions.all();
-            let other = all.iter().find(|(other, known)| *other != id && known.enabled && known.automates());
+            let other = all.iter().find(|(other, known)| *other != id && known.standing.enabled && known.automates());
             if let Some((_, other)) = other {
                 return Err(ExtensionRefused::Automated(other.program.manifest().name().to_owned()));
             }
         }
         self.store().save_choice(id, &grant, enabled).await?;
-        self.settle(id.clone(), program, Some(grant), enabled, memory).map_err(Into::into)
+        self.settle(id.clone(), program, Standing { granted: Some(grant), enabled, ..known }).map_err(Into::into)
     }
 
-    pub(crate) async fn uninstall(&self, id: &ExtensionId) -> Result<(), ExtensionRefused> {
+    /// Retire une extension. Une extension livrée reste : seule la version du
+    /// magasin s'en va, et celle de Rusty Home revient.
+    pub(crate) async fn uninstall(self: &Arc<Self>, id: &ExtensionId) -> Result<(), ExtensionRefused> {
         let _changing = self.extensions.changing.lock().await;
         if is_shipped(id.as_str()) {
-            return Err(ExtensionRefused::Shipped);
+            let known = self.extensions.all().get(id).map(|known| known.standing.clone());
+            let known = known.filter(|known| known.replaced).ok_or(ExtensionRefused::Shipped)?;
+            let written = self.extensions.site.read_shipped(id.as_str()).await.map_err(|error| {
+                tracing::error!(error, "extension livrée absente");
+                ExtensionRefused::Missing
+            })?;
+            let program = self.extensions.runtime()?.load(written).await?;
+            self.store().save_extension(id, Vec::new()).await?;
+            let granted = Some(whole_house(&program));
+            self.settle(id.clone(), program, Standing { granted, replaced: false, ..known })?;
+            return Ok(());
         }
         if !self.extensions.all().contains_key(id) {
             return Err(ExtensionRefused::Unknown);
@@ -410,31 +494,25 @@ impl Hub {
     }
 
     /// Met une extension à sa place, en marche si elle peut l'être.
-    fn settle(
-        self: &Arc<Self>,
-        id: ExtensionId,
-        program: Program,
-        granted: Option<Grant>,
-        enabled: bool,
-        memory: Memory,
-    ) -> Result<Shown, LoadError> {
+    fn settle(self: &Arc<Self>, id: ExtensionId, program: Program, standing: Standing) -> Result<Shown, LoadError> {
+        let Standing { granted, enabled, memory, .. } = &standing;
         let runtime = self.extensions.runtime()?;
         let source = Source::from(&id);
         // L'ancienne s'arrête avant que la nouvelle démarre.
         self.stop(&id);
         let provides = |grant: &Grant| grant.permissions.provide() && program.manifest().permissions().provide();
-        let starts = enabled && granted.as_ref().is_some_and(provides);
+        let starts = *enabled && granted.as_ref().is_some_and(provides);
         self.supplied(&source, starts);
         let mut all = self.extensions.all();
         // Un ancien programme qui finit son dernier geste garde ses propres cartes, que personne ne montre.
         let cards = Shelf::default();
-        let running = granted.clone().filter(|_| enabled).and_then(|grant| {
+        let running = granted.clone().filter(|_| *enabled).and_then(|grant| {
             let (orders, received) = mpsc::channel(QUEUE);
             tokio::spawn(follow_orders(Arc::downgrade(self), id.clone(), received));
             let house = Arc::new(Residence {
                 hub: Arc::downgrade(self),
                 orders,
-                memory: Arc::clone(&memory),
+                memory: Arc::clone(memory),
                 cards: Arc::clone(&cards),
                 source,
             });
@@ -444,7 +522,7 @@ impl Hub {
             let setup = Setup { grant, broker: broker.clone(), matter: matter.clone(), rules: Some(rules), prefix };
             Extension::spawn(runtime, program.clone(), setup, house)
         });
-        let installed = Installed { program, granted, enabled, memory, cards, running };
+        let installed = Installed { program, standing, cards, running };
         let shown = installed.shown();
         all.insert(id, installed);
         self.extensions.cards.send_replace(());
@@ -485,7 +563,8 @@ pub(crate) async fn start_extensions(hub: Weak<Hub>) {
             let program = hub.extensions.runtime()?.load(written).await?;
             let id = program.manifest().id().clone();
             let memory = hub.remember(&id, data);
-            hub.settle(id, program, granted, enabled, memory).map_err(ExtensionRefused::from)
+            let standing = Standing { granted, enabled, memory, replaced: false };
+            hub.settle(id, program, standing).map_err(ExtensionRefused::from)
         };
         if let Err(error) = restored.await {
             tracing::error!(extension = id, %error, "extension ignorée");
@@ -493,28 +572,57 @@ pub(crate) async fn start_extensions(hub: Weak<Hub>) {
     }
 }
 
+/// L'accord d'une extension livrée, donné avec Rusty Home.
+fn whole_house(program: &Program) -> Grant {
+    Grant { permissions: program.manifest().permissions().clone(), devices: Devices::All }
+}
+
 /// Démarre une extension livrée, déjà acceptée avec Rusty Home. Son programme
 /// reste dans son dossier : seuls le choix de l'arrêter et sa mémoire sont
-/// enregistrés.
+/// enregistrés, et la version du magasin si elle est plus récente.
 async fn start_shipped(hub: &Arc<Hub>, name: &str, stored: &[String]) -> Result<(), String> {
-    let path = hub.extensions.site.shipped.join(name).with_extension("wasm");
-    let written = tokio::fs::read(&path).await.map_err(|error| format!("{} : {error}", path.display()))?;
+    let written = hub.extensions.site.read_shipped(name).await?;
     let started = async {
+        let known = match stored.iter().any(|known| known == name) {
+            true => Some(hub.store().extension(name.to_owned()).await?),
+            false => None,
+        };
+        let newer = known.as_ref().filter(|(other, ..)| newer(other, &written)).cloned();
+        if let Some((written, granted, enabled, data)) = newer {
+            match hub.extensions.runtime()?.load(written).await {
+                Ok(program) => {
+                    let id = program.manifest().id().clone();
+                    let memory = hub.remember(&id, data);
+                    let standing = Standing { granted, enabled, memory, replaced: true };
+                    return hub.settle(id, program, standing).map_err(ExtensionRefused::from);
+                }
+                // Après un retour à une version de Rusty Home qui ne la connaît pas.
+                Err(error) => tracing::warn!(extension = name, %error, "version du magasin ignorée"),
+            }
+        }
         let program = hub.extensions.runtime()?.load(written).await?;
         let id = program.manifest().id().clone();
-        let grant = Grant { permissions: program.manifest().permissions().clone(), devices: Devices::All };
-        let (enabled, data) = if stored.iter().any(|known| known == id.as_str()) {
-            let (_, _, enabled, data) = hub.store().extension(id.as_str().to_owned()).await?;
-            (enabled, data)
-        } else {
-            hub.store().save_extension(&id, Vec::new()).await?;
-            hub.store().save_choice(&id, &grant, true).await?;
-            (true, Vec::new())
+        let grant = whole_house(&program);
+        let (enabled, data) = match known {
+            Some((_, _, enabled, data)) => (enabled, data),
+            None => {
+                hub.store().save_extension(&id, Vec::new()).await?;
+                hub.store().save_choice(&id, &grant, true).await?;
+                (true, Vec::new())
+            }
         };
-        let memory = hub.remember(&id, data);
-        hub.settle(id, program, Some(grant), enabled, memory).map_err(ExtensionRefused::from)
+        let standing = Standing { granted: Some(grant), enabled, memory: hub.remember(&id, data), replaced: false };
+        hub.settle(id, program, standing).map_err(ExtensionRefused::from)
     };
     started.await.map(drop).map_err(|error| error.to_string())
+}
+
+/// Ce programme du magasin est une version plus récente du programme livré.
+fn newer(stored: &[u8], shipped: &[u8]) -> bool {
+    let read = |program| Manifest::within(program).ok();
+    let (Some(stored), Some(shipped)) = (read(stored), read(shipped)) else { return false };
+    let version = |manifest: &Manifest| Version::read(manifest.version());
+    stored.id() == shipped.id() && version(&stored) > version(&shipped)
 }
 
 /// Envoie les commandes d'une extension, jusqu'à son arrêt.
@@ -723,6 +831,10 @@ mod tests {
 
     /// Une maison avec ce qu'attend l'extension d'essai.
     fn house(store: &Arc<Store>) -> (Arc<Hub>, Sent) {
+        house_with(store, Site::default())
+    }
+
+    fn house_with(store: &Arc<Store>, site: Site) -> (Arc<Hub>, Sent) {
         let mut home = Home::default();
         for (id, capability) in
             [("lamp", Capability::Power), ("sensor", Capability::Temperature), ("answer", Capability::Brightness)]
@@ -738,7 +850,7 @@ mod tests {
             .unwrap();
         }
         let (commands, sent) = mpsc::channel(4);
-        (Arc::new(Hub::simulated(Arc::clone(store), home, BTreeMap::new(), commands, Site::default()).unwrap().0), sent)
+        (Arc::new(Hub::simulated(Arc::clone(store), home, BTreeMap::new(), commands, site).unwrap().0), sent)
     }
 
     async fn reaches(hub: &Hub, wanted: &str) {
@@ -790,7 +902,7 @@ mod tests {
         assert!(matches!(less, Err(ExtensionRefused::Outdated)));
         hub.choose(&id, choice(asked.clone(), true)).await.unwrap();
         reaches(&hub, "running").await;
-        let memory = Arc::clone(&hub.extensions.all().get(&id).unwrap().memory);
+        let memory = Arc::clone(&hub.extensions.all().get(&id).unwrap().standing.memory);
         memory.send_replace(b"souvenir".to_vec());
         let kept = async || store.extension(id.as_str().into()).await.unwrap().3;
         let written = async {
@@ -830,7 +942,7 @@ mod tests {
         hub.install(support::replaced(&guest, "0.1.0", "0.1.1")).await.unwrap();
         reaches(&hub, "running").await;
         assert_eq!(kept().await, b"souvenir");
-        assert_eq!(*hub.extensions.all().get(&id).unwrap().memory.borrow(), b"souvenir");
+        assert_eq!(*hub.extensions.all().get(&id).unwrap().standing.memory.borrow(), b"souvenir");
         let curious = support::replaced(&guest, r#""temperature""#, r#""illuminance""#);
         assert_eq!(hub.install(curious).await.unwrap().status, Status::ToAccept);
         hub.install(guest).await.unwrap();
@@ -858,6 +970,110 @@ mod tests {
         assert!(hub.extensions.list().is_empty());
         assert!(matches!(hub.uninstall(&id).await, Err(ExtensionRefused::Unknown)));
         assert!(store.extensions().await.unwrap().is_empty());
+    }
+
+    /// Un magasin dont les fichiers peuvent changer pendant l'essai.
+    async fn shop() -> (String, Arc<Mutex<BTreeMap<String, Vec<u8>>>>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let files = Arc::new(Mutex::new(BTreeMap::<String, Vec<u8>>::new()));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let served = Arc::clone(&files);
+        tokio::spawn(async move {
+            loop {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut asked = [0; 4096];
+                let read = stream.read(&mut asked).await.unwrap();
+                let asked = String::from_utf8_lossy(&asked[..read]).into_owned();
+                let name = asked.split(' ').nth(1).unwrap().trim_start_matches('/');
+                let file = served.lock().unwrap().get(name).cloned();
+                let (status, body) = file.map_or(("404 Not Found", Vec::new()), |body| ("200 OK", body));
+                let head = format!("HTTP/1.1 {status}\r\nconnection: close\r\ncontent-length: {}\r\n\r\n", body.len());
+                let _ = stream.write_all(&[head.as_bytes(), &body].concat()).await;
+            }
+        });
+        (address, files)
+    }
+
+    #[tokio::test]
+    #[ignore = "demande la cible wasm32-wasip2"]
+    async fn the_store_installs_and_updates() {
+        use rusty_home_extension::publish;
+        let (address, files) = shop().await;
+        let stock = |programs: &[Vec<u8>]| {
+            let offers = programs.iter().map(|program| Offer::of(program).unwrap()).collect::<Vec<_>>();
+            let mut files = files.lock().unwrap();
+            files.extend(offers.iter().map(Offer::file).zip(programs.iter().cloned()));
+            files.insert("catalog.json".into(), publish(br#"{"extensions":[]}"#, offers).unwrap().0);
+        };
+        let shipped = support::shipped();
+        let site = || Site { shipped: shipped.clone(), store: Some(address.clone()), ..Site::default() };
+        let named = |id: &str| ExtensionId::try_from(id.to_owned()).unwrap();
+        let store = Arc::new(Store::open(":memory:".as_ref()).unwrap());
+        let (hub, _sent) = house_with(&store, site());
+        start_extensions(Arc::downgrade(&hub)).await;
+        let version = |hub: &Hub, id: &str| hub.extensions.version(&named(id));
+        let shown =
+            |hub: &Hub, id: &str| hub.extensions.list().into_iter().find(|e| *e.manifest.id() == named(id)).unwrap();
+
+        // Un magasin vide ou muet ne change rien.
+        assert!(hub.offered().is_none());
+        assert!(matches!(hub.look_in_store().await, Err(ExtensionRefused::NoStore)));
+        assert!(matches!(hub.install_offer(&named("energy")).await, Err(ExtensionRefused::NotOffered)));
+
+        let guest = support::guest();
+        let guest_id = Manifest::within(&guest).unwrap().id().as_str().to_owned();
+        let read = |name: &str| std::fs::read(shipped.join(name).with_extension("wasm")).unwrap();
+        let next = |program: &[u8]| support::replaced(program, "0.1.0", "0.1.1");
+        stock(&[guest.clone(), next(&read("energy")), read("history"), next(&read("zigbee"))]);
+        hub.look_in_store().await.unwrap();
+        let offered = json!(hub.offered().unwrap());
+        let states: Vec<_> = offered.as_array().unwrap().iter().map(|o| (&o["installed"], &o["newer"])).collect();
+        let (none, old) = (&json!(null), &json!("0.1.0"));
+        let (yes, no) = (&json!(true), &json!(false));
+        assert_eq!(states, [(none, no), (old, yes), (old, no), (none, no)]);
+
+        // Une extension du magasin attend un accord, comme celle d'un fichier.
+        assert_eq!(hub.install_offer(&named(&guest_id)).await.unwrap().status, Status::ToAccept);
+        assert!(matches!(hub.install_offer(&named(&guest_id)).await, Err(ExtensionRefused::UpToDate)));
+        assert!(matches!(hub.install_offer(&named("history")).await, Err(ExtensionRefused::UpToDate)));
+        // Cette maison n'a pas de réseau Zigbee.
+        assert!(matches!(hub.install_offer(&named("zigbee")).await, Err(ExtensionRefused::Unused)));
+
+        // Une extension livrée se met à jour du magasin seulement, et garde son accord.
+        assert!(matches!(hub.install(next(&read("energy"))).await, Err(ExtensionRefused::Reserved)));
+        let updated = hub.install_offer(&named("energy")).await.unwrap();
+        assert!(updated.replaced && updated.enabled && updated.status != Status::ToAccept);
+        drop(hub);
+        let (hub, _sent) = house_with(&store, site());
+        start_extensions(Arc::downgrade(&hub)).await;
+        assert_eq!(version(&hub, "energy").unwrap(), "0.1.1");
+        assert!(shown(&hub, "energy").replaced && shown(&hub, "energy").enabled);
+
+        // La version livrée peut revenir, et reste après un redémarrage.
+        hub.uninstall(&named("energy")).await.unwrap();
+        assert_eq!(version(&hub, "energy").unwrap(), "0.1.0");
+        assert!(matches!(hub.uninstall(&named("energy")).await, Err(ExtensionRefused::Shipped)));
+        drop(hub);
+        let (hub, _sent) = house_with(&store, site());
+        start_extensions(Arc::downgrade(&hub)).await;
+        assert_eq!(version(&hub, "energy").unwrap(), "0.1.0");
+
+        // Un programme changé après la publication du catalogue est refusé.
+        hub.look_in_store().await.unwrap();
+        files.lock().unwrap().insert("energy-0.1.1.wasm".into(), support::replaced(&read("energy"), "0.1.0", "0.1.2"));
+        assert!(matches!(hub.install_offer(&named("energy")).await, Err(ExtensionRefused::NotAsOffered)));
+
+        // Une version du magasin illisible, après un retour en arrière, laisse celle livrée.
+        let mut broken = next(&read("energy"));
+        let at = broken.windows(5).position(|part| part == b"0.8.0").unwrap();
+        broken[at..at + 5].copy_from_slice(b"9.9.0");
+        store.save_extension(&named("energy"), broken).await.unwrap();
+        drop(hub);
+        let (hub, _sent) = house_with(&store, site());
+        start_extensions(Arc::downgrade(&hub)).await;
+        assert_eq!(version(&hub, "energy").unwrap(), "0.1.0");
+        assert!(!shown(&hub, "energy").replaced);
     }
 
     /// Deux moteurs lanceraient chaque automatisation deux fois.

@@ -100,6 +100,9 @@ pub fn router(api: Api, interface: &Path) -> Router {
         .route("/boards/{id}", put(change_board).delete(remove_board))
         .route("/extensions", get(list_extensions).post(install_extension))
         .route("/extensions/{id}", put(choose_extension).delete(remove_extension))
+        .route("/store", get(known_offers))
+        .route("/store/published", get(published_offers))
+        .route("/store/{id}", post(install_offer))
         .route("/extensions/{id}/cards/{card}/{button}", post(tap_card))
         .route("/extensions/{id}/screens/{screen}", get(visit_screen))
         .route("/backups", get(list_backups).post(create_backup))
@@ -221,14 +224,20 @@ impl From<BoardRefused> for Refused {
 impl From<ExtensionRefused> for Refused {
     fn from(error: ExtensionRefused) -> Self {
         let status = match &error {
-            ExtensionRefused::Unknown | ExtensionRefused::CardGone => StatusCode::NOT_FOUND,
+            ExtensionRefused::Unknown | ExtensionRefused::CardGone | ExtensionRefused::NotOffered => {
+                StatusCode::NOT_FOUND
+            }
             ExtensionRefused::Busy => StatusCode::SERVICE_UNAVAILABLE,
             ExtensionRefused::Outdated
             | ExtensionRefused::OtherAuthor
             | ExtensionRefused::TooMany
             | ExtensionRefused::Reserved
             | ExtensionRefused::Shipped
+            | ExtensionRefused::Unused
+            | ExtensionRefused::UpToDate
             | ExtensionRefused::Automated(_) => StatusCode::CONFLICT,
+            ExtensionRefused::NoStore | ExtensionRefused::NotAsOffered => StatusCode::BAD_GATEWAY,
+            ExtensionRefused::Missing => StatusCode::INTERNAL_SERVER_ERROR,
             ExtensionRefused::Load(_) => StatusCode::UNPROCESSABLE_ENTITY,
             ExtensionRefused::Store(_) => {
                 tracing::error!(?error, "extension non enregistrée");
@@ -672,6 +681,27 @@ async fn remove_extension(
     api.visitor(&headers).await?.admin()?;
     api.hub.uninstall(&extension(id)?).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn known_offers(State(api): State<Api>, headers: HeaderMap) -> Result<Response, Refused> {
+    api.visitor(&headers).await?.admin()?;
+    Ok(json(&api.hub.offered()))
+}
+
+async fn published_offers(State(api): State<Api>, headers: HeaderMap) -> Result<Response, Refused> {
+    api.visitor(&headers).await?.admin()?;
+    api.hub.look_in_store().await?;
+    Ok(json(&api.hub.offered()))
+}
+
+/// L'extension vient toujours du magasin : la demande ne donne que son nom.
+async fn install_offer(
+    State(api): State<Api>,
+    UrlPath(id): UrlPath<String>,
+    headers: HeaderMap,
+) -> Result<Response, Refused> {
+    api.visitor(&headers).await?.admin()?;
+    Ok((StatusCode::CREATED, json(&api.hub.install_offer(&extension(id)?).await?)).into_response())
 }
 
 /// Un écran décrit par une extension. Ouvert aux membres, comme ses cartes. Le

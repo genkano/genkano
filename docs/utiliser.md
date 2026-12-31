@@ -73,6 +73,8 @@ Si le navigateur accepte le certificat du serveur, Rusty Home s'ajoute à l'écr
 
 ## Extensions
 
-Un administrateur installe une extension depuis « Extensions », lit ce qu'elle demande, puis choisit ses appareils. Elle ne voit et ne commande rien d'autre. Zigbee, Matter, les automatisations, l'énergie et l'historique sont des extensions livrées : on peut les arrêter, pas les retirer.
+Un administrateur ouvre le magasin depuis « Extensions », installe une extension, lit ce qu'elle demande, puis choisit ses appareils. Il peut aussi en installer une depuis un fichier. Elle ne voit et ne commande rien d'autre. Zigbee, Matter, les automatisations, l'énergie et l'historique sont des extensions livrées : on peut les arrêter, pas les retirer.
+
+Quand le magasin a une nouvelle version, le menu porte une pastille et l'extension montre « Mettre à jour ». Une mise à jour garde l'accord donné ; si elle demande une permission de plus, elle attend un nouvel accord. Une extension livrée se met à jour de la même façon, sans attendre une nouvelle version de Rusty Home, et « Revenir à la version livrée » annule ce changement.
 
 [Écrire une extension](../extensions/README.md) explique comment en créer une.

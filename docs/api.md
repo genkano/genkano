@@ -111,7 +111,10 @@ curl http://127.0.0.1:8420/api/v1/automations --data '{
 | `GET extensions` | Liste les extensions et leur état |
 | `POST extensions` | Installe ou met à jour le programme envoyé, sans le démarrer s'il demande une nouvelle permission |
 | `PUT extensions/{id}` | Accepte ses permissions et la démarre ou l'arrête : `{"permissions": …, "devices": "all", "enabled": true}` |
-| `DELETE extensions/{id}` | La retire |
+| `DELETE extensions/{id}` | La retire. Une extension livrée, mise à jour depuis le magasin, revient à la version de Rusty Home |
+| `GET store` | Ce que propose le magasin, comparé à ce qui est installé, ou `null` avant sa première lecture |
+| `GET store/published` | Relit le magasin, puis répond comme `GET store` |
+| `POST store/{id}` | Installe ou met à jour cette extension depuis le magasin, sans corps. Même réponse que `POST extensions` |
 | `POST extensions/{id}/cards/{carte}/{bouton}` | Appuie sur le bouton d'une de ses cartes, ouvert aux membres |
 | `GET extensions/{id}/screens/{écran}` | Demande un de ses écrans, avec `zone` pour l'heure de la personne et les réglages de l'écran, ouvert aux membres |
 

@@ -3,7 +3,7 @@
 	import { said } from '#lib/i18n/phrases.ts';
 	import { request } from '#lib/api.ts';
 	import { concerned, leaks, rightsOf, stateOf } from '#lib/extension.ts';
-	import type { Entrusted, Extension, ExtensionCard, Snapshot } from '#lib/model.ts';
+	import type { Entrusted, Extension, ExtensionCard, Offer, Snapshot } from '#lib/model.ts';
 	import Button from './Button.svelte';
 	import Choice from './Choice.svelte';
 	import ExtensionTile from './ExtensionTile.svelte';
@@ -14,11 +14,13 @@
 		home: Snapshot['home'];
 		/** Les cartes de toutes les extensions. */
 		cards: ExtensionCard[];
+		/** La nouvelle version que propose le magasin. */
+		update?: Offer;
 		/** L'extension a changé : la liste est à relire. */
 		onchange: () => Promise<void>;
 	}
 
-	let { extension, home, cards, onchange }: Props = $props();
+	let { extension, home, cards, update, onchange }: Props = $props();
 
 	const waiting = $derived(extension.status === 'to_accept');
 	const own = $derived(cards.filter((card) => card.extension === extension.id));
@@ -76,9 +78,19 @@
 		opened = null;
 	}
 
+	/** Une extension livrée reste : seule la version du magasin est retirée. */
 	async function remove() {
 		busy = true;
 		problem = await request('DELETE', `extensions/${extension.id}`);
+		removing = false;
+		await onchange();
+		busy = false;
+	}
+
+	async function upgrade() {
+		if (busy) return;
+		busy = true;
+		problem = await request('POST', `store/${extension.id}`);
 		await onchange();
 		busy = false;
 	}
@@ -114,6 +126,26 @@
 		<p>{t('Ses appareils ne sont plus dans la maison. Leur place sur le plan est gardée.')}</p>
 	{/if}
 	{#if problem}<p role="alert">{problem}</p>{/if}
+
+	{#if update}
+		<div class="update">
+			<p>
+				{t('Version {version} disponible, à la place de {installed}.', {
+					version: update.version,
+					installed: extension.version
+				})}
+			</p>
+			<Button
+				aria-label={t('Mettre à jour {name}', { name })}
+				confirm={t('Mettre à jour l’extension {name} depuis le magasin.', { name })}
+				aria-busy={busy}
+				disabled={busy}
+				onclick={upgrade}
+			>
+				{t('Mettre à jour')}
+			</Button>
+		</div>
+	{/if}
 
 	{#if own.length > 0}
 		<div class="cards">
@@ -201,14 +233,20 @@
 		{/if}
 
 		{#if removing}
-			<p>{t('Retirer {name} ? Son accord sera oublié.', { name })}</p>
+			<p>
+				{extension.replaced
+					? t('Revenir à la version livrée de {name} ? Ses réglages sont gardés.', { name })
+					: t('Retirer {name} ? Son accord sera oublié.', { name })}
+			</p>
 			<div class="buttons">
 				<Button
-					confirm={t('Retirer l’extension {name}.', { name })}
+					confirm={extension.replaced
+						? t('Revenir à la version de l’extension {name} livrée avec Rusty Home.', { name })
+						: t('Retirer l’extension {name}.', { name })}
 					aria-busy={busy}
 					onclick={remove}
 				>
-					{t('Retirer')}
+					{extension.replaced ? t('Revenir') : t('Retirer')}
 				</Button>
 				<Button variant="outlined" onclick={() => (removing = false)}>{t('Garder')}</Button>
 			</div>
@@ -237,8 +275,10 @@
 						{t('Enregistrer')}
 					</Button>
 				{/if}
-				{#if !extension.shipped}
-					<Button variant="outlined" onclick={() => (removing = true)}>{t('Retirer')}</Button>
+				{#if !extension.shipped || extension.replaced}
+					<Button variant="outlined" onclick={() => (removing = true)}>
+						{extension.replaced ? t('Revenir à la version livrée') : t('Retirer')}
+					</Button>
 				{/if}
 				{#if !waiting}
 					<Button
@@ -255,8 +295,10 @@
 		{/if}
 		<p class="version">
 			{t('Version {version}.', { version: extension.version })}
-			{#if extension.shipped}
-				{t('Livrée avec Rusty Home, elle se met à jour avec lui.')}
+			{#if extension.replaced}
+				{t('Livrée avec Rusty Home, puis mise à jour depuis le magasin.')}
+			{:else if extension.shipped}
+				{t('Livrée avec Rusty Home, elle se met à jour avec lui ou depuis le magasin.')}
 			{:else if extension.author}
 				{t(
 					'Signée, empreinte de l’auteur : {author}. Les mises à jour d’un autre auteur sont refusées.',
@@ -318,6 +360,15 @@
 	.fallen,
 	.leak,
 	[role='alert'] {
+		font-weight: var(--strong);
+	}
+
+	.update {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: space-between;
+		align-items: center;
+		gap: var(--space-3);
 		font-weight: var(--strong);
 	}
 

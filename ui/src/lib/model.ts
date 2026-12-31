@@ -258,6 +258,21 @@ export interface Backups {
 	problem: string | null;
 }
 
+/** Une extension du magasin, comparée à ce qui est installé. */
+export interface Offer {
+	id: string;
+	name: string;
+	version: string;
+	description: string;
+	permissions: Permissions;
+	/** En octets. */
+	size: number;
+	shipped: boolean;
+	/** La version en place, ou `null`. */
+	installed: string | null;
+	newer: boolean;
+}
+
 /** La dernière version publiée. Réponse de `/api/v1/updates/published`. */
 export interface Published {
 	version: string;
@@ -530,8 +545,10 @@ export type Extension = {
 	/** Le dernier accord donné, peut-être à une version plus ancienne. */
 	granted: { permissions: Permissions; devices: Entrusted } | null;
 	enabled: boolean;
-	/** Livrée avec Rusty Home : elle ne se retire pas et se met à jour avec lui. */
+	/** Livrée avec Rusty Home : elle ne se retire pas. */
 	shipped: boolean;
+	/** Livrée, mais remplacée par une version plus récente du magasin. */
+	replaced: boolean;
 } & (
 	| { status: 'to_accept' | 'stopped' | 'starting' | 'running' }
 	| { status: 'fallen'; reason: string; retry_s: number }

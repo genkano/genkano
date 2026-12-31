@@ -70,6 +70,16 @@ const PHRASES: Record<string, string> = {
 	"Cette extension n'est pas installée.": 'This extension is not installed.',
 	'Ce nom est réservé à une extension livrée avec Rusty Home.':
 		'This name is reserved for an extension shipped with Rusty Home.',
+	"Cette extension relie un réseau que cette maison n'utilise pas.":
+		'This extension connects a network this home does not use.',
+	'Cette extension est déjà à jour.': 'This extension is already up to date.',
+	'Le magasin ne propose pas cette extension.': 'The store does not offer this extension.',
+	"Le magasin n'a pas répondu comme prévu. Vérifie la connexion à Internet, ou réessaie plus tard.":
+		'The store did not answer as expected. Check the Internet connection, or try again later.',
+	"Le programme reçu n'est pas celui que le magasin annonce. Rien n'est installé.":
+		'The program received is not the one the store announces. Nothing was installed.',
+	'Le programme livré avec Rusty Home est introuvable.':
+		'The program shipped with Rusty Home cannot be found.',
 	"Cette extension est livrée avec Rusty Home. Elle s'arrête, mais ne se retire pas.":
 		'This extension is shipped with Rusty Home. It can be stopped, but not removed.',
 	"Cette extension demande d'autres permissions que celles acceptées. Relis-les.":

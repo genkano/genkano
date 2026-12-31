@@ -28,6 +28,10 @@ cargo build --release --target wasm32-wasip2
 
 Les programmes sont dans `target/wasm32-wasip2/release`. Un administrateur les installe depuis l'écran `/extensions/`. La maison simulée suffit pour essayer.
 
+## Publier dans le magasin
+
+Le magasin de Rusty Home propose les extensions de ce dossier. Pour y ajouter la sienne, proposer son dossier dans une pull request, avec une `version` en trois nombres. Chaque nouvelle version change ce numéro. [Publier des extensions](../docs/developper.md#publier-des-extensions) décrit la suite.
+
 ## Créer la sienne
 
 Copier `window-heating`, l'ajouter aux `members` de `Cargo.toml`, puis changer trois fichiers.

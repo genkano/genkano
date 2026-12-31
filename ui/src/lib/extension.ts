@@ -51,7 +51,10 @@ export interface Rights {
 }
 
 /** Les permissions demandées, en clair, sans les groupes vides. */
-export function rightsOf({ permissions, granted }: Extension): Rights[] {
+export function rightsOf({
+	permissions,
+	granted
+}: Pick<Extension, 'permissions'> & Partial<Pick<Extension, 'granted'>>): Rights[] {
 	const known = granted?.permissions;
 	const group = <K extends 'read' | 'control' | 'network' | 'mqtt'>(
 		title: string,

@@ -25,8 +25,8 @@
 		/** Les autres pages qui en font partie. */
 		inside?: string[];
 		badge?: number;
-		/** Une nouvelle version attend. */
-		news?: boolean;
+		/** Combien de nouvelles versions attendent. */
+		news?: number;
 	}
 
 	/** Sur un téléphone, la barre garde ces pages. Les autres passent dans « Plus ». */
@@ -65,7 +65,13 @@
 				icon: screen.icon
 			})),
 			admin && { href: '/plan/', name: t('Dessiner le plan'), short: t('Dessiner'), icon: 'draw' },
-			admin && { href: '/extensions/', name: t('Extensions'), icon: 'extension' },
+			admin && {
+				href: '/extensions/',
+				name: t('Extensions'),
+				icon: 'extension',
+				inside: ['/magasin/'],
+				news: versions.updates.length
+			},
 			connection.account !== null && { href: '/comptes/', name: t('Comptes'), icon: 'people' },
 			connection.account !== null &&
 				admin && { href: '/sauvegardes/', name: t('Sauvegardes'), icon: 'backup' },
@@ -74,13 +80,14 @@
 					href: '/mises-a-jour/',
 					name: t('Mises à jour'),
 					icon: 'update',
-					news: versions.known?.published?.newer
+					news: Number(versions.known?.published?.newer ?? false)
 				},
 			{ href: '/apparence/', name: t('Apparence'), icon: 'look', inside: ['/systeme/'] }
 		];
 		return all.filter((place): place is Place => place !== false);
 	});
 	const rest = $derived(places.slice(SHORT));
+	const waiting = $derived(rest.reduce((sum, { news = 0 }) => sum + news, 0));
 
 	const isCurrent = ({ href, inside = [] }: Place) =>
 		(screen ?? path) === href || inside.some((start) => path.startsWith(start));
@@ -103,15 +110,15 @@
 						{place.badge}
 					</span>
 				{:else if place.news}
-					<span class="badge news" aria-label={t('nouvelle version')}>1</span>
+					<span class="badge news" aria-label={t('nouvelle version')}>{place.news}</span>
 				{/if}
 			</Link>
 		{/each}
 		<Menu presentation="auto" onAction={(href) => goto(href)}>
 			<MenuTrigger class={['place', 'more', { current: rest.some(isCurrent) }]}>
 				<Icon name="more" /><span>{t('Plus')}</span>
-				{#if rest.some(({ news }) => news)}
-					<span class="badge news" aria-label={t('nouvelle version')}>1</span>
+				{#if waiting > 0}
+					<span class="badge news" aria-label={t('nouvelle version')}>{waiting}</span>
 				{/if}
 			</MenuTrigger>
 			<MenuContent class="popup">

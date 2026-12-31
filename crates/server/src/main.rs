@@ -11,8 +11,9 @@ use axum::serve::ListenerExt;
 use axum_server::accept::NoDelayAcceptor;
 use axum_server::tls_rustls::{RustlsAcceptor, RustlsConfig};
 use rusty_home_server::{
-    Accounts, Api, Backups, Broker, Certificate, Kept, MatterServer, Site, Store, Updates, back_up_nightly, compile,
-    finish_restore, look_daily, own_certificate, private_file, real, router, simulate,
+    Accounts, Address, Api, Backups, Broker, Certificate, Kept, MatterServer, STORE, Site, Store, Updates,
+    back_up_nightly, compile, finish_restore, look_daily, look_in_store_daily, own_certificate, private_file, real,
+    router, simulate,
 };
 use tokio::net::{TcpListener, TcpStream};
 
@@ -34,6 +35,7 @@ const USAGE: &str = "Usage : rusty-home [options]
   --code-file FICHIER      y écrit le code du premier compte au lieu de l'afficher,
                            pour un service dont l'affichage part dans le journal
   --updates DOSSIER        où demander une mise à jour à rusty-homectl, qui écrit son résultat à côté
+  --store ADRESSE          magasin d'extensions, à la place de celui de Rusty Home
   --version                affiche la version
 
 Si le courtier demande un compte : variables MQTT_USERNAME et MQTT_PASSWORD.";
@@ -52,6 +54,7 @@ struct Options {
     extensions: PathBuf,
     code_file: Option<PathBuf>,
     updates: Option<PathBuf>,
+    store: String,
 }
 
 #[tokio::main]
@@ -115,6 +118,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
         extensions: "extensions/target/wasm32-wasip2/release".into(),
         code_file: None,
         updates: None,
+        store: STORE.into(),
     };
     let mut args = args.iter();
     while let Some(name) = args.next() {
@@ -135,6 +139,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
             "--extensions" => options.extensions = value()?.into(),
             "--code-file" => options.code_file = Some(value()?.into()),
             "--updates" => options.updates = Some(value()?.into()),
+            "--store" => options.store = store(value()?)?,
             _ => return Err(format!("option inconnue : {name}")),
         }
     }
@@ -151,6 +156,13 @@ fn host(text: &str, usual: u16) -> Result<(String, u16), String> {
         None => (text, usual),
     };
     if host.is_empty() { Err("le nom de l'hôte est vide".into()) } else { Ok((host.into(), port)) }
+}
+
+/// Lit l'adresse d'un magasin. Seul celui de la maison peut se passer de chiffrement.
+fn store(text: &str) -> Result<String, String> {
+    let server: Vec<&str> = text.splitn(4, '/').take(3).collect();
+    Address::try_from(server.join("/")).map_err(|error| format!("magasin refusé : {error}"))?;
+    Ok(text.trim_end_matches('/').into())
 }
 
 /// Crée au besoin un dossier où seul le serveur peut lire et écrire. Rend son
@@ -203,8 +215,9 @@ async fn run(options: Options) -> Result<End, Box<dyn Error>> {
         Broker { host, port, credentials }
     });
     let matter = options.matter.clone().map(|(host, port)| MatterServer { host, port });
+    let store = Some(options.store.clone());
     let (hub, accounts, backups) = if broker.is_none() && matter.is_none() {
-        (simulate(Site { shipped: options.extensions.clone(), ..Site::default() })?, None, None)
+        (simulate(Site { shipped: options.extensions.clone(), store, ..Site::default() })?, None, None)
     } else {
         if finish_restore(&options.data)? {
             println!("La copie choisie est en place.");
@@ -214,13 +227,13 @@ async fn run(options: Options) -> Result<End, Box<dyn Error>> {
         backups
             .keep_before_update()
             .map_err(|error| format!("mise à jour refusée sans copie de la maison : {error}"))?;
-        let store = Arc::new(Store::open(&options.data)?);
+        let home = Arc::new(Store::open(&options.data)?);
         tokio::spawn(back_up_nightly(Arc::downgrade(&backups)));
         let folder = private_folder(&options.data.with_extension("cache"))?;
         let compiler = std::env::current_exe().ok().map(|program| (program, COMPILE.to_owned()));
         let kept = Some(Kept { folder, compiler });
-        let site = Site { broker, matter, shipped: options.extensions.clone(), kept };
-        (real(Arc::clone(&store), site)?, Some(Arc::new(Accounts::new(store)?)), Some(backups))
+        let site = Site { broker, matter, shipped: options.extensions.clone(), kept, store };
+        (real(Arc::clone(&home), site)?, Some(Arc::new(Accounts::new(home)?)), Some(backups))
     };
     let certificate = certificate(&options, accounts.is_some())?;
 
@@ -232,6 +245,7 @@ async fn run(options: Options) -> Result<End, Box<dyn Error>> {
     let updates = Arc::new(Updates::new(options.updates.clone()));
     if accounts.is_some() {
         tokio::spawn(look_daily(Arc::downgrade(&updates)));
+        tokio::spawn(look_in_store_daily(Arc::downgrade(&hub)));
     }
     let api = Api { hub, accounts, backups: backups.clone(), updates, encrypted: certificate.is_some() };
     let service = router(api, &options.interface).into_make_service_with_connect_info::<SocketAddr>();
@@ -335,6 +349,9 @@ mod tests {
         assert_eq!(parsed(&["--zigbee2mqtt", "pi"]).unwrap().broker, Some(("pi".into(), 1883)));
         assert_eq!(parsed(&["--zigbee2mqtt", "pi:1884"]).unwrap().broker, Some(("pi".into(), 1884)));
         assert_eq!(parsed(&["--matter", "pi"]).unwrap().matter, Some(("pi".into(), 5580)));
+        assert_eq!(parsed(&["--store", "http://pi.local:80/a/"]).unwrap().store, "http://pi.local:80/a");
+        assert!(parsed(&["--store", "https://a.example/b/c"]).is_ok());
+        assert!(parsed(&["--store", "http://a.example/b"]).is_err());
         for wrong in
             [&["--zigbee2mqtt"][..], &["--zigbee2mqtt", "pi:x"], &["--address", "ici"], &["--autre"], &["--key", "x"]]
         {

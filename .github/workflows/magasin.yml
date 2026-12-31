@@ -1,0 +1,86 @@
+name: Magasin
+
+# Lancé à la main sur main, publie les extensions qui ont changé de version.
+# Sur une branche, prépare le magasin sans rien publier.
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: [main]
+    paths:
+      - '.github/workflows/magasin.yml'
+      - 'extensions/**'
+      - 'crates/extension/src/bin/publish-extensions.rs'
+      - 'crates/extension/src/catalog.rs'
+
+permissions:
+  contents: read
+
+# Deux publications à la fois perdraient une version du catalogue.
+concurrency:
+  group: magasin-${{ github.ref }}
+
+jobs:
+  preparer:
+    name: Préparer
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --target wasm32-wasip2 && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Compiler les extensions
+        run: >
+          cargo build --release --locked --target wasm32-wasip2 --manifest-path extensions/Cargo.toml
+          -p automation -p energy -p heat-shield -p history -p matter -p window-heating -p zigbee
+      - name: Lire le magasin publié
+        run: |
+          mkdir publie
+          # Seule une publication absente donne un magasin vide : une panne ne doit pas l'effacer.
+          if gh api "repos/$GH_REPO/releases/tags/extensions" >/dev/null 2>erreur; then
+              gh release download extensions --pattern catalog.json --dir publie
+          elif grep -q 'HTTP 404' erreur; then
+              : >publie/catalog.json
+          else
+              cat erreur >&2
+              exit 1
+          fi
+      - run: >
+          cargo run --locked -p rusty-home-extension --bin publish-extensions --
+          publie/catalog.json magasin extensions/target/wasm32-wasip2/release/*.wasm
+      - uses: actions/upload-artifact@v7
+        with:
+          name: magasin
+          path: magasin
+          if-no-files-found: error
+
+  publier:
+    name: Publication
+    needs: preparer
+    if: github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: magasin
+          path: magasin
+      # Jamais « latest » : c'est là que l'installateur cherche Rusty Home.
+      - run: |
+          if ! gh release view extensions >/dev/null 2>&1; then
+              gh release create extensions --target "$GITHUB_SHA" --prerelease --latest=false \
+                  --title "Magasin d'extensions" \
+                  --notes "Les extensions que Rusty Home installe depuis son magasin. Ce n'est pas une version de Rusty Home."
+          fi
+          # Le catalogue en dernier : il n'annonce que des programmes déjà là.
+          find magasin -name '*.wasm' -exec gh release upload extensions --clobber {} +
+          gh release upload extensions --clobber magasin/catalog.json
