@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rusty_home_model::{Event, EventKind};
+use genkano_model::{Event, EventKind};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep, sleep_until, timeout};
@@ -10,7 +10,7 @@ use crate::esphome::Connection as EsphomeConnection;
 use crate::matter::Connection as MatterConnection;
 use crate::mqtt::Connection;
 use crate::provider::Provider;
-use crate::runtime::bindings::rusty_home::extension::types;
+use crate::runtime::bindings::genkano::extension::types;
 use crate::runtime::{Connections, Instance, VISIT_TIME};
 use crate::screens::Visit;
 use crate::{
@@ -222,7 +222,7 @@ impl Life {
     /// Fait vivre l'extension jusqu'à son échec, ou jusqu'à la fin de la maison.
     async fn live(&self, events: &mut mpsc::Receiver<Incoming>) -> Result<(), Failure> {
         let (label, grant, house) = (Arc::clone(&self.label), Arc::clone(&self.grant), Arc::clone(&self.house));
-        let name = format!("rusty-home-{label}");
+        let name = format!("genkano-{label}");
         // Sans connexion, l'expéditeur disparaît et rien n'est attendu.
         let (sender, mut messages) = mpsc::channel(BACKLOG);
         let broker = self.broker.clone().map(|broker| Connection::open(broker, name, sender.clone()));

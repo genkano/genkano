@@ -4,7 +4,7 @@ use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use jiff::{Span, Timestamp};
 
-use crate::runtime::bindings::rusty_home::extension::clock::Moment;
+use crate::runtime::bindings::genkano::extension::clock::Moment;
 
 fn known(zone: &str) -> Option<TimeZone> {
     TimeZone::get(zone).ok()

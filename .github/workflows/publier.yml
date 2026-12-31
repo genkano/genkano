@@ -84,7 +84,7 @@ jobs:
       - name: Essayer l'image de conteneur
         if: matrix.target == 'x86_64-unknown-linux-musl'
         run: |
-          docker build -f installer/container/Dockerfile -t ghcr.io/vtalbot/rusty-home:essai target/paquet
+          docker build -f installer/container/Dockerfile -t ghcr.io/genkano/genkano:essai target/paquet
           sh installer/container/test.sh
       - name: Essayer le paquet Debian
         if: matrix.target == 'x86_64-unknown-linux-musl'
@@ -125,11 +125,14 @@ jobs:
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           docker buildx create --use
+          image=ghcr.io/$(echo "$GH_REPO" | tr '[:upper:]' '[:lower:]')
           docker buildx build --push --platform linux/amd64,linux/arm64 --file installer/container/Dockerfile \
             --annotation "index:org.opencontainers.image.source=https://github.com/$GH_REPO" \
             --annotation "index:org.opencontainers.image.version=${TAG#v}" \
-            --tag "ghcr.io/$GH_REPO:${TAG#v}" --tag "ghcr.io/$GH_REPO:latest" paquets
+            --tag "$image:${TAG#v}" --tag "$image:latest" paquets
       - run: |
           cd paquets
-          sha256sum rusty-home-*.tar.gz rusty-home-*.deb >SHA256SUMS
-          gh release create "$TAG" rusty-home-*.tar.gz rusty-home-*.deb SHA256SUMS --target "$COMMIT" --generate-notes
+          # Jusqu'à la 0.1.3, une maison cherche ses mises à jour sous l'ancien nom.
+          for archive in genkano-*.tar.gz; do cp "$archive" "rusty-home${archive#genkano}"; done
+          sha256sum ./*.tar.gz ./*.deb | sed 's| \./| |' >SHA256SUMS
+          gh release create "$TAG" ./*.tar.gz ./*.deb SHA256SUMS --target "$COMMIT" --generate-notes

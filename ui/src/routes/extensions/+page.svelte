@@ -83,7 +83,7 @@
 	}
 </script>
 
-<svelte:head><title>{t('Extensions')} · Rusty Home</title></svelte:head>
+<svelte:head><title>{t('Extensions')} · Genkano</title></svelte:head>
 
 <main>
 	<div>

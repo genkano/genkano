@@ -2,8 +2,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rusty_home_link::{Health, Network, Node, Progress, Request, RequestError};
-use rusty_home_model::{Command, Device, DeviceId, DeviceStates, State};
+use genkano_link::{Health, Network, Node, Progress, Request, RequestError};
+use genkano_model::{Command, Device, DeviceId, DeviceStates, State};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use serde_json::{Value, json};
@@ -52,7 +52,7 @@ pub enum Output {
     Warning(String),
 }
 
-/// Un appareil physique et ce que Rusty Home en tire.
+/// Un appareil physique et ce que Genkano en tire.
 struct Linked {
     available: bool,
     attributes: Attributes,
@@ -478,8 +478,8 @@ fn written(result: Option<&RawValue>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use rusty_home_link::Code;
-    use rusty_home_model::{Celsius, Percent};
+    use genkano_link::Code;
+    use genkano_model::{Celsius, Percent};
 
     use super::*;
 

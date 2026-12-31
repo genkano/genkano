@@ -1,4 +1,4 @@
-use rusty_home_model::{DeviceId, Percent};
+use genkano_model::{DeviceId, Percent};
 use serde::Serialize;
 
 /// Un appareil physique. Un interrupteur à deux touches est un seul appareil
@@ -13,7 +13,7 @@ pub struct Node {
     pub product: Option<String>,
     /// L'avancement de la reconnaissance.
     pub progress: Progress,
-    /// Ce que Rusty Home en tire.
+    /// Ce que Genkano en tire.
     pub devices: Vec<DeviceId>,
     /// Ce qui demande de l'attention.
     pub health: Health,

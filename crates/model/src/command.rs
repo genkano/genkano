@@ -45,7 +45,7 @@ impl Command {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum CommandStatus {
-    /// Reçue par Rusty Home.
+    /// Reçue par Genkano.
     Requested,
     /// Envoyée à l'appareil.
     Sent,

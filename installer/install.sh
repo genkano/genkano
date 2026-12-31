@@ -1,10 +1,10 @@
 #!/bin/sh
-# Installe, met à jour et surveille Rusty Home.
+# Installe, met à jour et surveille Genkano.
 set -eu
 umask 022
 
-REPOSITORY=vtalbot/rusty-home
-API=${RUSTY_HOME_API:-https://api.github.com}
+REPOSITORY=Genkano/genkano
+API=${GENKANO_API:-https://api.github.com}
 
 # Le Node.js qui fait tourner Zigbee2MQTT et le serveur Matter, vérifié par son empreinte.
 NODE_VERSION=24.24.0
@@ -21,20 +21,19 @@ RUST_MINIMUM=1.100
 MQTT_PORT=18830
 # De même pour le serveur Matter d'une autre domotique, sur le port 5580.
 MATTER_PORT=18840
-OPT=/opt/rusty-home
-CONTROL=/usr/local/bin/rusty-homectl
-SERVICES="rusty-home-mqtt rusty-home-zigbee rusty-home-matter rusty-home"
+CONTROL=/usr/local/bin/genkanoctl
+OLD_CONTROL=/usr/local/bin/rusty-homectl
 KEPT_BACKUPS=3
 
-USAGE="Usage : rusty-homectl COMMANDE [options]   (ou sh installer/install.sh COMMANDE)
+USAGE="Usage : genkanoctl COMMANDE [options]   (ou sh installer/install.sh COMMANDE)
 
-  install                installe Rusty Home, ou applique de nouveaux réglages
+  install                installe Genkano, ou applique de nouveaux réglages
   check                  montre ce qui est présent et ce qui manque, sans rien changer
   update                 passe à la dernière version, et revient en arrière si elle ne démarre pas
   rollback               revient à la version d'avant la dernière mise à jour
   status                 version, services et adresse
   code                   code qui crée le premier compte
-  logs [SERVICE]         derniers messages (rusty-home, rusty-home-mqtt, rusty-home-zigbee ou rusty-home-matter)
+  logs [SERVICE]         derniers messages (genkano, genkano-mqtt, genkano-zigbee ou genkano-matter)
   start | stop | restart
   coordinator [PORT]     choisit la clé Zigbee, trouvée toute seule s'il n'y en a qu'une
   uninstall              retire tout sauf les données ; --purge les efface aussi
@@ -93,8 +92,22 @@ quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 
 # --- Système ------------------------------------------------------------------
 
+# Genkano s'est d'abord appelé Rusty Home. Une maison installée sous ce nom garde
+# ses dossiers et ses services : elle peut ainsi revenir à la version d'avant.
+find_name() {
+    ID=genkano
+    settings=/etc
+    [ "$(uname -s)" != Darwin ] || settings=/usr/local/etc
+    if [ ! -f "$settings/genkano/install.conf" ] && [ ! -d /opt/genkano/current ]; then
+        if [ -f "$settings/rusty-home/install.conf" ] || [ -d /opt/rusty-home/current ]; then ID=rusty-home; fi
+    fi
+    OPT=/opt/$ID
+    SERVICES="$ID-mqtt $ID-zigbee $ID-matter $ID"
+}
+
 detect_system() {
     PATH=$PATH:/usr/local/sbin:/usr/sbin:/sbin
+    find_name
     ARCH=$(uname -m)
     case $ARCH in
         x86_64 | amd64) ARCH=x64 ;;
@@ -109,7 +122,7 @@ detect_system() {
     SETTINGS=$ETC/install.conf
     BACKUPS=$VAR/sauvegardes
     UPDATES=$VAR/mises-a-jour
-    SYSFS=${RUSTY_HOME_SYSFS:-/sys}
+    SYSFS=${GENKANO_SYSFS:-/sys}
     MQTT_CONFIG=$ETC
 }
 
@@ -121,11 +134,11 @@ detect_linux() {
     if [ "$(getconf LONG_BIT 2>/dev/null || echo 64)" = 32 ]; then
         die "$SYSTEM est en 32 bits. Installer la version 64 bits du système."
     fi
-    ETC=/etc/rusty-home
-    VAR=/var/lib/rusty-home
-    SERVER_USER=rusty-home
-    ZIGBEE_USER=rusty-home-mqtt
-    MATTER_USER=rusty-home-matter
+    ETC=/etc/$ID
+    VAR=/var/lib/$ID
+    SERVER_USER=$ID
+    ZIGBEE_USER=$ID-mqtt
+    MATTER_USER=$ID-matter
     if [ -d /run/systemd/system ]; then
         INIT=systemd
     elif has openrc-run && has rc-service; then
@@ -147,16 +160,16 @@ detect_linux() {
 detect_macos() {
     OS=macos
     SYSTEM="macOS $(sw_vers -productVersion)"
-    ETC=/usr/local/etc/rusty-home
-    VAR=/usr/local/var/rusty-home
+    ETC=/usr/local/etc/$ID
+    VAR=/usr/local/var/$ID
     INIT=launchd
     PATH=$PATH:/opt/homebrew/bin:/opt/homebrew/sbin:/opt/homebrew/opt/mosquitto/sbin:/usr/local/opt/mosquitto/sbin
     MANAGER=
     ! has brew || MANAGER=brew
     # Homebrew refuse root : les services tournent sous le compte qui installe.
     SERVER_USER=${SUDO_USER:-$(id -un)}
-    [ ! -f /Library/LaunchDaemons/home.rusty-home.plist ] ||
-        SERVER_USER=$(/usr/libexec/PlistBuddy -c 'Print :UserName' /Library/LaunchDaemons/home.rusty-home.plist)
+    [ ! -f "/Library/LaunchDaemons/home.$ID.plist" ] ||
+        SERVER_USER=$(/usr/libexec/PlistBuddy -c 'Print :UserName' "/Library/LaunchDaemons/home.$ID.plist")
     ZIGBEE_USER=$SERVER_USER
     MATTER_USER=$SERVER_USER
 }
@@ -165,7 +178,7 @@ need_root() {
     [ "$(id -u)" -ne 0 ] || return 0
     has sudo || die "relancer cette commande en tant que root"
     kept=
-    for name in GITHUB_TOKEN MQTT_USERNAME MQTT_PASSWORD RUSTY_HOME_API; do
+    for name in GITHUB_TOKEN MQTT_USERNAME MQTT_PASSWORD GENKANO_API; do
         eval "[ -z \"\${$name:-}\" ] || kept=\$kept,$name"
     done
     exec sudo ${kept:+"--preserve-env=${kept#,}"} sh "$0" "$@"
@@ -230,17 +243,17 @@ write_update_watch() {
     mkdir -p "$UPDATES/request"
     chown "$SERVER_USER" "$UPDATES/request"
     chmod 700 "$UPDATES/request"
-    cat >/etc/systemd/system/rusty-home-update.service <<EOF
+    cat >"/etc/systemd/system/$ID-update.service" <<EOF
 [Unit]
-Description=Mise à jour de Rusty Home demandée dans l'interface
+Description=Mise à jour de Genkano demandée dans l'interface
 
 [Service]
 Type=oneshot
 ExecStart=/bin/sh $CONTROL requested
 EOF
-    cat >/etc/systemd/system/rusty-home-update.path <<EOF
+    cat >"/etc/systemd/system/$ID-update.path" <<EOF
 [Unit]
-Description=Demandes de mise à jour de Rusty Home
+Description=Demandes de mise à jour de Genkano
 
 [Path]
 PathExists=$UPDATES/request/wanted
@@ -252,9 +265,9 @@ EOF
 }
 
 remove_update_watch() {
-    [ "$INIT" = systemd ] && [ -f /etc/systemd/system/rusty-home-update.path ] || return 0
-    systemctl disable --quiet --now rusty-home-update.path
-    rm -f /etc/systemd/system/rusty-home-update.path /etc/systemd/system/rusty-home-update.service
+    [ "$INIT" = systemd ] && [ -f "/etc/systemd/system/$ID-update.path" ] || return 0
+    systemctl disable --quiet --now "$ID-update.path"
+    rm -f "/etc/systemd/system/$ID-update.path" "/etc/systemd/system/$ID-update.service"
     systemctl daemon-reload
 }
 
@@ -465,7 +478,7 @@ parse_options() {
             --no-zigbee) [ "$MODE" = esphome ] || MODE=matter ;;
             --archive) ARCHIVE=$2; shift ;;
             # Options internes : la mise à jour confie la suite à la nouvelle version.
-            # Leurs noms français viennent de la première version de rusty-homectl.
+            # Leurs noms français viennent de la première version de genkanoctl.
             --package | --paquet) PACKAGE=$2; shift ;;
             --published) CHECKOUT= ;;
             --if-newer | --si-nouveau) ONLY_IF_NEWER=1 ;;
@@ -632,9 +645,9 @@ check_dependencies() {
             require node nodejs
             require npm npm
         elif [ -x "$OPT/node/$NODE_VERSION/bin/node" ]; then
-            ok "Node.js $NODE_VERSION, réservé à Rusty Home"
+            ok "Node.js $NODE_VERSION, réservé à Genkano"
         else
-            todo "Node.js $NODE_VERSION, réservé à Rusty Home, à télécharger"
+            todo "Node.js $NODE_VERSION, réservé à Genkano, à télécharger"
         fi
     fi
     [ "$ORIGIN" = sources ] || return 0
@@ -712,7 +725,7 @@ check_machine() {
         [ "$MODE" != zigbee ] || ! foreign_zigbee2mqtt || die "un Zigbee2MQTT est déjà installé, et une clé Zigbee ne se partage pas.
 Pour l'utiliser, relancer avec --broker localhost:1883, et son compte dans MQTT_USERNAME et MQTT_PASSWORD."
     fi
-    [ "$MATTER" != local ] || service_known rusty-home-matter || ! port_used "$MATTER_PORT" ||
+    [ "$MATTER" != local ] || service_known "$ID-matter" || ! port_used "$MATTER_PORT" ||
         die "le port $MATTER_PORT est déjà utilisé"
 }
 
@@ -743,7 +756,7 @@ describe_plan() {
             if [ -n "$COORDINATOR" ]; then
                 ok "clé Zigbee : $COORDINATOR${ADAPTER:+, de type $ADAPTER}"
             else
-                note "aucune clé Zigbee choisie : Zigbee2MQTT attendra « rusty-homectl coordinator »"
+                note "aucune clé Zigbee choisie : Zigbee2MQTT attendra « genkanoctl coordinator »"
             fi
             ;;
     esac
@@ -820,11 +833,11 @@ asset_url() {
 }
 
 fetch_release() {
-    archive=rusty-home-$OS-$ARCH.tar.gz
+    archive=genkano-$OS-$ARCH.tar.gz
     url=$(asset_url "$archive")
     sums=$(asset_url SHA256SUMS)
     [ -n "$url" ] && [ -n "$sums" ] || die "la version $RELEASE n'a pas d'archive pour cette machine ($OS-$ARCH)"
-    say "Téléchargement de Rusty Home $RELEASE"
+    say "Téléchargement de Genkano $RELEASE"
     github "$url" application/octet-stream "$WORK/$archive"
     github "$sums" application/octet-stream "$WORK/SHA256SUMS"
     expected=$(awk -v name="$archive" '$2 == name { print $1 }' "$WORK/SHA256SUMS")
@@ -836,8 +849,8 @@ fetch_release() {
 unpack() {
     mkdir -p "$WORK/archive"
     tar -xzf "$1" -C "$WORK/archive"
-    PACKAGE=$WORK/archive/rusty-home
-    [ -f "$PACKAGE/VERSION" ] && [ -f "$PACKAGE/rusty-home" ] || die "ce n'est pas une archive de Rusty Home : $1"
+    PACKAGE=$WORK/archive/genkano
+    [ -f "$PACKAGE/VERSION" ] && [ -f "$PACKAGE/genkano" ] || die "ce n'est pas une archive de Genkano : $1"
 }
 
 build() {
@@ -865,7 +878,7 @@ build() {
     fi
     [ "$memory" -ge 1 ] || memory=1
     [ "$cores" -le "$memory" ] || cores=$memory
-    say "Compilation de Rusty Home, plusieurs minutes sur une petite machine"
+    say "Compilation de Genkano, plusieurs minutes sur une petite machine"
     # shellcheck disable=SC2016
     as_user "$builder" env "CARGO_BUILD_JOBS=$cores" "tools=$tools" "BUILD_RUST=$BUILD_RUST" sh -c '
         [ ! -f "$HOME/.cargo/env" ] || . "$HOME/.cargo/env"
@@ -875,7 +888,7 @@ build() {
         fi
         PATH=$tools/node/bin:$PATH exec sh "$0" --output "$1"
     ' "$CHECKOUT/installer/package.sh" "$CHECKOUT/target/paquet"
-    unpack "$CHECKOUT/target/paquet/rusty-home-$OS-$ARCH.tar.gz"
+    unpack "$CHECKOUT/target/paquet/genkano-$OS-$ARCH.tar.gz"
 }
 
 obtain_package() {
@@ -894,7 +907,7 @@ obtain_package() {
 # --- Mise en place ------------------------------------------------------------
 
 # Le profil AppArmor d'Ubuntu ne laisse Mosquitto lire que son dossier. D'autres
-# systèmes, comme openSUSE, ferment ce dossier au compte de Rusty Home.
+# systèmes, comme openSUSE, ferment ce dossier au compte de Genkano.
 choose_mqtt_folder() {
     [ "$OS" = linux ] || return 0
     [ -z "$(find /etc/mosquitto -prune -perm -005 2>/dev/null)" ] || MQTT_CONFIG=/etc/mosquitto
@@ -918,7 +931,7 @@ place_version() {
     cp -R "$PACKAGE/." "$NEW"
     chown -R 0:0 "$NEW"
     # Mieux vaut échouer ici que devant une maison arrêtée.
-    if ! "$NEW/rusty-home" --version >/dev/null; then
+    if ! "$NEW/genkano" --version >/dev/null; then
         rm -rf "$NEW"
         die "le programme ne fonctionne pas sur cette machine"
     fi
@@ -996,7 +1009,7 @@ write_configuration() {
     write_update_watch
     writable=$VAR/copies
     ! watches_updates || writable="$writable $UPDATES/request"
-    write_service rusty-home "Rusty Home" "$SERVER_USER" "$VAR/serveur" "${ZIGBEE_AFTER:-}" "$writable"
+    write_service "$ID" "Genkano" "$SERVER_USER" "$VAR/serveur" "${ZIGBEE_AFTER:-}" "$writable"
     if [ "$MODE" = zigbee ]; then
         write_mqtt
         write_zigbee
@@ -1010,7 +1023,7 @@ write_server_script() {
     password=
     case $MODE in
         zigbee)
-            username=rusty-home
+            username=$ID
             password=$LOCAL_PASSWORD
             set -- "$@" --zigbee2mqtt "127.0.0.1:$MQTT_PORT"
             ;;
@@ -1027,17 +1040,17 @@ write_server_script() {
         *) set -- "$@" --matter "$MATTER" ;;
     esac
     [ "$MODE" = simulation ] ||
-        set -- "$@" --data "$VAR/serveur/rusty-home.db" --backups "$VAR/copies" --code-file "$VAR/serveur/code"
+        set -- "$@" --data "$VAR/serveur/$ID.db" --backups "$VAR/copies" --code-file "$VAR/serveur/code"
     ! watches_updates || set -- "$@" --updates "$UPDATES"
-    file=$ETC/rusty-home.sh
+    file=$ETC/$ID.sh
     (
         umask 077
         {
-            say "# Écrit par rusty-homectl. Changer les réglages avec « rusty-homectl install »."
+            say "# Écrit par genkanoctl. Changer les réglages avec « genkanoctl install »."
             if [ -n "$username" ]; then
                 say "export MQTT_USERNAME=$(quote "$username") MQTT_PASSWORD=$(quote "$password")"
             fi
-            printf 'exec %s' "$OPT/current/rusty-home"
+            printf 'exec %s' "$OPT/current/genkano"
             for value in "$@"; do printf ' %s' "$(quote "$value")"; done
             echo
         } >"$file"
@@ -1048,23 +1061,23 @@ write_server_script() {
 write_mqtt() {
     group=$(group_of "$ZIGBEE_USER")
     mkdir -p "$MQTT_CONFIG"
-    cat >"$MQTT_CONFIG/rusty-home.conf" <<EOF
-# Écrit par rusty-homectl.
+    cat >"$MQTT_CONFIG/$ID.conf" <<EOF
+# Écrit par genkanoctl.
 listener $MQTT_PORT 127.0.0.1
 allow_anonymous false
-password_file $MQTT_CONFIG/rusty-home.passwd
+password_file $MQTT_CONFIG/$ID.passwd
 persistence false
 set_tcp_nodelay true
 log_dest stdout
 EOF
-    rm -f "$MQTT_CONFIG/rusty-home.passwd"
-    (umask 077 && echo "rusty-home:$LOCAL_PASSWORD" >"$MQTT_CONFIG/rusty-home.passwd")
+    rm -f "$MQTT_CONFIG/$ID.passwd"
+    (umask 077 && echo "$ID:$LOCAL_PASSWORD" >"$MQTT_CONFIG/$ID.passwd")
     # Remplace le mot de passe par son empreinte, sans le montrer dans la liste des programmes.
-    mosquitto_passwd -U "$MQTT_CONFIG/rusty-home.passwd"
+    mosquitto_passwd -U "$MQTT_CONFIG/$ID.passwd"
     # Mosquitto n'accepte ce fichier que s'il appartient au compte qui le lance.
-    chown "$ZIGBEE_USER:$group" "$MQTT_CONFIG/rusty-home.passwd"
-    say "exec $(command -v mosquitto) -c $MQTT_CONFIG/rusty-home.conf" >"$ETC/rusty-home-mqtt.sh"
-    write_service rusty-home-mqtt "Courtier MQTT de Rusty Home" "$ZIGBEE_USER" "$VAR/zigbee"
+    chown "$ZIGBEE_USER:$group" "$MQTT_CONFIG/$ID.passwd"
+    say "exec $(command -v mosquitto) -c $MQTT_CONFIG/$ID.conf" >"$ETC/$ID-mqtt.sh"
+    write_service "$ID-mqtt" "Courtier MQTT de Genkano" "$ZIGBEE_USER" "$VAR/zigbee"
 }
 
 write_zigbee() {
@@ -1099,7 +1112,7 @@ EOF
         )
         chown "$ZIGBEE_USER" "$configuration"
     fi
-    file=$ETC/rusty-home-zigbee.sh
+    file=$ETC/$ID-zigbee.sh
     # Sans réglage, Zigbee2MQTT garde le type de la clé précédente dans son fichier.
     if [ -z "$ADAPTER" ] && grep -q '^  adapter:' "$configuration"; then
         sed '/^serial:/,/^[^ ]/{/^  adapter:/d;}' "$configuration" >"$WORK/configuration.yaml"
@@ -1108,12 +1121,12 @@ EOF
     (
         umask 077
         cat >"$file" <<EOF
-# Écrit par rusty-homectl.
+# Écrit par genkanoctl.
 export NODE_ENV=production
 export ZIGBEE2MQTT_DATA=$VAR/zigbee
 export Z2M_ONBOARD_NO_SERVER=1
 export ZIGBEE2MQTT_CONFIG_MQTT_SERVER=mqtt://127.0.0.1:$MQTT_PORT
-export ZIGBEE2MQTT_CONFIG_MQTT_USER=rusty-home
+export ZIGBEE2MQTT_CONFIG_MQTT_USER=$ID
 export ZIGBEE2MQTT_CONFIG_MQTT_PASSWORD=$LOCAL_PASSWORD
 port=$(quote "$COORDINATOR")
 # Zigbee2MQTT ne reconnaît une clé que sous son vrai nom, comme /dev/ttyUSB0.
@@ -1125,21 +1138,21 @@ exec $OPT/current/node index.js
 EOF
     )
     private "$file" "$(group_of "$ZIGBEE_USER")"
-    write_service rusty-home-zigbee "Zigbee2MQTT de Rusty Home" "$ZIGBEE_USER" "$VAR/zigbee" rusty-home-mqtt
+    write_service "$ID-zigbee" "Zigbee2MQTT de Genkano" "$ZIGBEE_USER" "$VAR/zigbee" "$ID-mqtt"
 }
 
 # Ce serveur n'a pas de mot de passe : il n'écoute que cette machine.
 write_matter() {
-    file=$ETC/rusty-home-matter.sh
+    file=$ETC/$ID-matter.sh
     cat >"$file" <<EOF
-# Écrit par rusty-homectl.
+# Écrit par genkanoctl.
 export NODE_ENV=production
 cd $OPT/current/matter-server/node_modules/matter-server
 exec $OPT/current/node dist/esm/MatterServer.js --listen-address 127.0.0.1 --port $MATTER_PORT \\
-    --storage-path $VAR/matter --default-fabric-label "Rusty Home" --disable-dashboard --disable-ota --log-level notice
+    --storage-path $VAR/matter --default-fabric-label "Genkano" --disable-dashboard --disable-ota --log-level notice
 EOF
     private "$file" "$(group_of "$MATTER_USER")"
-    write_service rusty-home-matter "Serveur Matter de Rusty Home" "$MATTER_USER" "$VAR/matter"
+    write_service "$ID-matter" "Serveur Matter de Genkano" "$MATTER_USER" "$VAR/matter"
 }
 
 # --- Bascule ------------------------------------------------------------------
@@ -1148,14 +1161,14 @@ EOF
 zigbee_state() {
     readlink "$1/zigbee2mqtt" 2>/dev/null || true
     readlink "$1/node" 2>/dev/null || true
-    cat "$ETC/rusty-home-zigbee.sh" "$MQTT_CONFIG/rusty-home.conf" 2>/dev/null || true
+    cat "$ETC/$ID-zigbee.sh" "$MQTT_CONFIG/$ID.conf" 2>/dev/null || true
 }
 
 # matter_state DOSSIER : de même pour le serveur Matter.
 matter_state() {
     readlink "$1/matter-server" 2>/dev/null || true
     readlink "$1/node" 2>/dev/null || true
-    cat "$ETC/rusty-home-matter.sh" 2>/dev/null || true
+    cat "$ETC/$ID-matter.sh" 2>/dev/null || true
 }
 
 switch_to() {
@@ -1167,23 +1180,23 @@ switch_to() {
 
 start_all() {
     if [ "$MODE" = zigbee ]; then
-        if [ -n "$RESTART_ZIGBEE" ] || ! service_active rusty-home-mqtt; then
-            service_start rusty-home-mqtt
+        if [ -n "$RESTART_ZIGBEE" ] || ! service_active "$ID-mqtt"; then
+            service_start "$ID-mqtt"
         fi
-        if [ -n "$COORDINATOR" ] && { [ -n "$RESTART_ZIGBEE" ] || ! service_active rusty-home-zigbee; }; then
-            service_start rusty-home-zigbee
+        if [ -n "$COORDINATOR" ] && { [ -n "$RESTART_ZIGBEE" ] || ! service_active "$ID-zigbee"; }; then
+            service_start "$ID-zigbee"
         fi
     fi
-    if [ "$MATTER" = local ] && { [ -n "$RESTART_MATTER" ] || ! service_active rusty-home-matter; }; then
-        service_start rusty-home-matter
+    if [ "$MATTER" = local ] && { [ -n "$RESTART_MATTER" ] || ! service_active "$ID-matter"; }; then
+        service_start "$ID-matter"
     fi
-    service_start rusty-home
+    service_start "$ID"
 }
 
 # La dernière ligne de démarrage du journal, et le journal depuis cette ligne.
-zigbee_start_line() { service_log rusty-home-zigbee 500 2>/dev/null | grep 'Starting Zigbee2MQTT' | tail -n 1 || true; }
+zigbee_start_line() { service_log "$ID-zigbee" 500 2>/dev/null | grep 'Starting Zigbee2MQTT' | tail -n 1 || true; }
 zigbee_last_run() {
-    service_log rusty-home-zigbee 500 2>/dev/null |
+    service_log "$ID-zigbee" 500 2>/dev/null |
         awk '/Starting Zigbee2MQTT with/ { text = "" } { text = text $0 "\n" } END { printf "%s", text }'
 }
 
@@ -1218,12 +1231,12 @@ explain_zigbee() {
             say "    https://www.zigbee2mqtt.io/guide/adapters/emberznet.html"
             ;;
         *"USB adapter discovery error"*)
-            note "Zigbee2MQTT ne reconnaît pas cette clé. Donner son type : rusty-homectl coordinator $COORDINATOR --adapter TYPE"
+            note "Zigbee2MQTT ne reconnaît pas cette clé. Donner son type : genkanoctl coordinator $COORDINATOR --adapter TYPE"
             ;;
         *"ermission denied"*) note "le compte $ZIGBEE_USER n'a pas le droit d'ouvrir $COORDINATOR" ;;
         *) note "la clé Zigbee ne répond pas. La débrancher 30 secondes, puis la rebrancher. Si cela continue, vérifier son type avec --adapter." ;;
     esac
-    say "    Détails : rusty-homectl logs rusty-home-zigbee"
+    say "    Détails : genkanoctl logs $ID-zigbee"
 }
 
 # Attend que le serveur Matter écoute, ou dit pourquoi il n'y arrive pas.
@@ -1245,7 +1258,7 @@ explain_matter() {
     else
         note "le serveur Matter ne démarre pas : il lui faut IPv6, désactivé sur cette machine"
     fi
-    say "    Détails : rusty-homectl logs rusty-home-matter"
+    say "    Détails : genkanoctl logs $ID-matter"
 }
 
 # Le serveur répond-il ? Le certificat est le nôtre, et l'adresse est locale.
@@ -1265,7 +1278,7 @@ wait_healthy() {
     done
     # Un service qui redémarre en boucle peut répondre une fois.
     sleep 2
-    healthy && service_active rusty-home
+    healthy && service_active "$ID"
 }
 
 save_copy() {
@@ -1289,19 +1302,19 @@ restore_copy() {
 # roll_back RAISON : remet la version précédente, ses réglages et ses données.
 roll_back() {
     note "$1"
-    service_log rusty-home 15 >&2 || true
-    service_stop rusty-home
+    service_log "$ID" 15 >&2 || true
+    service_stop "$ID"
     if [ -z "$PREVIOUS" ]; then
-        service_remove rusty-home
+        service_remove "$ID"
         rm -f "$OPT/current"
         die "l'installation a échoué. Les messages ci-dessus disent pourquoi."
     fi
     step "Retour à la version précédente"
     if [ -n "$RESTART_ZIGBEE" ]; then
-        service_stop rusty-home-zigbee
-        service_stop rusty-home-mqtt
+        service_stop "$ID-zigbee"
+        service_stop "$ID-mqtt"
     fi
-    [ -z "$RESTART_MATTER" ] || service_stop rusty-home-matter
+    [ -z "$RESTART_MATTER" ] || service_stop "$ID-matter"
     switch_to "$PREVIOUS"
     restore_copy
     cp -p "$WORK/reglages/"* "$ETC/"
@@ -1312,7 +1325,7 @@ roll_back() {
     [ "$MODE" != zigbee ] || write_mqtt
     remove_unused_services
     start_all
-    wait_healthy || die "la version précédente ne répond pas non plus. Voir « rusty-homectl logs »."
+    wait_healthy || die "la version précédente ne répond pas non plus. Voir « genkanoctl logs »."
     rm -rf "$NEW"
     rm -rf "$COPY.partiel"
     die "$1. La version précédente est de nouveau en marche, avec ses données."
@@ -1320,14 +1333,14 @@ roll_back() {
 
 remove_unused_services() {
     if [ "$MODE" != zigbee ]; then
-        service_remove rusty-home-zigbee
-        service_remove rusty-home-mqtt
+        service_remove "$ID-zigbee"
+        service_remove "$ID-mqtt"
     fi
-    [ "$MATTER" = local ] || service_remove rusty-home-matter
+    [ "$MATTER" = local ] || service_remove "$ID-matter"
 }
 
 # Le format des données, écrit par SQLite au début du fichier.
-data_format() { od -An -tu1 -j60 -N4 "$1/rusty-home.db" 2>/dev/null | tr -d ' '; }
+data_format() { od -An -tu1 -j60 -N4 "$1/$ID.db" 2>/dev/null | tr -d ' '; }
 
 # Retient la version d'avant, sauf si seuls les réglages ont changé.
 remember_previous() {
@@ -1384,9 +1397,10 @@ prune() {
 cmd_install() {
     load_settings
     parse_options "$@"
-    if [ -e /usr/lib/systemd/system/rusty-home.service ]; then
-        die "Rusty Home est déjà installé par son paquet Debian. Le retirer d'abord : sudo apt remove rusty-home"
-    fi
+    for name in genkano rusty-home; do
+        [ ! -e "/usr/lib/systemd/system/$name.service" ] ||
+            die "Genkano est déjà installé par son paquet Debian. Le retirer d'abord : sudo apt remove $name"
+    done
     detect_origin
     # Une version identique ne vaut pas une coupure, sauf pour changer un réglage.
     if [ -n "$ONLY_IF_NEWER" ] && [ "$ORIGIN" = sources ]; then
@@ -1394,7 +1408,7 @@ cmd_install() {
         case $version in
             *.modifie) ;;
             "$(installed_version)")
-                say "Rusty Home est à jour : $version"
+                say "Genkano est à jour : $version"
                 return
                 ;;
         esac
@@ -1407,7 +1421,7 @@ cmd_install() {
     check_machine
     check_dependencies
     describe_plan
-    if [ ! -d "$OPT/current" ]; then confirm "Installer Rusty Home ?"; fi
+    if [ ! -d "$OPT/current" ]; then confirm "Installer Genkano ?"; fi
 
     if [ -n "$MISSING" ]; then
         step "Installation des dépendances"
@@ -1421,14 +1435,14 @@ cmd_install() {
                 ;;
         esac
     fi
-    step "Préparation de Rusty Home"
+    step "Préparation de Genkano"
     advance prepare
     obtain_package
     create_user "$SERVER_USER"
     [ "$MODE" != zigbee ] || create_user "$ZIGBEE_USER"
     [ "$MATTER" != local ] || create_user "$MATTER_USER"
     place_version
-    ok "Rusty Home $VERSION"
+    ok "Genkano $VERSION"
 
     step "Démarrage"
     PREVIOUS=$(readlink "$OPT/current" 2>/dev/null || true)
@@ -1441,19 +1455,19 @@ cmd_install() {
     mkdir "$WORK/reglages"
     [ -z "$PREVIOUS" ] || cp -p "$ETC"/* "$WORK/reglages/"
     ZIGBEE_AFTER=
-    [ "$MODE" != zigbee ] || ZIGBEE_AFTER=rusty-home-mqtt
+    [ "$MODE" != zigbee ] || ZIGBEE_AFTER=$ID-mqtt
     write_configuration
     [ "$MODE" != zigbee ] || [ -z "$COORDINATOR" ] || allow_coordinator
-    [ -z "$PREVIOUS" ] || service_stop rusty-home
+    [ -z "$PREVIOUS" ] || service_stop "$ID"
     # Le réseau Zigbee reste en marche quand rien ne change pour lui.
     if [ "$before" != "$(zigbee_state "$NEW")" ]; then
         RESTART_ZIGBEE=1
-        service_stop rusty-home-zigbee
-        service_stop rusty-home-mqtt
+        service_stop "$ID-zigbee"
+        service_stop "$ID-mqtt"
     fi
     if [ "$matter_before" != "$(matter_state "$NEW")" ]; then
         RESTART_MATTER=1
-        service_stop rusty-home-matter
+        service_stop "$ID-matter"
     fi
     advance backup
     [ -z "$PREVIOUS" ] || save_copy || roll_back "la sauvegarde a échoué"
@@ -1464,18 +1478,20 @@ cmd_install() {
     remove_unused_services
     mkdir -p "$(dirname "$CONTROL")"
     ln -sf "$OPT/current/install.sh" "$CONTROL"
-    [ ! -f /etc/systemd/system/rusty-home-update.path ] || systemctl enable --quiet --now rusty-home-update.path
+    # L'ancienne commande reste, pour les habitudes et les scripts.
+    [ "$ID" = genkano ] || ln -sf "$OPT/current/install.sh" "$OLD_CONTROL"
+    [ ! -f "/etc/systemd/system/$ID-update.path" ] || systemctl enable --quiet --now "$ID-update.path"
     remember_previous
     prune
-    ok "Rusty Home répond"
+    ok "Genkano répond"
     if [ "$MODE" = zigbee ] && [ -n "$COORDINATOR" ] && [ -n "$RESTART_ZIGBEE" ]; then explain_zigbee "$line_before"; fi
     [ "$MATTER" != local ] || [ -z "$RESTART_MATTER" ] || explain_matter
-    step "Rusty Home $VERSION est en marche"
+    step "Genkano $VERSION est en marche"
     show_access
     warn_firewall
     [ "$MODE" != zigbee ] || [ -n "$COORDINATOR" ] ||
-        note "brancher la clé Zigbee, puis lancer « rusty-homectl coordinator »"
-    say "  Pour la suite : rusty-homectl help"
+        note "brancher la clé Zigbee, puis lancer « genkanoctl coordinator »"
+    say "  Pour la suite : genkanoctl help"
 }
 
 # Télécharge la version publiée, puis lui confie l'installation : un script lu
@@ -1506,13 +1522,13 @@ cmd_check() {
     describe_plan
     # Sans être root, la clé montrée est celle qui est branchée, pas celle des réglages.
     if [ "$MODE" = zigbee ] && [ -n "$COORDINATOR" ] &&
-        service_known rusty-home-zigbee && ! service_active rusty-home-zigbee; then
-        note "Zigbee2MQTT est arrêté. Pour mettre cette clé en service : rusty-homectl coordinator"
+        service_known "$ID-zigbee" && ! service_active "$ID-zigbee"; then
+        note "Zigbee2MQTT est arrêté. Pour mettre cette clé en service : genkanoctl coordinator"
     fi
 }
 
 cmd_update() {
-    [ -d "$OPT/current" ] || die "Rusty Home n'est pas installé"
+    [ -d "$OPT/current" ] || die "Genkano n'est pas installé"
     load_settings
     parse_options "$@"
     [ -z "$ARCHIVE" ] || exec_installer "$ARCHIVE"
@@ -1526,7 +1542,7 @@ cmd_update() {
     fi
     find_release
     if [ "$RELEASE" = "$(installed_version)" ]; then
-        say "Rusty Home est à jour : $RELEASE"
+        say "Genkano est à jour : $RELEASE"
         return
     fi
     advance download
@@ -1547,10 +1563,10 @@ cmd_rollback() {
     if [ "$MODE" = esphome ] && ! grep -q -- '--esphome' "$older/install.sh"; then
         die "la version précédente ne sait pas relier ESPHome, et cette maison n'a que lui"
     fi
-    question="Revenir à Rusty Home $(cat "$older/VERSION") ?"
+    question="Revenir à Genkano $(cat "$older/VERSION") ?"
     restores=
     if grep -q '^restores=1' "$UPDATES/previous" 2>/dev/null; then
-        [ -f "$kept/serveur/rusty-home.db" ] || die "la copie faite avant la mise à jour a disparu : $kept"
+        [ -f "$kept/serveur/$ID.db" ] || die "la copie faite avant la mise à jour a disparu : $kept"
         restores=1
         question="$question Elle ne lit pas les données actuelles : la maison redeviendra celle d'avant la mise à jour."
     fi
@@ -1561,23 +1577,23 @@ cmd_rollback() {
         PREVIOUS=$current
         RESTART_ZIGBEE=
         RESTART_MATTER=
-        service_stop rusty-home
-        save_copy || { service_start rusty-home; die "la sauvegarde a échoué, rien n'a changé"; }
+        service_stop "$ID"
+        save_copy || { service_start "$ID"; die "la sauvegarde a échoué, rien n'a changé"; }
         rm -rf "${VAR:?}/serveur"
         cp -Rp "$kept/serveur" "$VAR/serveur"
     fi
     if ! sh "$older/install.sh" install --yes --package "$older"; then
         if [ -n "$restores" ]; then
-            service_stop rusty-home
+            service_stop "$ID"
             restore_copy
-            service_start rusty-home
+            service_start "$ID"
         fi
-        die "la version précédente ne démarre pas. Rusty Home $(installed_version) est resté en place."
+        die "la version précédente ne démarre pas. Genkano $(installed_version) est resté en place."
     fi
     # Une version d'avant les demandes de l'interface ne les surveille pas.
     grep -q write_update_watch "$OPT/current/install.sh" 2>/dev/null || remove_update_watch
     if [ "$MATTER" = local ] && ! grep -q write_matter "$OPT/current/install.sh"; then
-        service_remove rusty-home-matter
+        service_remove "$ID-matter"
         note "cette version ne sait pas relier Matter. Son réseau est gardé : le remettre avec --matter après une mise à jour."
     fi
     forget_previous
@@ -1640,7 +1656,7 @@ show_access() {
     if [ -f "$VAR/serveur/code" ] && [ "$MODE" != simulation ]; then
         ok "Code du premier compte : $(cat "$VAR/serveur/code")"
     fi
-    certificate=$VAR/serveur/rusty-home.pem
+    certificate=$VAR/serveur/$ID.pem
     if [ "$scheme" = https ] && [ -f "$certificate" ] && has openssl; then
         say "  Le navigateur demandera une confirmation. Empreinte SHA-256 du certificat :"
         say "  $(openssl x509 -in "$certificate" -noout -fingerprint -sha256 | sed 's/.*=//')"
@@ -1650,16 +1666,16 @@ show_access() {
 warn_firewall() {
     case $HOST in 127.*) return ;; esac
     if has ufw && ufw status 2>/dev/null | grep -q '^Status: active'; then
-        note "le pare-feu est actif. Pour ouvrir Rusty Home au réseau local : sudo ufw allow $PORT/tcp"
+        note "le pare-feu est actif. Pour ouvrir Genkano au réseau local : sudo ufw allow $PORT/tcp"
     elif has firewall-cmd && firewall-cmd --quiet --state 2>/dev/null; then
-        note "le pare-feu est actif. Pour ouvrir Rusty Home au réseau local :"
+        note "le pare-feu est actif. Pour ouvrir Genkano au réseau local :"
         say "    sudo firewall-cmd --permanent --add-port=$PORT/tcp && sudo firewall-cmd --reload"
     fi
 }
 
 cmd_status() {
     installed
-    say "Rusty Home $(installed_version)"
+    say "Genkano $(installed_version)"
     for service in $SERVICES; do
         service_known "$service" || continue
         if service_active "$service"; then ok "$service en marche"; else note "$service arrêté"; fi
@@ -1669,7 +1685,7 @@ cmd_status() {
         if [ -n "$COORDINATOR" ]; then
             ok "clé Zigbee : $COORDINATOR"
         else
-            note "aucune clé Zigbee enregistrée : la brancher, puis lancer « rusty-homectl coordinator »"
+            note "aucune clé Zigbee enregistrée : la brancher, puis lancer « genkanoctl coordinator »"
         fi
     fi
     case $MATTER in
@@ -1681,13 +1697,15 @@ cmd_status() {
 }
 
 installed() {
-    [ -d "$OPT/current" ] || die "Rusty Home n'est pas installé"
+    [ -d "$OPT/current" ] || die "Genkano n'est pas installé"
     load_settings
     parse_options "$@"
 }
 
 cmd_log() {
-    service=${1:-rusty-home}
+    # Un ancien nom de service désigne le même qu'aujourd'hui, et l'inverse aussi.
+    service=${1:-$ID}
+    case $service in genkano*) service=$ID${service#genkano} ;; rusty-home*) service=$ID${service#rusty-home} ;; esac
     case " $SERVICES " in *" $service "*) ;; *) die "service inconnu : $service" ;; esac
     installed
     service_log "$service" 100
@@ -1698,16 +1716,16 @@ cmd_start() {
     RESTART_ZIGBEE=
     RESTART_MATTER=
     start_all
-    wait_healthy || die "Rusty Home ne répond pas. Voir « rusty-homectl logs »."
-    ok "Rusty Home est en marche"
+    wait_healthy || die "Genkano ne répond pas. Voir « genkanoctl logs »."
+    ok "Genkano est en marche"
 }
 
 cmd_stop() {
     installed
-    for service in rusty-home rusty-home-zigbee rusty-home-mqtt rusty-home-matter; do
+    for service in "$ID" "$ID-zigbee" "$ID-mqtt" "$ID-matter"; do
         ! service_known "$service" || service_stop "$service"
     done
-    ok "Rusty Home est arrêté jusqu'au prochain démarrage de la machine"
+    ok "Genkano est arrêté jusqu'au prochain démarrage de la machine"
 }
 
 cmd_coordinator() {
@@ -1727,10 +1745,10 @@ cmd_coordinator() {
     allow_coordinator
     ok "clé Zigbee : $COORDINATOR${ADAPTER:+, de type $ADAPTER}"
     line_before=$(zigbee_start_line)
-    service_stop rusty-home-zigbee
+    service_stop "$ID-zigbee"
     save_settings
     write_zigbee
-    service_start rusty-home-zigbee
+    service_start "$ID-zigbee"
     explain_zigbee "$line_before"
 }
 
@@ -1738,17 +1756,17 @@ cmd_uninstall() {
     load_settings
     parse_options "$@"
     if [ -n "$PURGE" ]; then
-        confirm "Retirer Rusty Home et effacer le plan, les comptes, l'historique et les réseaux Zigbee et Matter ?"
+        confirm "Retirer Genkano et effacer le plan, les comptes, l'historique et les réseaux Zigbee et Matter ?"
     else
-        confirm "Retirer Rusty Home ? Les données restent dans $VAR."
+        confirm "Retirer Genkano ? Les données restent dans $VAR."
     fi
     remove_update_watch
-    for service in rusty-home rusty-home-zigbee rusty-home-mqtt rusty-home-matter; do service_remove "$service"; done
+    for service in "$ID" "$ID-zigbee" "$ID-mqtt" "$ID-matter"; do service_remove "$service"; done
     rm -rf "$OPT"
-    rm -f "$CONTROL" "$UPDATES/previous" "$UPDATES/status"
+    rm -f "$CONTROL" "$OLD_CONTROL" "$UPDATES/previous" "$UPDATES/status"
     if [ -n "$PURGE" ]; then
         rm -rf "$VAR" "$ETC"
-        rm -f /etc/mosquitto/rusty-home.conf /etc/mosquitto/rusty-home.passwd
+        rm -f /etc/mosquitto/$ID.conf /etc/mosquitto/$ID.passwd
         if [ "$OS" = linux ]; then
             for user in "$SERVER_USER" "$ZIGBEE_USER" "$MATTER_USER"; do
                 if ! id "$user" >/dev/null 2>&1; then continue; fi
@@ -1756,7 +1774,7 @@ cmd_uninstall() {
             done
         fi
     fi
-    ok "Rusty Home est retiré. Les paquets installés, comme Mosquitto, restent."
+    ok "Genkano est retiré. Les paquets installés, comme Mosquitto, restent."
 }
 
 main() {
@@ -1774,7 +1792,7 @@ main() {
     elif [ "$command" != check ] && [ "$command" != help ] && [ "$command" != --help ]; then
         die "par un tube, seules « install » et « check » sont possibles"
     fi
-    # La première version de rusty-homectl lance celle-ci sous ce nom pour se mettre à jour.
+    # La première version de genkanoctl lance celle-ci sous ce nom pour se mettre à jour.
     [ "$command" != installer ] || command=install
     case $command in
         help | --help) say "$USAGE"; return ;;

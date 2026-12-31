@@ -94,8 +94,8 @@
 </script>
 
 <div class="shell">
-	<nav aria-label="Rusty Home">
-		<p class="brand">Rusty Home</p>
+	<nav aria-label="Genkano">
+		<p class="brand">Genkano</p>
 		{#each places as place, index (place.href)}
 			<Link
 				class={['place', { far: index >= SHORT }]}

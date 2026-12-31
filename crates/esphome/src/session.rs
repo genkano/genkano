@@ -11,7 +11,7 @@ pub const LOGIN_ANSWER: u32 = 4;
 /// Le numéro de la fiche de l'appareil, lue par [`identity`].
 pub const IDENTITY: u32 = DEVICE_INFO_ANSWER;
 
-/// La version de l'API que Rusty Home comprend.
+/// La version de l'API que Genkano comprend.
 const MAJOR: u32 = 1;
 const MINOR: u32 = 10;
 
@@ -20,7 +20,7 @@ pub type Message = (u32, Vec<u8>);
 
 /// Le premier message.
 pub fn hello() -> Message {
-    (1, Writer::default().text(1, "Rusty Home").number(2, MAJOR).number(3, MINOR).done())
+    (1, Writer::default().text(1, "Genkano").number(2, MAJOR).number(3, MINOR).done())
 }
 
 /// Demandé par les appareils d'avant 2026, même sans mot de passe.
@@ -28,7 +28,7 @@ pub fn login() -> Message {
     (3, Vec::new())
 }
 
-/// L'appareil parle une version de l'API que Rusty Home comprend.
+/// L'appareil parle une version de l'API que Genkano comprend.
 pub fn speaks_our_language(hello: &[u8]) -> bool {
     let fields = fields(hello).unwrap_or_default();
     fields.iter().find(|(field, _)| *field == 1).is_some_and(|(_, major)| major.number() == u64::from(MAJOR))
@@ -62,7 +62,7 @@ pub fn ping() -> Message {
     (PING, Vec::new())
 }
 
-/// Annonce à l'appareil que Rusty Home s'en va.
+/// Annonce à l'appareil que Genkano s'en va.
 pub fn goodbye() -> Message {
     (DISCONNECT, Vec::new())
 }

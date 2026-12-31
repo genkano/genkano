@@ -1,4 +1,4 @@
-use rusty_home_model::{Command, DeviceId, State};
+use genkano_model::{Command, DeviceId, State};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 

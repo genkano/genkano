@@ -1,7 +1,7 @@
 //! La santé d'un appareil du réseau : son silence, sa pile et son lien radio.
 
-use rusty_home_link::Health;
-use rusty_home_model::Percent;
+use genkano_link::Health;
+use genkano_model::Percent;
 use serde_json::{Map, Value};
 
 /// Sans contrôle par Zigbee2MQTT, un appareil est muet après ce silence. C'est

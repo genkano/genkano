@@ -68,7 +68,7 @@
 			: `${seconds} s`;
 </script>
 
-<svelte:head><title>{t('Appareils')} · Rusty Home</title></svelte:head>
+<svelte:head><title>{t('Appareils')} · Genkano</title></svelte:head>
 
 <main>
 	<PageHeader title={t('Appareils')} />

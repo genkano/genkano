@@ -1,5 +1,5 @@
 [package]
-name = "rusty-home-link"
+name = "genkano-link"
 description = "Ce que partagent les connexions aux appareils : changements, santé et suivi des commandes"
 version.workspace = true
 edition.workspace = true
@@ -9,7 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-rusty-home-model.workspace = true
+genkano-model.workspace = true
 serde.workspace = true
 
 [lints]

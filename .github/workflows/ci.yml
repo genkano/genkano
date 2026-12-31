@@ -50,7 +50,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: sudo apt-get update && sudo apt-get install -y mosquitto
       - run: sudo apparmor_parser -R /etc/apparmor.d/*mosquitto*
-      - run: cargo test --release --locked -p rusty-home-server --test performance -- --ignored --nocapture
+      - run: cargo test --release --locked -p genkano-server --test performance -- --ignored --nocapture
 
   arm64:
     name: Compilation ARM64

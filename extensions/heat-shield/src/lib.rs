@@ -1,6 +1,6 @@
 //! Ferme les volets les jours de forte chaleur, d'après la météo.
 
-use rusty_home_kit::{
+use genkano_kit::{
     Command, Device, Event, Extension, RequestFailure, Response, State, cards, extension, home, log, network, save,
     saved, wake_in,
 };

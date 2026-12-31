@@ -1,5 +1,5 @@
 #!/bin/sh
-# Compile Rusty Home et l'assemble en une archive prête à installer.
+# Compile Genkano et l'assemble en une archive prête à installer.
 set -eu
 
 usage="Usage : installer/package.sh [options]
@@ -50,9 +50,9 @@ npm --prefix ui run build
 
 echo "Compilation du serveur"
 if [ -n "$target" ]; then
-    cargo zigbuild --release --locked -p rusty-home-server --target "$target"
+    cargo zigbuild --release --locked -p genkano-server --target "$target"
 else
-    cargo build --release --locked -p rusty-home-server
+    cargo build --release --locked -p genkano-server
 fi
 
 echo "Compilation des extensions livrées"
@@ -62,9 +62,9 @@ cargo build --release --locked -p zigbee -p matter -p esphome -p automation -p e
 mkdir -p "$out"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-package=$work/rusty-home
+package=$work/genkano
 mkdir "$package"
-cp "target/${target:+$target/}release/rusty-home" "$package/rusty-home"
+cp "target/${target:+$target/}release/genkano" "$package/genkano"
 cp -R ui/build "$package/ui"
 mkdir "$package/extensions"
 for extension in zigbee matter esphome automation energy history; do
@@ -77,7 +77,10 @@ done
 cp LICENSE-MIT LICENSE-APACHE "$package/"
 node installer/notices.mjs "${target:-$(rustc -vV | sed -n 's/^host: //p')}" >"$package/NOTICES.txt"
 cp installer/install.sh "$package/install.sh"
-chmod 755 "$package/install.sh" "$package/rusty-home"
+chmod 755 "$package/install.sh" "$package/genkano"
 echo "$version" >"$package/VERSION"
-tar -czf "$out/rusty-home-$platform.tar.gz" -C "$work" rusty-home
-echo "Archive prête : $out/rusty-home-$platform.tar.gz ($version)"
+# Une maison installée sous le nom de Rusty Home cherche ces deux noms pour se mettre à jour.
+ln -s genkano "$package/rusty-home"
+ln -s genkano "$work/rusty-home"
+tar -czf "$out/genkano-$platform.tar.gz" -C "$work" genkano rusty-home
+echo "Archive prête : $out/genkano-$platform.tar.gz ($version)"

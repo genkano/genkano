@@ -13,9 +13,9 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, delete, get, post, put};
-use rusty_home_extension::{CardId, ExtensionId, MAX_PROGRAM, Settings};
-use rusty_home_link::{Code, Request, RequestError};
-use rusty_home_model::{Capability, Command, DeviceId, Plan};
+use genkano_extension::{CardId, ExtensionId, MAX_PROGRAM, Settings};
+use genkano_link::{Code, Request, RequestError};
+use genkano_model::{Capability, Command, DeviceId, Plan};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast::error::RecvError;
@@ -34,7 +34,9 @@ use crate::hub::{Hub, PlanRefused, Source, alive, rejected};
 use crate::store::{Store, StoreError};
 use crate::updates::{UpdateError, Updates, Wanted as WantedVersion};
 
-const COOKIE: &str = "rusty_home_session";
+const COOKIE: &str = "genkano_session";
+/// Le nom d'avant, encore lu : personne n'est déconnecté par le changement de nom.
+const OLD_COOKIE: &str = "rusty_home_session";
 /// La durée la plus longue que les navigateurs acceptent : 400 jours. Le serveur
 /// ferme lui-même une session inutilisée.
 const COOKIE_AGE: u32 = 400 * 24 * 60 * 60;
@@ -71,7 +73,7 @@ pub struct Api {
     pub accounts: Option<Arc<Accounts>>,
     /// Les copies de la maison. Une maison simulée n'en a pas.
     pub backups: Option<Arc<Backups>>,
-    /// Les mises à jour de Rusty Home.
+    /// Les mises à jour de Genkano.
     pub updates: Arc<Updates>,
     /// La connexion est chiffrée.
     pub encrypted: bool,
@@ -423,9 +425,12 @@ fn no_accounts() -> Refused {
 }
 
 fn token(headers: &HeaderMap) -> Option<Token> {
-    let cookies = headers.get_all(header::COOKIE).iter().filter_map(|value| value.to_str().ok());
-    let mut pairs = cookies.flat_map(|value| value.split(';')).filter_map(|pair| pair.trim().split_once('='));
-    pairs.find(|(name, _)| *name == COOKIE).map(|(_, value)| Token::received(value))
+    let value = |wanted: &str| {
+        let cookies = headers.get_all(header::COOKIE).iter().filter_map(|value| value.to_str().ok());
+        let mut pairs = cookies.flat_map(|value| value.split(';')).filter_map(|pair| pair.trim().split_once('='));
+        pairs.find(|(name, _)| *name == wanted).map(|(_, value)| Token::received(value))
+    };
+    value(COOKIE).or_else(|| value(OLD_COOKIE))
 }
 
 fn read<T: DeserializeOwned>(body: &[u8]) -> Result<T, Refused> {
@@ -916,7 +921,7 @@ async fn download_backup(
     let path = api.backups(request.headers()).await?.file(id?)?;
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let headers = [
-        (header::CONTENT_DISPOSITION, format!("attachment; filename=\"rusty-home-{name}\"")),
+        (header::CONTENT_DISPOSITION, format!("attachment; filename=\"genkano-{name}\"")),
         (header::CACHE_CONTROL, "no-store".into()),
     ];
     let file = ServeFile::new(&path).try_call(request).await.map_err(BackupError::from)?;
@@ -959,7 +964,7 @@ struct VersionChange {
     wanted: WantedVersion,
 }
 
-/// Rusty Home s'arrête et redémarre un peu après cette réponse.
+/// Genkano s'arrête et redémarre un peu après cette réponse.
 async fn change_version(State(api): State<Api>, headers: HeaderMap, body: Bytes) -> Result<StatusCode, Refused> {
     api.visitor(&headers).await?.admin()?;
     // Une maison simulée est ouverte à tous : personne n'y change le programme.
@@ -1245,7 +1250,9 @@ mod tests {
     fn the_session_is_found_among_the_cookies() {
         let mut headers = HeaderMap::new();
         assert!(token(&headers).is_none());
-        headers.insert(header::COOKIE, "a=1; rusty_home_session=abc; b=2".parse().unwrap());
+        headers.insert(header::COOKIE, "rusty_home_session=old; b=2".parse().unwrap());
+        assert_eq!(token(&headers).unwrap().as_str(), "old");
+        headers.insert(header::COOKIE, "rusty_home_session=old; genkano_session=abc; b=2".parse().unwrap());
         assert_eq!(token(&headers).unwrap().as_str(), "abc");
     }
 }

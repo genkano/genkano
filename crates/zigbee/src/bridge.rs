@@ -2,8 +2,8 @@
 
 use std::collections::BTreeMap;
 
-use rusty_home_link::{Network, Request, RequestError};
-use rusty_home_model::{Capability, Command, Device, DeviceId, Percent, State};
+use genkano_link::{Network, Request, RequestError};
+use genkano_model::{Capability, Command, Device, DeviceId, Percent, State};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use serde_json::{Map, Value};
@@ -477,7 +477,7 @@ impl Bridge {
 }
 
 fn transaction(id: u64) -> String {
-    format!("rusty-home-{id}")
+    format!("genkano-{id}")
 }
 
 /// Lit `{"state":"online"}`. Un message vide ou inconnu ne dit rien.
@@ -491,7 +491,7 @@ fn online(payload: &[u8]) -> Option<bool> {
 
 #[cfg(test)]
 mod tests {
-    use rusty_home_link::Progress;
+    use genkano_link::Progress;
 
     use super::*;
 
@@ -661,12 +661,12 @@ mod tests {
     fn the_network_opens_and_closes() {
         let mut bridge = ready();
         let out = bridge.request(7, &Request::Open(true), 0);
-        assert_eq!(published(&out), [("z/bridge/request/permit_join", r#"{"time":254,"transaction":"rusty-home-7"}"#)]);
+        assert_eq!(published(&out), [("z/bridge/request/permit_join", r#"{"time":254,"transaction":"genkano-7"}"#)]);
         let out = bridge.message("z/bridge/info", br#"{"permit_join":true,"permit_join_end":254000,"config":{}}"#, 5);
         assert_eq!(network(&out).unwrap().open_until_ms, Some(254_000));
         // Une autre interface a sa propre demande en cours.
         assert!(bridge.message("z/bridge/response/permit_join", br#"{"status":"ok","transaction":"7"}"#, 6).is_empty());
-        let answer = br#"{"status":"ok","data":{"time":254},"transaction":"rusty-home-7"}"#;
+        let answer = br#"{"status":"ok","data":{"time":254},"transaction":"genkano-7"}"#;
         assert_eq!(answers(&bridge.message("z/bridge/response/permit_join", answer, 6)), [(7, Ok(()))]);
         assert!(bridge.message("z/bridge/response/permit_join", answer, 7).is_empty());
         let out = bridge.message("z/bridge/info", br#"{"permit_join":false}"#, 8);
@@ -704,9 +704,9 @@ mod tests {
             assert_eq!(bridge.request(1, &request, 0), [Output::Answer(1, Err(error))]);
         }
         let out = bridge.request(2, &rename(LAMP, " salon/lustre "), 0);
-        let payload = r#"{"from":"0x0000000000000001","to":"salon/lustre","transaction":"rusty-home-2"}"#;
+        let payload = r#"{"from":"0x0000000000000001","to":"salon/lustre","transaction":"genkano-2"}"#;
         assert_eq!(published(&out), [("z/bridge/request/device/rename", payload)]);
-        let refused = br#"{"status":"error","error":"no","data":{},"transaction":"rusty-home-2"}"#;
+        let refused = br#"{"status":"error","error":"no","data":{},"transaction":"genkano-2"}"#;
         let out = bridge.message("z/bridge/response/device/rename", refused, 1);
         assert_eq!(answers(&out), [(2, Err(RequestError::Refused))]);
     }

@@ -140,7 +140,7 @@ async fn matter_devices_are_added_controlled_and_removed() {
 }
 
 /// Les deux appareils du vrai serveur, répétés. Le vrai serveur envoie aussi des
-/// réglages que Rusty Home n'utilise pas : ils sont imités par du texte.
+/// réglages que Genkano n'utilise pas : ils sont imités par du texte.
 fn large_home(copies: u64) -> Vec<Value> {
     let nodes: Vec<Value> = serde_json::from_str(include_str!("../../matter/tests/nodes.json")).unwrap();
     let copy = |copy: u64| {

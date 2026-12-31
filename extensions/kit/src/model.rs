@@ -1,7 +1,7 @@
-//! Du modèle de Rusty Home vers l'interface, pour les extensions qui l'utilisent.
+//! Du modèle de Genkano vers l'interface, pour les extensions qui l'utilisent.
 
-use rusty_home_link as link;
-use rusty_home_model as model;
+use genkano_link as link;
+use genkano_model as model;
 
 use crate::interface::{provider, types};
 

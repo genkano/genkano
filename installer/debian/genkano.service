@@ -1,0 +1,21 @@
+[Unit]
+Description=Genkano
+Documentation=https://github.com/Genkano/genkano
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+EnvironmentFile=/etc/default/genkano
+ExecStart=/usr/bin/genkano --interface /usr/lib/genkano/ui --extensions /usr/lib/genkano/extensions --data /var/lib/genkano/genkano.db --backups /var/lib/genkano/backups --code-file /var/lib/genkano/code $OPTIONS
+DynamicUser=yes
+StateDirectory=genkano
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/genkano
+Restart=always
+RestartSec=5
+UMask=0077
+ProtectHome=yes
+PrivateDevices=yes
+
+[Install]
+WantedBy=multi-user.target

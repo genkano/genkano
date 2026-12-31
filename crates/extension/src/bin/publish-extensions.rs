@@ -4,7 +4,7 @@ use std::fs;
 use std::path::Path;
 use std::process::ExitCode;
 
-use rusty_home_extension::{Offer, Runtime, publish};
+use genkano_extension::{Offer, Runtime, publish};
 
 const USAGE: &str = "Usage : publish-extensions CATALOGUE DOSSIER PROGRAMMES…
 

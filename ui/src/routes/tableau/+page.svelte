@@ -28,7 +28,7 @@
 	});
 </script>
 
-<svelte:head><title>{board?.name ?? t('Tableau')} · Rusty Home</title></svelte:head>
+<svelte:head><title>{board?.name ?? t('Tableau')} · Genkano</title></svelte:head>
 
 <main>
 	<PageHeader

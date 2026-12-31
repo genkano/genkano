@@ -1,6 +1,6 @@
 [package]
 name = "automation"
-description = "Les automatisations de Rusty Home"
+description = "Les automatisations de Genkano"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,8 +11,8 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 jiff.workspace = true
-rusty-home-automation.workspace = true
-rusty-home-kit.workspace = true
+genkano-automation.workspace = true
+genkano-kit.workspace = true
 serde_json.workspace = true
 
 [lints]

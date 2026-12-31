@@ -55,7 +55,7 @@
 	}
 </script>
 
-<svelte:head><title>{t('Automatisations')} · Rusty Home</title></svelte:head>
+<svelte:head><title>{t('Automatisations')} · Genkano</title></svelte:head>
 
 <main>
 	<div>

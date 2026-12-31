@@ -12,7 +12,7 @@ use support::{Folder, Running, http, open, read, wait_for};
 #[tokio::test]
 async fn the_program_restarts_with_the_chosen_copy() {
     let folder = Folder::new("copies");
-    let mut command = Command::new(env!("CARGO_BIN_EXE_rusty-home"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_genkano"));
     // Aucun courtier ne répond : la maison garde quand même son plan.
     command.args(["--address", "127.0.0.1:0", "--zigbee2mqtt", "127.0.0.1:1"]);
     command.arg("--data").arg(folder.0.join("maison.db"));

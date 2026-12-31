@@ -75,7 +75,7 @@ pub(crate) struct NewAccount {
 pub(crate) enum AccountError {
     #[error("Nom ou mot de passe incorrect.")]
     WrongPassword,
-    #[error("Code incorrect. Il s'affiche dans la fenêtre où Rusty Home a été lancé.")]
+    #[error("Code incorrect. Il s'affiche dans la fenêtre où Genkano a été lancé.")]
     WrongCode,
     #[error("Trop d'essais. Attends 30 secondes.")]
     TooManyAttempts,

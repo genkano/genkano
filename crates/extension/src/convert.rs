@@ -1,9 +1,9 @@
 //! Passe du modèle à l'interface des extensions, et retour. Le kit utilise aussi
 //! ce fichier, de l'autre côté de l'interface.
 
-use rusty_home_link as link;
-use rusty_home_model as model;
-use rusty_home_model::OutOfRange;
+use genkano_link as link;
+use genkano_model as model;
+use genkano_model::OutOfRange;
 
 use crate::interface::{provider, types};
 

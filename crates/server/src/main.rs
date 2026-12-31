@@ -1,4 +1,4 @@
-//! Lance Rusty Home.
+//! Lance Genkano.
 
 use std::error::Error;
 use std::io::{Read as _, Write as _};
@@ -10,7 +10,7 @@ use std::sync::Arc;
 use axum::serve::ListenerExt;
 use axum_server::accept::NoDelayAcceptor;
 use axum_server::tls_rustls::{RustlsAcceptor, RustlsConfig};
-use rusty_home_server::{
+use genkano_server::{
     Accounts, Address, Api, Backups, Broker, Certificate, Kept, MatterServer, STORE, Site, Store, Updates,
     back_up_nightly, compile, finish_restore, look_daily, look_in_store_daily, own_certificate, private_file, real,
     router, simulate,
@@ -19,7 +19,7 @@ use tokio::net::{TcpListener, TcpStream};
 
 /// Réservé au serveur, qui se lance ainsi pour compiler une extension.
 const COMPILE: &str = "--compile-extension";
-const USAGE: &str = "Usage : rusty-home [options]
+const USAGE: &str = "Usage : genkano [options]
 
   --zigbee2mqtt COURTIER   relie les appareils de ce courtier MQTT, « hôte » ou « hôte:port »
   --matter SERVEUR         relie les appareils de ce serveur Matter, « hôte » ou « hôte:port »
@@ -27,8 +27,8 @@ const USAGE: &str = "Usage : rusty-home [options]
                            (toujours possible avec l'une des deux options précédentes ;
                            sans aucune des trois, la maison est simulée)
   --address IP:PORT        adresse d'écoute (127.0.0.1:8420 par défaut)
-  --data FICHIER           sauvegarde du plan et des comptes (rusty-home.db par défaut, inutilisée si la maison est simulée)
-  --backups DOSSIER        copies de cette sauvegarde, une par nuit (rusty-home.backups à côté d'elle par défaut)
+  --data FICHIER           sauvegarde du plan et des comptes (genkano.db par défaut, inutilisée si la maison est simulée)
+  --backups DOSSIER        copies de cette sauvegarde, une par nuit (genkano.backups à côté d'elle par défaut)
   --certificate FICHIER    certificat PEM pour chiffrer la connexion, avec --key
   --key FICHIER            clé PEM de ce certificat
   --no-encryption          n'en crée pas un quand le serveur est ouvert au réseau
@@ -36,8 +36,8 @@ const USAGE: &str = "Usage : rusty-home [options]
   --extensions DOSSIER     extensions livrées, compilées (extensions/target/wasm32-wasip2/release par défaut)
   --code-file FICHIER      y écrit le code du premier compte au lieu de l'afficher,
                            pour un service dont l'affichage part dans le journal
-  --updates DOSSIER        où demander une mise à jour à rusty-homectl, qui écrit son résultat à côté
-  --store ADRESSE          magasin d'extensions, à la place de celui de Rusty Home
+  --updates DOSSIER        où demander une mise à jour à genkanoctl, qui écrit son résultat à côté
+  --store ADRESSE          magasin d'extensions, à la place de celui de Genkano
   --version                affiche la version
 
 Si le courtier demande un compte : variables MQTT_USERNAME et MQTT_PASSWORD.";
@@ -69,7 +69,7 @@ async fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     if args.iter().any(|arg| arg == "--version") {
-        println!("rusty-home {}", env!("CARGO_PKG_VERSION"));
+        println!("genkano {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
     if let [name, folder] = &args[..]
@@ -113,7 +113,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
         matter: None,
         esphome: false,
         address: SocketAddr::from(([127, 0, 0, 1], 8420)),
-        data: "rusty-home.db".into(),
+        data: "genkano.db".into(),
         backups: None,
         certificate: None,
         key: None,
@@ -170,6 +170,27 @@ fn store(text: &str) -> Result<String, String> {
     Ok(text.trim_end_matches('/').into())
 }
 
+/// Genkano s'est d'abord appelé Rusty Home. Dans un conteneur et un paquet
+/// Debian, le nom des fichiers a changé : ceux de la même maison sont repris.
+fn adopt_old_name(data: &Path) -> std::io::Result<bool> {
+    let old = data.with_file_name("rusty-home.db");
+    if data.file_name() != Some("genkano.db".as_ref()) || data.exists() || !old.exists() {
+        return Ok(false);
+    }
+    let folder = data.parent().filter(|folder| !folder.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    for entry in std::fs::read_dir(folder)? {
+        let name = entry?.file_name();
+        // La base en dernier : après une coupure, le lancement suivant reprend ici.
+        if let Some(rest) = name.to_str().and_then(|name| name.strip_prefix("rusty-home."))
+            && rest != "db"
+        {
+            std::fs::rename(folder.join(&name), folder.join(format!("genkano.{rest}")))?;
+        }
+    }
+    std::fs::rename(old, data)?;
+    Ok(true)
+}
+
 /// Crée au besoin un dossier où seul le serveur peut lire et écrire. Rend son
 /// chemin absolu.
 fn private_folder(path: &Path) -> std::io::Result<PathBuf> {
@@ -202,7 +223,7 @@ fn restart() -> ExitCode {
         };
         eprintln!("Erreur : redémarrage impossible ({error})");
     }
-    eprintln!("Relancer Rusty Home pour finir la restauration.");
+    eprintln!("Relancer Genkano pour finir la restauration.");
     ExitCode::FAILURE
 }
 
@@ -224,6 +245,9 @@ async fn run(options: Options) -> Result<End, Box<dyn Error>> {
     let (hub, accounts, backups) = if broker.is_none() && matter.is_none() && !options.esphome {
         (simulate(Site { shipped: options.extensions.clone(), store, ..Site::default() })?, None, None)
     } else {
+        if adopt_old_name(&options.data)? {
+            println!("La maison de Rusty Home est reprise par Genkano.");
+        }
         if finish_restore(&options.data)? {
             println!("La copie choisie est en place.");
         }
@@ -243,7 +267,7 @@ async fn run(options: Options) -> Result<End, Box<dyn Error>> {
     let certificate = certificate(&options, accounts.is_some())?;
 
     let scheme = if certificate.is_some() { "https" } else { "http" };
-    println!("Rusty Home est prêt : {scheme}://{address}");
+    println!("Genkano est prêt : {scheme}://{address}");
     if let Some(accounts) = &accounts {
         announce_code(accounts.setup_code().await?, options.code_file.as_deref())?;
     }
@@ -344,6 +368,28 @@ async fn stopped() -> std::io::Result<()> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_home_named_rusty_home_is_adopted_once() {
+        let folder = std::env::temp_dir().join(format!("genkano-{}-adopt", std::process::id()));
+        std::fs::create_dir_all(folder.join("rusty-home.backups")).unwrap();
+        for (name, text) in [("rusty-home.db", "old"), ("rusty-home.db-journal", "journal"), ("rusty-home.pem", "key")]
+        {
+            std::fs::write(folder.join(name), text).unwrap();
+        }
+        let data = folder.join("genkano.db");
+        assert!(!adopt_old_name(&folder.join("autre.db")).unwrap());
+        assert!(adopt_old_name(&data).unwrap());
+        for (name, text) in [("genkano.db", "old"), ("genkano.db-journal", "journal"), ("genkano.pem", "key")] {
+            assert_eq!(std::fs::read_to_string(folder.join(name)).unwrap(), text);
+        }
+        assert!(folder.join("genkano.backups").is_dir());
+        // Une maison déjà là n'est jamais remplacée.
+        std::fs::write(folder.join("rusty-home.db"), "other").unwrap();
+        assert!(!adopt_old_name(&data).unwrap());
+        assert_eq!(std::fs::read_to_string(&data).unwrap(), "old");
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
     fn parsed(args: &[&str]) -> Result<Options, String> {
         parse(&args.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>())
     }
@@ -367,7 +413,7 @@ mod tests {
 
     #[test]
     fn the_code_file_follows_the_code() {
-        let path = std::env::temp_dir().join(format!("rusty-home-{}-code", std::process::id()));
+        let path = std::env::temp_dir().join(format!("genkano-{}-code", std::process::id()));
         for code in ["ancien", "nouveau"] {
             announce_code(Some(code), Some(&path)).unwrap();
             assert_eq!(std::fs::read_to_string(&path).unwrap(), format!("{code}\n"));

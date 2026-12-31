@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt;
 
-use rusty_home_model::{
+use genkano_model::{
     Capability, Celsius, Color, Command, CommandId, CommandRecord, CommandStatus, DeviceId, DeviceStates, Event,
     EventKind, HeatingMode, Home, Percent, State, UnsupportedCapability, Watts,
 };

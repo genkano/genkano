@@ -6,15 +6,15 @@ use std::num::NonZeroU16;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use rusty_home_link::{Call, Closed, Commands, Health, Network, Node, Request, RequestError, Update};
-use rusty_home_model::{
+use genkano_link::{Call, Closed, Commands, Health, Network, Node, Request, RequestError, Update};
+use genkano_model::{
     Celsius, Command, CommandId, Device, DeviceId, DeviceStates, Event, EventKind, Percent, State, Thermostat,
 };
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::timeout;
 
 use crate::House;
-use crate::runtime::bindings::rusty_home::extension::{provider, types};
+use crate::runtime::bindings::genkano::extension::{provider, types};
 use crate::supervisor::Incoming;
 
 const MAX_DEVICES: usize = 2_000;
@@ -368,7 +368,7 @@ fn now_ms() -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use rusty_home_model::{Capability, CommandStatus};
+    use genkano_model::{Capability, CommandStatus};
 
     use std::ops::Range;
 

@@ -2,14 +2,14 @@
 
 use std::collections::BTreeMap;
 
-use rusty_home_model::Capability;
+use genkano_model::Capability;
 use serde::Serialize;
 use tokio::sync::oneshot;
 
 use crate::InvalidManifest;
 use crate::cards::clean;
 use crate::manifest::well_named;
-use crate::runtime::bindings::rusty_home::extension::{screens, types};
+use crate::runtime::bindings::genkano::extension::{screens, types};
 use screens::Refusal;
 
 const MAX_TEXT: usize = 200;

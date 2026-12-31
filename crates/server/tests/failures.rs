@@ -1,7 +1,7 @@
 //! Les pannes d'une vraie maison : courtier coupé, Zigbee2MQTT arrêté, appareil
 //! muet et coupure de courant.
 //!
-//! `cargo test -p rusty-home-server --test failures -- --ignored`, avec
+//! `cargo test -p genkano-server --test failures -- --ignored`, avec
 //! `mosquitto` installé.
 #![allow(clippy::unwrap_used)]
 
@@ -368,7 +368,7 @@ fn a_damaged_database_is_explained_and_kept() {
     let path = folder.0.join("maison.db");
     let damaged = "ceci n'est pas une base de données ".repeat(200);
     std::fs::write(&path, &damaged).unwrap();
-    let mut command = Command::new(env!("CARGO_BIN_EXE_rusty-home"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_genkano"));
     command.args(["--address", "127.0.0.1:0", "--zigbee2mqtt", "127.0.0.1:1", "--data"]).arg(&path);
     let mut server = Running(command.stdout(Stdio::null()).stderr(Stdio::piped()).spawn().unwrap());
     let deadline = Instant::now() + Duration::from_secs(10);

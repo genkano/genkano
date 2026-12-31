@@ -2,24 +2,24 @@
 
 use std::cell::Cell;
 
-use rusty_home::extension::automation;
-use rusty_home::extension::cards::{Button, Card, Line, Refusal as Hidden, show};
-use rusty_home::extension::clock::day_start;
-use rusty_home::extension::esphome;
-use rusty_home::extension::history::{self, energy, measures};
-use rusty_home::extension::home::{devices, place, send, states};
-use rusty_home::extension::host::{Level, log, save, saved, wake_in};
-use rusty_home::extension::matter;
-use rusty_home::extension::mqtt;
-use rusty_home::extension::network::{Method, Refusal, Request, fetch};
-use rusty_home::extension::provider;
-use rusty_home::extension::screens::{self, Arrangement, Content, Figure, Page, Section};
-use rusty_home::extension::types::{Capability, Command, Header, RequestFailure, State, Visit};
+use genkano::extension::automation;
+use genkano::extension::cards::{Button, Card, Line, Refusal as Hidden, show};
+use genkano::extension::clock::day_start;
+use genkano::extension::esphome;
+use genkano::extension::history::{self, energy, measures};
+use genkano::extension::home::{devices, place, send, states};
+use genkano::extension::host::{Level, log, save, saved, wake_in};
+use genkano::extension::matter;
+use genkano::extension::mqtt;
+use genkano::extension::network::{Method, Refusal, Request, fetch};
+use genkano::extension::provider;
+use genkano::extension::screens::{self, Arrangement, Content, Figure, Page, Section};
+use genkano::extension::types::{Capability, Command, Header, RequestFailure, State, Visit};
 
 wit_bindgen::generate!({ path: "../../wit" });
 
 /// Sa fiche, lue par l'hôte sans exécuter le programme.
-#[unsafe(link_section = "rusty-home:manifest")]
+#[unsafe(link_section = "genkano:manifest")]
 #[used]
 static MANIFEST: [u8; include_bytes!("../manifest.json").len()] = *include_bytes!("../manifest.json");
 
@@ -107,7 +107,7 @@ impl Guest for Trial {
                         send("lamp", Command::SetCoverPosition(0)),
                         send("answer", Command::SetBrightness(140)),
                     ];
-                    use rusty_home::extension::home::Refusal as R;
+                    use genkano::extension::home::Refusal as R;
                     let expected = [R::UnknownDevice, R::UnknownDevice, R::Unsupported, R::NotAllowed, R::InvalidValue];
                     answer(refused.iter().zip(expected).filter(|(got, wanted)| **got == Err(*wanted)).count());
                 }

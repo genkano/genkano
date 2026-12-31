@@ -16,7 +16,7 @@
 		['download', t('Télécharger la nouvelle version')],
 		['prepare', t('Préparer la nouvelle version')],
 		['backup', t('Copier la maison')],
-		['restart', t('Redémarrer Rusty Home')]
+		['restart', t('Redémarrer Genkano')]
 	];
 
 	const connection = getConnection();
@@ -86,7 +86,7 @@
 			const published = await read<Published>('updates/published');
 			if (versions.known) versions.known = { ...versions.known, published };
 		} catch {
-			problem = t('Rusty Home n’a pas pu joindre GitHub. Vérifie sa connexion à Internet.');
+			problem = t('Genkano n’a pas pu joindre GitHub. Vérifie sa connexion à Internet.');
 		}
 		searching = false;
 	}
@@ -100,7 +100,7 @@
 	}
 </script>
 
-<svelte:head><title>{t('Mises à jour')} · Rusty Home</title></svelte:head>
+<svelte:head><title>{t('Mises à jour')} · Genkano</title></svelte:head>
 
 <main>
 	<PageHeader title={t('Mises à jour')} />
@@ -109,9 +109,9 @@
 	{#if simulated}
 		<p>{t('La maison simulée ne se met pas à jour d’ici.')}</p>
 	{:else if connection.status !== 'connecting' && !admin}
-		<p>{t('Seul un administrateur peut mettre Rusty Home à jour.')}</p>
+		<p>{t('Seul un administrateur peut mettre Genkano à jour.')}</p>
 	{:else if unread && !known}
-		<p role="alert">{t('La version de Rusty Home n’a pas pu être lue.')}</p>
+		<p role="alert">{t('La version de Genkano n’a pas pu être lue.')}</p>
 	{:else if known}
 		{#if running}
 			<section class="card" aria-label={t('Avancement')} aria-live="polite">
@@ -135,7 +135,7 @@
 				</ol>
 				<p>
 					{away
-						? t('Rusty Home redémarre. Cette page revient toute seule.')
+						? t('Genkano redémarre. Cette page revient toute seule.')
 						: t(
 								'La maison reste en marche jusqu’au redémarrage. Si la nouvelle version ne démarre pas, l’ancienne revient avec ses données.'
 							)}
@@ -143,10 +143,10 @@
 			</section>
 		{:else}
 			<section class="card" aria-label={t('Version installée')}>
-				<h2>Rusty Home {known.version}</h2>
+				<h2>Genkano {known.version}</h2>
 				{#if watched && last?.state === 'failed'}
 					<p role="alert">
-						{t('Le changement de version a échoué. Rusty Home {version} est toujours en marche.', {
+						{t('Le changement de version a échoué. Genkano {version} est toujours en marche.', {
 							version: known.version
 						})}
 					</p>
@@ -154,7 +154,7 @@
 				{#if known.published?.newer}
 					<p>
 						<strong>
-							{t('Rusty Home {version} est disponible.', { version: known.published.version })}
+							{t('Genkano {version} est disponible.', { version: known.published.version })}
 						</strong>
 						<a href={known.published.page} target="_blank" rel="noreferrer">
 							{t('Ce qui change')}
@@ -163,27 +163,27 @@
 				{:else if known.published}
 					<p>{t('C’est la dernière version.')}</p>
 				{:else}
-					<p>{t('Rusty Home cherche une nouvelle version une fois par jour sur GitHub.')}</p>
+					<p>{t('Genkano cherche une nouvelle version une fois par jour sur GitHub.')}</p>
 				{/if}
 				{#if problem}<p role="alert">{problem}</p>{/if}
 
 				{#if known.published?.newer && !known.automatic}
 					<p>
 						{t(
-							'Cette installation se met à jour depuis sa machine : « sudo rusty-homectl update », la nouvelle image avec Docker, ou le nouveau paquet sous Debian.'
+							'Cette installation se met à jour depuis sa machine : « sudo genkanoctl update », la nouvelle image avec Docker, ou le nouveau paquet sous Debian.'
 						)}
 					</p>
 				{/if}
 				{#if asked === 'update' && known.published}
 					<p>
 						{t(
-							'La maison est d’abord copiée, puis Rusty Home redémarre. L’interface et les automatisations s’arrêtent quelques secondes.'
+							'La maison est d’abord copiée, puis Genkano redémarre. L’interface et les automatisations s’arrêtent quelques secondes.'
 						)}
 					</p>
 					<div class="gestures">
 						<Button
 							disabled={sending}
-							confirm={t('Installer Rusty Home {version} et redémarrer.', {
+							confirm={t('Installer Genkano {version} et redémarrer.', {
 								version: known.published.version
 							})}
 							onclick={() => change('update')}
@@ -210,7 +210,7 @@
 				<section class="card" aria-label={t('Version d’avant')}>
 					<h2>{t('Version d’avant')}</h2>
 					<p>
-						{t('Rusty Home {version} est gardé, au cas où la nouvelle version ne convient pas.', {
+						{t('Genkano {version} est gardé, au cas où la nouvelle version ne convient pas.', {
 							version: known.previous.version
 						})}
 						{#if known.previous.restores}
@@ -223,7 +223,7 @@
 						{#if asked === 'rollback'}
 							<Button
 								disabled={sending}
-								confirm={t('Revenir à Rusty Home {version} et redémarrer.', {
+								confirm={t('Revenir à Genkano {version} et redémarrer.', {
 									version: known.previous.version
 								})}
 								onclick={() => change('rollback')}

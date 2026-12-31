@@ -50,7 +50,7 @@ jobs:
               exit 1
           fi
       - run: >
-          cargo run --locked -p rusty-home-extension --bin publish-extensions --
+          cargo run --locked -p genkano-extension --bin publish-extensions --
           publie/catalog.json magasin extensions/target/wasm32-wasip2/release/*.wasm
       - uses: actions/upload-artifact@v7
         with:
@@ -74,12 +74,12 @@ jobs:
         with:
           name: magasin
           path: magasin
-      # Jamais « latest » : c'est là que l'installateur cherche Rusty Home.
+      # Jamais « latest » : c'est là que l'installateur cherche Genkano.
       - run: |
           if ! gh release view extensions >/dev/null 2>&1; then
               gh release create extensions --target "$GITHUB_SHA" --prerelease --latest=false \
                   --title "Magasin d'extensions" \
-                  --notes "Les extensions que Rusty Home installe depuis son magasin. Ce n'est pas une version de Rusty Home."
+                  --notes "Les extensions que Genkano installe depuis son magasin. Ce n'est pas une version de Genkano."
           fi
           # Le catalogue en dernier : il n'annonce que des programmes déjà là.
           find magasin -name '*.wasm' -exec gh release upload extensions --clobber {} +

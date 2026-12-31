@@ -1,6 +1,6 @@
 //! Les copies de la maison : une chaque nuit, d'autres à la demande.
 //!
-//! Une copie contient tout ce que garde Rusty Home, sauf les sessions ouvertes.
+//! Une copie contient tout ce que garde Genkano, sauf les sessions ouvertes.
 //! Elle n'est gardée qu'après une relecture complète. La restaurer prépare un
 //! fichier à côté des données, mis en place au démarrage suivant : une coupure
 //! de courant laisse ainsi soit l'ancienne maison, soit la nouvelle.
@@ -130,11 +130,11 @@ pub(crate) struct Listed {
 pub(crate) enum BackupError {
     #[error("Cette copie n'existe plus.")]
     Unknown,
-    #[error("Ce fichier n'est pas une copie de Rusty Home, ou il est abîmé.")]
+    #[error("Ce fichier n'est pas une copie de Genkano, ou il est abîmé.")]
     Invalid,
-    #[error("Cette copie vient d'une version plus récente de Rusty Home. Mets d'abord Rusty Home à jour.")]
+    #[error("Cette copie vient d'une version plus récente de Genkano. Mets d'abord Genkano à jour.")]
     Newer,
-    #[error("Ce fichier est trop gros pour une copie de Rusty Home.")]
+    #[error("Ce fichier est trop gros pour une copie de Genkano.")]
     TooBig,
     #[error("Le fichier n'est pas arrivé en entier.")]
     Incomplete,
@@ -528,7 +528,7 @@ pub async fn back_up_nightly(backups: Weak<Backups>) {
 
 #[cfg(test)]
 mod tests {
-    use rusty_home_model::Plan;
+    use genkano_model::Plan;
 
     use super::*;
 
@@ -536,7 +536,7 @@ mod tests {
 
     impl Folder {
         fn new(name: &str) -> Self {
-            let path = std::env::temp_dir().join(format!("rusty-home-{}-{name}", std::process::id()));
+            let path = std::env::temp_dir().join(format!("genkano-{}-{name}", std::process::id()));
             std::fs::create_dir_all(&path).unwrap();
             Self(path)
         }

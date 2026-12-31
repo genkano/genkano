@@ -125,7 +125,7 @@
 	}
 </script>
 
-<svelte:head><title>{t('Dessiner le plan')} · Rusty Home</title></svelte:head>
+<svelte:head><title>{t('Dessiner le plan')} · Genkano</title></svelte:head>
 
 <div class="top">
 	<PageHeader

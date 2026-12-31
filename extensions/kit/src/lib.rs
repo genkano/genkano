@@ -1,11 +1,11 @@
-//! Écrire une extension de Rusty Home en Rust.
+//! Écrire une extension de Genkano en Rust.
 //!
 //! Une extension est une valeur : [`Extension::start`] la crée, puis
 //! [`Extension::handle`] reçoit chaque évènement permis. La macro [`extension!`]
 //! la relie à la maison, avec sa fiche.
 //!
 //! ```
-//! use rusty_home_kit::{Event, Extension, State, home, log};
+//! use genkano_kit::{Event, Extension, State, home, log};
 //!
 //! struct Lamp;
 //!
@@ -27,7 +27,7 @@
 //! ```
 
 // Les chemins générés nomment ce crate, y compris ici.
-extern crate self as rusty_home_kit;
+extern crate self as genkano_kit;
 
 /// L'interface complète, générée depuis `crates/extension/wit/extension.wit`.
 #[allow(missing_docs, clippy::too_many_arguments)]
@@ -36,15 +36,15 @@ pub mod bindings {
         path: "../../crates/extension/wit",
         pub_export_macro: true,
         export_macro_name: "connect",
-        default_bindings_module: "rusty_home_kit::bindings",
-        runtime_path: "::rusty_home_kit::wit_bindgen::rt",
+        default_bindings_module: "genkano_kit::bindings",
+        runtime_path: "::genkano_kit::wit_bindgen::rt",
     });
 }
 
 #[doc(hidden)]
 pub use wit_bindgen;
 
-pub use bindings::rusty_home::extension::types::{
+pub use bindings::genkano::extension::types::{
     Answer, Ask, Capability, Color, Command, Device, EsphomeLink, EsphomeMessage, Event, Header, Heating, Linking,
     Message, Order, Press, Removal, Renaming, RequestFailure, Response, Room, Setting, State, StateChange, Tap, Visit,
     Wish,
@@ -53,7 +53,7 @@ pub use bindings::rusty_home::extension::types::{
 /// Le chemin que `convert.rs` attend, ici comme dans l'hôte.
 #[cfg(feature = "model")]
 mod interface {
-    pub(crate) use crate::bindings::rusty_home::extension::{provider, types};
+    pub(crate) use crate::bindings::genkano::extension::{provider, types};
 }
 
 #[cfg(feature = "model")]
@@ -65,7 +65,7 @@ mod model;
 /// Ce que l'extension montre. Un appui sur un bouton arrive dans
 /// [`Event::Tapped`](crate::Event::Tapped).
 pub mod cards {
-    pub use crate::bindings::rusty_home::extension::cards::{Button, Card, Line, Refusal, show};
+    pub use crate::bindings::genkano::extension::cards::{Button, Card, Line, Refusal, show};
 
     /// Une ligne simple. Un texte trop long est coupé.
     pub fn line(label: &str, value: &str) -> Line {
@@ -76,13 +76,13 @@ pub mod cards {
 
 /// La maison, limitée à ce qui a été accepté.
 pub mod home {
-    pub use crate::bindings::rusty_home::extension::home::{Coordinates, Refusal, devices, place, send, states};
+    pub use crate::bindings::genkano::extension::home::{Coordinates, Refusal, devices, place, send, states};
 }
 
 /// Le réseau, limité aux adresses de la fiche. Les réponses arrivent dans
 /// [`Event::Answered`](crate::Event::Answered).
 pub mod network {
-    pub use crate::bindings::rusty_home::extension::network::{Method, Refusal, Request, fetch};
+    pub use crate::bindings::genkano::extension::network::{Method, Refusal, Request, fetch};
 
     /// Demande une page et rend le numéro de la demande.
     pub fn get(url: &str) -> Result<u32, Refusal> {
@@ -94,7 +94,7 @@ pub mod network {
 /// [`Event::Ordered`](crate::Event::Ordered), et les demandes sur le réseau dans
 /// [`Event::Asked`](crate::Event::Asked).
 pub mod provider {
-    pub use crate::bindings::rusty_home::extension::provider::{
+    pub use crate::bindings::genkano::extension::provider::{
         Availability, Call, Failure, Health, Network, Node, Offered, Progress, Refusal, Report, Thermostat, answer,
         describe, failed, offer, reachable, sent, tell,
     };
@@ -104,43 +104,43 @@ pub mod provider {
 /// arrivent dans [`Event::Message`](crate::Event::Message), après
 /// [`Event::Broker`](crate::Event::Broker).
 pub mod mqtt {
-    pub use crate::bindings::rusty_home::extension::mqtt::{Refusal, publish, subscribe};
+    pub use crate::bindings::genkano::extension::mqtt::{Refusal, publish, subscribe};
 }
 
 /// Le serveur Matter de la maison. Ses messages arrivent dans
 /// [`Event::MatterMessage`](crate::Event::MatterMessage), après
 /// [`Event::Matter`](crate::Event::Matter).
 pub mod matter {
-    pub use crate::bindings::rusty_home::extension::matter::{Refusal, send};
+    pub use crate::bindings::genkano::extension::matter::{Refusal, send};
 }
 
 /// Les appareils ESPHome de la maison. Leur liste arrive dans
 /// [`Event::EsphomeBoards`](crate::Event::EsphomeBoards), puis leurs messages dans
 /// [`Event::EsphomeMessage`](crate::Event::EsphomeMessage).
 pub mod esphome {
-    pub use crate::bindings::rusty_home::extension::esphome::{Refusal, send};
+    pub use crate::bindings::genkano::extension::esphome::{Refusal, send};
 }
 
 /// Les automatisations de la maison, avec la permission `automation`. Les
 /// nouvelles arrivent dans [`Event::Automation`](crate::Event::Automation).
 pub mod automation {
-    pub use crate::bindings::rusty_home::extension::automation::{Refusal, tell, wake_in_ms};
+    pub use crate::bindings::genkano::extension::automation::{Refusal, tell, wake_in_ms};
 }
 
 /// Le passé des mesures, avec la permission `history`.
 pub mod history {
-    pub use crate::bindings::rusty_home::extension::history::{Point, Refusal, Used, energy, measures};
+    pub use crate::bindings::genkano::extension::history::{Point, Refusal, Used, energy, measures};
 }
 
 /// L'heure locale : WebAssembly ne connaît que l'heure universelle.
 pub mod clock {
-    pub use crate::bindings::rusty_home::extension::clock::{Moment, day_start, local};
+    pub use crate::bindings::genkano::extension::clock::{Moment, day_start, local};
 }
 
 /// Les écrans de la fiche. Chaque visite arrive dans
 /// [`Event::Visited`](crate::Event::Visited), et attend [`answer`](screens::answer).
 pub mod screens {
-    pub use crate::bindings::rusty_home::extension::screens::{
+    pub use crate::bindings::genkano::extension::screens::{
         Arrangement, Bar, Bars, Choice, Content, Control, Curve, Figure, LiveTotal, One, Page, Point, Ranking, Refusal,
         Removal, Section, Share, Steps, Unit, answer,
     };
@@ -187,9 +187,9 @@ pub mod screens {
     }
 }
 
-/// Le journal de Rusty Home.
+/// Le journal de Genkano.
 pub mod log {
-    use crate::bindings::rusty_home::extension::host::{Level, log};
+    use crate::bindings::genkano::extension::host::{Level, log};
 
     /// Écrit une information.
     pub fn info(message: &str) {
@@ -207,7 +207,7 @@ pub mod log {
     }
 }
 
-pub use bindings::rusty_home::extension::host::{save, saved, wake_in};
+pub use bindings::genkano::extension::host::{save, saved, wake_in};
 
 /// Une extension en marche.
 pub trait Extension: Sized {
@@ -228,7 +228,7 @@ macro_rules! extension {
         const _: () = {
             const WRITTEN: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/", $manifest));
 
-            #[cfg_attr(target_family = "wasm", unsafe(link_section = "rusty-home:manifest"))]
+            #[cfg_attr(target_family = "wasm", unsafe(link_section = "genkano:manifest"))]
             #[used]
             static MANIFEST: [u8; WRITTEN.len()] = *include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/", $manifest));
 

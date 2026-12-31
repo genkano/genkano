@@ -1,4 +1,4 @@
-# Rusty Home, Zigbee2MQTT et leur courtier MQTT, sur une machine Linux avec Docker.
+# Genkano, Zigbee2MQTT et leur courtier MQTT, sur une machine Linux avec Docker.
 #
 # 1. Trouver la clé Zigbee avec « ls /dev/serial/by-id/ », puis écrire dans un
 #    fichier .env à côté de celui-ci :
@@ -9,12 +9,14 @@
 #    Zigbee2MQTT ne devine pas ce type depuis un conteneur.
 # 2. docker compose up --detach
 # 3. Ouvrir https://ADRESSE-DE-LA-MACHINE:8420, avec le code du premier compte :
-#    docker compose logs rusty-home
-name: rusty-home
+#    docker compose logs genkano
+# Une maison lancée par l'ancien fichier de Rusty Home écrit ici « rusty-home »,
+# pour retrouver ses volumes.
+name: genkano
 
 services:
-  rusty-home:
-    image: ghcr.io/vtalbot/rusty-home:${VERSION:-latest}
+  genkano:
+    image: ghcr.io/genkano/genkano:${VERSION:-latest}
     command: ["--zigbee2mqtt", "mqtt"]
     restart: unless-stopped
     depends_on: [mqtt]

@@ -1,6 +1,6 @@
 //! Les demandes qui changent le réseau Matter.
 
-use rusty_home_link::Request;
+use genkano_link::Request;
 
 /// La place prévue par Matter pour un nom, en octets.
 const NAME_MAX: usize = 32;

@@ -1,7 +1,7 @@
 //! Les durées de l'écran, à l'heure de la personne, et leurs noms.
 
-use rusty_home_kit::clock::Moment;
-use rusty_home_kit::screens::Language;
+use genkano_kit::clock::Moment;
+use genkano_kit::screens::Language;
 
 pub(crate) const HOUR_S: i64 = 3600;
 const MONTHS: [&str; 12] = [

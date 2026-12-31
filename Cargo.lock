@@ -1026,6 +1026,136 @@ dependencies = [
 ]
 
 [[package]]
+name = "genkano-automation"
+version = "0.1.3"
+dependencies = [
+ "chrono",
+ "genkano-model",
+ "jiff",
+ "serde",
+ "serde_json",
+ "sunrise",
+ "thiserror",
+]
+
+[[package]]
+name = "genkano-esphome"
+version = "0.1.3"
+dependencies = [
+ "genkano-link",
+ "genkano-model",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "genkano-extension"
+version = "0.1.3"
+dependencies = [
+ "base64 0.23.1",
+ "futures-util",
+ "genkano-esphome",
+ "genkano-link",
+ "genkano-model",
+ "jiff",
+ "mdns-sd",
+ "rcgen",
+ "reqwest",
+ "ring",
+ "rumqttc",
+ "rustls",
+ "rustls-pki-types",
+ "serde",
+ "serde_json",
+ "snow",
+ "thiserror",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite 0.30.0",
+ "tracing",
+ "wasmparser",
+ "wasmtime",
+ "wasmtime-wasi",
+ "webpki-roots",
+]
+
+[[package]]
+name = "genkano-link"
+version = "0.1.3"
+dependencies = [
+ "genkano-model",
+ "serde",
+]
+
+[[package]]
+name = "genkano-matter"
+version = "0.1.3"
+dependencies = [
+ "genkano-link",
+ "genkano-model",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "genkano-model"
+version = "0.1.3"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "genkano-server"
+version = "0.1.3"
+dependencies = [
+ "argon2",
+ "axum",
+ "axum-server",
+ "futures-util",
+ "genkano-automation",
+ "genkano-esphome",
+ "genkano-extension",
+ "genkano-link",
+ "genkano-model",
+ "genkano-sim",
+ "getrandom 0.4.4",
+ "jiff",
+ "rcgen",
+ "rumqttc",
+ "rusqlite",
+ "rustls-pki-types",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "thiserror",
+ "tokio",
+ "tokio-tungstenite 0.30.0",
+ "tower-http 0.7.1",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "genkano-sim"
+version = "0.1.3"
+dependencies = [
+ "genkano-model",
+ "serde_json",
+]
+
+[[package]]
+name = "genkano-zigbee"
+version = "0.1.3"
+dependencies = [
+ "genkano-link",
+ "genkano-model",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "getrandom"
 version = "0.2.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2311,136 +2441,6 @@ name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
-
-[[package]]
-name = "rusty-home-automation"
-version = "0.1.3"
-dependencies = [
- "chrono",
- "jiff",
- "rusty-home-model",
- "serde",
- "serde_json",
- "sunrise",
- "thiserror",
-]
-
-[[package]]
-name = "rusty-home-esphome"
-version = "0.1.3"
-dependencies = [
- "rusty-home-link",
- "rusty-home-model",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "rusty-home-extension"
-version = "0.1.3"
-dependencies = [
- "base64 0.23.1",
- "futures-util",
- "jiff",
- "mdns-sd",
- "rcgen",
- "reqwest",
- "ring",
- "rumqttc",
- "rustls",
- "rustls-pki-types",
- "rusty-home-esphome",
- "rusty-home-link",
- "rusty-home-model",
- "serde",
- "serde_json",
- "snow",
- "thiserror",
- "tokio",
- "tokio-rustls",
- "tokio-tungstenite 0.30.0",
- "tracing",
- "wasmparser",
- "wasmtime",
- "wasmtime-wasi",
- "webpki-roots",
-]
-
-[[package]]
-name = "rusty-home-link"
-version = "0.1.3"
-dependencies = [
- "rusty-home-model",
- "serde",
-]
-
-[[package]]
-name = "rusty-home-matter"
-version = "0.1.3"
-dependencies = [
- "rusty-home-link",
- "rusty-home-model",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "rusty-home-model"
-version = "0.1.3"
-dependencies = [
- "serde",
- "serde_json",
- "thiserror",
-]
-
-[[package]]
-name = "rusty-home-server"
-version = "0.1.3"
-dependencies = [
- "argon2",
- "axum",
- "axum-server",
- "futures-util",
- "getrandom 0.4.4",
- "jiff",
- "rcgen",
- "rumqttc",
- "rusqlite",
- "rustls-pki-types",
- "rusty-home-automation",
- "rusty-home-esphome",
- "rusty-home-extension",
- "rusty-home-link",
- "rusty-home-model",
- "rusty-home-sim",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "thiserror",
- "tokio",
- "tokio-tungstenite 0.30.0",
- "tower-http 0.7.1",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "rusty-home-sim"
-version = "0.1.3"
-dependencies = [
- "rusty-home-model",
- "serde_json",
-]
-
-[[package]]
-name = "rusty-home-zigbee"
-version = "0.1.3"
-dependencies = [
- "rusty-home-link",
- "rusty-home-model",
- "serde",
- "serde_json",
-]
 
 [[package]]
 name = "ryu"

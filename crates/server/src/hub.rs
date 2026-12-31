@@ -5,12 +5,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use axum::extract::ws::Utf8Bytes;
-use rusty_home_automation::{
-    Automation, AutomationId, Known, News, Origin, Pending, Place, Scene, SceneId, Surroundings,
-};
-use rusty_home_extension::ExtensionId;
-use rusty_home_link::{Network, Node, Update};
-use rusty_home_model::{
+use genkano_automation::{Automation, AutomationId, Known, News, Origin, Pending, Place, Scene, SceneId, Surroundings};
+use genkano_extension::ExtensionId;
+use genkano_link::{Network, Node, Update};
+use genkano_model::{
     Command, CommandId, CommandStatus, Device, DeviceId, DeviceStates, Event, EventKind, Home, Plan, State, Theme,
 };
 use serde::Serialize;
@@ -643,7 +641,7 @@ fn encode(message: &Message<'_>) -> Utf8Bytes {
 
 #[cfg(test)]
 mod tests {
-    use rusty_home_model::{Capability, Floor, FloorId, Placement, Position, Rect, Room, RoomId};
+    use genkano_model::{Capability, Floor, FloorId, Placement, Position, Rect, Room, RoomId};
     use serde_json::{Value, json};
 
     use super::*;
@@ -700,7 +698,7 @@ mod tests {
     #[test]
     fn only_current_measures_are_recorded() {
         let (hub, _commands) = hub();
-        let warm = State::Temperature(rusty_home_model::Celsius::new(214).unwrap());
+        let warm = State::Temperature(genkano_model::Celsius::new(214).unwrap());
         hub.apply(&Source::Zigbee, event("a", EventKind::StateChanged(warm)));
         hub.apply(&Source::Zigbee, event("a", EventKind::StateChanged(State::Power(true))));
         hub.apply(&Source::Zigbee, event("b", EventKind::StateChanged(warm)));
@@ -797,7 +795,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_plan_survives_a_restart() {
-        let path = std::env::temp_dir().join(format!("rusty-home-{}-plan.db", std::process::id()));
+        let path = std::env::temp_dir().join(format!("genkano-{}-plan.db", std::process::id()));
         let open = || Hub::real(Arc::new(Store::open(&path).unwrap()), Site::default()).unwrap().0;
         let hub = open();
         hub.set_plan(0, plan("bureau", "a")).await.unwrap();

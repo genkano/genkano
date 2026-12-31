@@ -34,4 +34,4 @@ jobs:
         with:
           node-version: 24
       - run: sh installer/package.sh
-      - run: sudo sh installer/test.sh target/paquet/rusty-home-*.tar.gz
+      - run: sudo sh installer/test.sh target/paquet/genkano-*.tar.gz

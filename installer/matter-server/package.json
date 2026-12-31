@@ -1,6 +1,6 @@
 {
-  "name": "rusty-home-matter-server",
-  "description": "La version de matterjs-server installée avec Rusty Home",
+  "name": "genkano-matter-server",
+  "description": "La version de matterjs-server installée avec Genkano",
   "private": true,
   "dependencies": {
     "matter-server": "1.6.2"

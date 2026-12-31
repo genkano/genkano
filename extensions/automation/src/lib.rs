@@ -1,12 +1,12 @@
-//! Les automatisations de Rusty Home. Cette extension est livrée avec lui.
+//! Les automatisations de Genkano. Cette extension est livrée avec lui.
 //!
 //! Le moteur est dans `crates/automation`, sans horloge ni WebAssembly : ce
 //! fichier lui donne l'heure et le relie à la maison.
 
 use std::time::Instant;
 
-use rusty_home_automation::{News, Now, Output, Pilot};
-use rusty_home_kit::{Event, Extension, automation, extension, log};
+use genkano_automation::{News, Now, Output, Pilot};
+use genkano_kit::{Event, Extension, automation, extension, log};
 
 struct Automations {
     pilot: Pilot,

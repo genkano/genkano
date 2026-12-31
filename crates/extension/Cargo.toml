@@ -1,5 +1,5 @@
 [package]
-name = "rusty-home-extension"
+name = "genkano-extension"
 description = "Exécute les extensions WebAssembly, isolées de la maison"
 version.workspace = true
 edition.workspace = true
@@ -17,9 +17,9 @@ reqwest.workspace = true
 ring.workspace = true
 rustls.workspace = true
 rumqttc.workspace = true
-rusty-home-esphome.workspace = true
-rusty-home-link.workspace = true
-rusty-home-model.workspace = true
+genkano-esphome.workspace = true
+genkano-link.workspace = true
+genkano-model.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 snow.workspace = true

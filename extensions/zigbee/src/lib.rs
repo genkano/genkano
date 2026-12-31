@@ -1,14 +1,14 @@
-//! Les appareils Zigbee de Rusty Home. Cette extension est livrée avec lui.
+//! Les appareils Zigbee de Genkano. Cette extension est livrée avec lui.
 //!
 //! Tout ce qui comprend Zigbee2MQTT est dans `crates/zigbee`, sans réseau ni
 //! WebAssembly : ce fichier le relie à la maison.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rusty_home_kit::provider::{self, Availability, Report};
-use rusty_home_kit::{Ask, Event, Extension, Message, Order, Press, StateChange, extension, log, mqtt, wake_in};
-use rusty_home_model::DeviceId;
-use rusty_home_zigbee::{Bridge, Output};
+use genkano_kit::provider::{self, Availability, Report};
+use genkano_kit::{Ask, Event, Extension, Message, Order, Press, StateChange, extension, log, mqtt, wake_in};
+use genkano_model::DeviceId;
+use genkano_zigbee::{Bridge, Output};
 
 /// Le réglage `base_topic` de Zigbee2MQTT. La fiche ne permet que ces sujets.
 const BASE: &str = "zigbee2mqtt";

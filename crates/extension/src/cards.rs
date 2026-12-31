@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::InvalidManifest;
 use crate::manifest::well_named;
-use crate::runtime::bindings::rusty_home::extension::cards;
+use crate::runtime::bindings::genkano::extension::cards;
 
 const MAX_CARDS: usize = 6;
 const MAX_LINES: usize = 8;

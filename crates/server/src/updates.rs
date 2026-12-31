@@ -1,7 +1,7 @@
-//! Les mises à jour de Rusty Home, demandées depuis l'interface.
+//! Les mises à jour de Genkano, demandées depuis l'interface.
 //!
 //! Le serveur n'a pas le droit de se remplacer. Il dépose une demande dans un
-//! dossier, et `rusty-homectl`, lancé en root par le système, la traite. Il n'y
+//! dossier, et `genkanoctl`, lancé en root par le système, la traite. Il n'y
 //! lit qu'un mot : installer la dernière version publiée, ou revenir à celle
 //! d'avant. Une demande ne choisit donc jamais un programme.
 
@@ -10,17 +10,17 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError, Weak};
 use std::time::Duration;
 
-use rusty_home_extension::Version;
+use genkano_extension::Version;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tokio::time::sleep;
 
 use crate::store::private_file;
 
-const LATEST: &str = "https://api.github.com/repos/vtalbot/rusty-home/releases/latest";
+const LATEST: &str = "https://api.github.com/repos/Genkano/genkano/releases/latest";
 /// La fiche d'une version fait quelques dizaines de kilooctets.
 const MAX_ANSWER: usize = 1024 * 1024;
-const PAGE: &str = "https://github.com/vtalbot/rusty-home/releases/tag/v";
+const PAGE: &str = "https://github.com/Genkano/genkano/releases/tag/v";
 
 /// Le serveur finit d'abord de démarrer.
 pub(crate) const SETTLE: Duration = Duration::from_secs(60);
@@ -122,7 +122,7 @@ pub(crate) struct Published {
 /// Une mise à jour ne peut pas être cherchée ou demandée.
 #[derive(Debug, Error)]
 pub(crate) enum UpdateError {
-    #[error("Rusty Home n'a pas pu joindre GitHub. Vérifie sa connexion à Internet.")]
+    #[error("Genkano n'a pas pu joindre GitHub. Vérifie sa connexion à Internet.")]
     Unreachable,
     #[error("Aucune version publiée n'a été trouvée.")]
     Unreadable,
@@ -144,7 +144,7 @@ pub struct Updates {
     published: Mutex<Option<Published>>,
 }
 
-/// Les lignes « nom=valeur » écrites par `rusty-homectl`.
+/// Les lignes « nom=valeur » écrites par `genkanoctl`.
 fn field<'a>(text: &'a str, name: &str) -> Option<&'a str> {
     text.lines().find_map(|line| line.strip_prefix(name)?.strip_prefix('='))
 }
@@ -203,7 +203,7 @@ impl Updates {
 
     /// Demande à GitHub la dernière version publiée, et la retient.
     pub(crate) async fn published(&self) -> Result<Published, UpdateError> {
-        let answer = rusty_home_extension::download(LATEST, MAX_ANSWER).await.map_err(|reason| {
+        let answer = genkano_extension::download(LATEST, MAX_ANSWER).await.map_err(|reason| {
             tracing::warn!(reason, "recherche d'une nouvelle version impossible");
             UpdateError::Unreachable
         })?;
@@ -212,7 +212,7 @@ impl Updates {
         Ok(published)
     }
 
-    /// Dépose une demande pour `rusty-homectl`.
+    /// Dépose une demande pour `genkanoctl`.
     pub(crate) fn ask(&self, wanted: Wanted) -> Result<(), UpdateError> {
         let folder = self.folder.as_deref().ok_or(UpdateError::Manual)?;
         let Installed { previous, last, .. } = self.installed();
@@ -271,7 +271,7 @@ mod tests {
         for (tag, newer) in [("v0.10.0", true), ("v1.0.0", true), ("v0.9.0", false), ("v0.8.12", false)] {
             assert_eq!(answer(tag).unwrap().newer, newer, "{tag}");
         }
-        assert_eq!(answer("v1.2.3").unwrap().page, "https://github.com/vtalbot/rusty-home/releases/tag/v1.2.3");
+        assert_eq!(answer("v1.2.3").unwrap().page, "https://github.com/Genkano/genkano/releases/tag/v1.2.3");
         for tag in ["1.0.0", "v1.0", "v1.0.0.0", "v1.0.0-beta", "v../../x", ""] {
             assert!(answer(tag).is_none(), "{tag}");
         }
@@ -281,7 +281,7 @@ mod tests {
 
     #[test]
     fn a_request_waits_for_the_system() {
-        let folder = std::env::temp_dir().join(format!("rusty-home-{}-updates", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("genkano-{}-updates", std::process::id()));
         std::fs::create_dir_all(folder.join("request")).unwrap();
         assert!(matches!(Updates::default().ask(Wanted::Update), Err(UpdateError::Manual)));
         let updates = Updates::new(Some(folder.clone()));

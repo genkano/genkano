@@ -1,16 +1,16 @@
-//! Les appareils ESPHome de Rusty Home. Cette extension est livrée avec lui.
+//! Les appareils ESPHome de Genkano. Cette extension est livrée avec lui.
 //!
 //! Tout ce qui comprend ESPHome est dans `crates/esphome`, sans réseau ni
 //! WebAssembly : ce fichier le relie à la maison.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rusty_home_esphome::{Controller, House, Output};
-use rusty_home_kit::provider::{self, Availability, Report};
-use rusty_home_kit::{
+use genkano_esphome::{Controller, House, Output};
+use genkano_kit::provider::{self, Availability, Report};
+use genkano_kit::{
     Ask, EsphomeLink, EsphomeMessage, Event, Extension, Order, StateChange, esphome, extension, home, log, save, saved,
 };
-use rusty_home_model::{DeviceId, DeviceStates};
+use genkano_model::{DeviceId, DeviceStates};
 
 /// La place que l'hôte donne à une extension.
 const MEMORY: usize = 64 * 1024;

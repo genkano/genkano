@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, VecDeque};
 
+use genkano_model::{Capability, Command, DeviceId, Event, EventKind, State};
 use jiff::{SignedDuration, Timestamp};
-use rusty_home_model::{Capability, Command, DeviceId, Event, EventKind, State};
 use serde::{Deserialize, Serialize};
 
 use crate::calendar::Calendar;
@@ -670,7 +670,7 @@ fn enabled(loaded: &mut BTreeMap<AutomationId, Loaded>) -> impl Iterator<Item = 
 mod tests {
     use std::collections::BTreeSet;
 
-    use rusty_home_model::{Celsius, DeviceStates};
+    use genkano_model::{Celsius, DeviceStates};
     use serde_json::{Value, json};
 
     use super::*;

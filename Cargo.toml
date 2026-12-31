@@ -9,7 +9,7 @@ version = "0.1.3"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.100"
-repository = "https://github.com/vtalbot/rusty-home"
+repository = "https://github.com/Genkano/genkano"
 publish = false
 
 [workspace.dependencies]
@@ -24,12 +24,12 @@ ring = "0.17"
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
 mdns-sd = { version = "0.23", default-features = false, features = ["async"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
-rusty-home-extension = { path = "crates/extension" }
-rusty-home-automation = { path = "crates/automation" }
-rusty-home-esphome = { path = "crates/esphome" }
-rusty-home-link = { path = "crates/link" }
-rusty-home-model = { path = "crates/model" }
-rusty-home-sim = { path = "crates/sim" }
+genkano-extension = { path = "crates/extension" }
+genkano-automation = { path = "crates/automation" }
+genkano-esphome = { path = "crates/esphome" }
+genkano-link = { path = "crates/link" }
+genkano-model = { path = "crates/model" }
+genkano-sim = { path = "crates/sim" }
 rusqlite = { version = "0.44", features = ["backup", "bundled"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

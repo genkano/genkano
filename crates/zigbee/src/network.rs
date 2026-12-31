@@ -1,6 +1,6 @@
 //! Les demandes qui changent le réseau Zigbee, comme Zigbee2MQTT les attend.
 
-use rusty_home_link::Request;
+use genkano_link::Request;
 use serde_json::{Value, json};
 
 /// La durée d'ouverture du réseau, la plus longue que Zigbee permet.

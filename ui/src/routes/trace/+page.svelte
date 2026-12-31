@@ -50,7 +50,7 @@
 	const now = () => new Date();
 </script>
 
-<svelte:head><title>{automation?.name ?? t('Histoire')} · Rusty Home</title></svelte:head>
+<svelte:head><title>{automation?.name ?? t('Histoire')} · Genkano</title></svelte:head>
 
 <main>
 	<PageHeader

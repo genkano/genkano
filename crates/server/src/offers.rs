@@ -5,7 +5,7 @@
 
 use std::sync::{Arc, Weak};
 
-use rusty_home_extension::{ExtensionId, MAX_PROGRAM, Manifest, Offer, download, offers};
+use genkano_extension::{ExtensionId, MAX_PROGRAM, Manifest, Offer, download, offers};
 use serde::Serialize;
 use tokio::time::sleep;
 
@@ -13,8 +13,8 @@ use crate::Hub;
 use crate::extensions::{ExtensionRefused, Shown, is_shipped};
 use crate::updates::{DAY, SETTLE};
 
-/// Le magasin de Rusty Home.
-pub const STORE: &str = "https://github.com/vtalbot/rusty-home/releases/download/extensions";
+/// Le magasin de Genkano.
+pub const STORE: &str = "https://github.com/Genkano/genkano/releases/download/extensions";
 const MAX_CATALOG: usize = 4 * 1024 * 1024;
 
 /// Une offre du magasin, comparée à ce qui est installé.

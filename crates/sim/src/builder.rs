@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::error::Error;
 use std::num::NonZeroU16;
 
-use rusty_home_model::{
+use genkano_model::{
     Capability, Celsius, Color, Device, DeviceId, Floor, FloorId, HeatingMode, Home, Hue, Lux, Mired, OutOfRange,
     Percent, Placement, Position, Rect, Room, RoomId, State, Thermostat, Watts,
 };

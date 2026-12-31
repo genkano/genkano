@@ -43,7 +43,7 @@
 	);
 </script>
 
-<svelte:head><title>{room?.name ?? t('Pièce')} · Rusty Home</title></svelte:head>
+<svelte:head><title>{room?.name ?? t('Pièce')} · Genkano</title></svelte:head>
 
 <main>
 	<PageHeader

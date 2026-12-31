@@ -1,6 +1,6 @@
 //! Le programme réel, plus de 500 entités et un courtier Mosquitto.
 //!
-//! `cargo test --release -p rusty-home-server --test performance -- --ignored --nocapture`
+//! `cargo test --release -p genkano-server --test performance -- --ignored --nocapture`
 //! affiche les mesures. Le plan demande sur un Raspberry Pi 4 moins de 100 Mo,
 //! 2 s de démarrage et 20 ms par commande. Les limites d'ici sont plus basses :
 //! une machine de développement va plusieurs fois plus vite.

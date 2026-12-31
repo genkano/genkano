@@ -1,4 +1,4 @@
-//! Les numéros des messages de `api.proto`, ceux que Rusty Home utilise.
+//! Les numéros des messages de `api.proto`, ceux que Genkano utilise.
 
 pub(crate) const DISCONNECT: u32 = 5;
 pub(crate) const DISCONNECTED: u32 = 6;

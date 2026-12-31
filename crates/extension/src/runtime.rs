@@ -3,8 +3,8 @@ use std::pin::Pin;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
-use rusty_home_link::Update;
-use rusty_home_model::{Capability, Command, DeviceId, DeviceStates, Event, EventKind, RoomId};
+use genkano_link::Update;
+use genkano_model::{Capability, Command, DeviceId, DeviceStates, Event, EventKind, RoomId};
 use thiserror::Error;
 use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep, timeout};
@@ -21,7 +21,7 @@ use crate::provider::Provider;
 use crate::screens::{Visit, Visits};
 use crate::signature::{self, Author};
 use crate::{Card, CardId, Grant, Manifest};
-use bindings::rusty_home::extension::{
+use bindings::genkano::extension::{
     automation, cards, clock, esphome, history, home, host, matter, mqtt, network, provider, screens, types,
 };
 
@@ -29,7 +29,7 @@ pub(crate) mod bindings {
     #![allow(missing_docs)]
     wasmtime::component::bindgen!({
         path: "wit",
-        imports: { "rusty-home:extension/history": async },
+        imports: { "genkano:extension/history": async },
         exports: { default: async },
     });
 }
@@ -194,7 +194,7 @@ pub enum LoadError {
     /// Le fichier est trop gros.
     #[error("le programme dépasse {} Mo", MAX_PROGRAM / 1024 / 1024)]
     TooBig,
-    /// Le fichier n'est pas une extension pour cette version de Rusty Home.
+    /// Le fichier n'est pas une extension pour cette version de Genkano.
     #[error("ce programme n'est pas une extension compatible : {0}")]
     Incompatible(String),
     /// La fiche écrite dans le programme manque ou n'est pas valide.

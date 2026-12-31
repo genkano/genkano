@@ -8,9 +8,9 @@ use std::ops::Range;
 use std::sync::{Arc, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use genkano_extension::Measure;
+use genkano_model::{Capability, DeviceId, State};
 use rusqlite::Connection;
-use rusty_home_extension::Measure;
-use rusty_home_model::{Capability, DeviceId, State};
 use serde::{Deserialize, Serialize};
 use tokio::time::{MissedTickBehavior, interval};
 

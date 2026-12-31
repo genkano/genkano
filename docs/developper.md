@@ -1,4 +1,4 @@
-# Développer Rusty Home
+# Développer Genkano
 
 ## Lancer depuis le code
 
@@ -8,12 +8,12 @@ Avec Rust 1.100 et Node.js 22, ou plus récents :
 npm --prefix ui ci && npm --prefix ui run build
 rustup target add wasm32-wasip2
 cargo build --release -p zigbee -p matter -p esphome -p automation -p energy -p history --target wasm32-wasip2 --manifest-path extensions/Cargo.toml
-cargo run --release -p rusty-home-server
+cargo run --release -p genkano-server
 ```
 
 La maison simulée s'ouvre sur http://127.0.0.1:8420. Pour de vrais appareils, ajouter `-- --zigbee2mqtt courtier` `-- --matter serveur` ou `-- --esphome`. Pour l'ouvrir au réseau local, ajouter `--address 0.0.0.0:8420`.
 
-Pour travailler sur l'interface, laisser le serveur ouvert et lancer `npm run dev` dans `ui`. `cargo run -p rusty-home-sim -- events 50` montre les évènements de la maison simulée.
+Pour travailler sur l'interface, laisser le serveur ouvert et lancer `npm run dev` dans `ui`. `cargo run -p genkano-sim -- events 50` montre les évènements de la maison simulée.
 
 ## Options du serveur
 
@@ -23,17 +23,17 @@ Pour travailler sur l'interface, laisser le serveur ouvert et lancer `npm run de
 | `--matter SERVEUR` | Relie les appareils de ce serveur Matter. Sans aucune de ces trois options, la maison est simulée |
 | `--esphome` | Relie seulement des appareils ESPHome, ajoutés dans l'interface. Inutile avec l'une des deux autres : ils y sont toujours possibles |
 | `--address IP:PORT` | Adresse d'écoute, `127.0.0.1:8420` par défaut |
-| `--data FICHIER` | La maison, `rusty-home.db` par défaut |
-| `--backups DOSSIER` | Les copies, `rusty-home.backups` à côté de la maison par défaut |
+| `--data FICHIER` | La maison, `genkano.db` par défaut |
+| `--backups DOSSIER` | Les copies, `genkano.backups` à côté de la maison par défaut |
 | `--certificate FICHIER`, `--key FICHIER` | Un autre certificat que celui de la maison |
 | `--no-encryption` | N'en crée pas un quand le serveur est ouvert au réseau |
 | `--interface DOSSIER` | Interface compilée, `ui/build` par défaut |
 | `--extensions DOSSIER` | Extensions livrées, compilées |
 | `--code-file FICHIER` | Y écrit le code du premier compte au lieu de l'afficher |
-| `--updates DOSSIER` | Où demander une mise à jour à `rusty-homectl` |
+| `--updates DOSSIER` | Où demander une mise à jour à `genkanoctl` |
 | `--store ADRESSE` | Un autre magasin d'extensions : un dossier servi en https, ou en http dans la maison, avec `catalog.json` et les programmes |
 
-Les extensions compilées sont gardées dans `rusty-home.cache`, à côté de la maison. Ce dossier peut être effacé quand le serveur est arrêté. Seul le compte du serveur doit pouvoir y écrire, car son contenu est exécuté.
+Les extensions compilées sont gardées dans `genkano.cache`, à côté de la maison. Ce dossier peut être effacé quand le serveur est arrêté. Seul le compte du serveur doit pouvoir y écrire, car son contenu est exécuté.
 
 ## Comment ça marche
 
@@ -42,7 +42,7 @@ Un seul programme Rust garde l'état de la maison et sert l'interface. Les servi
 ```mermaid
 flowchart LR
   ecrans[Écrans : navigateur, tablette, téléphone] <-->|API et WebSocket| serveur
-  subgraph programme[rusty-home]
+  subgraph programme[genkano]
     serveur[Serveur : état, comptes, SQLite, copies] <--> hote[Hôte d'extensions, Wasmtime]
     hote <--> livrees[Zigbee, Matter, ESPHome, Automatisations, Énergie, Historique]
     hote <--> autres[Extensions installées]
@@ -66,11 +66,11 @@ flowchart LR
 | `crates/link` | Ce que partagent Zigbee, Matter et ESPHome : changements, appareils physiques, santé et suivi des commandes |
 | `crates/matter` | Ce que dit matterjs-server : appareils, ponts, valeurs, commandes, ajout et retrait. L'extension `extensions/matter` le relie à la maison |
 | `crates/model` | Plan, pièces, appareils, capacités, états, commandes et événements |
-| `crates/server` | Programme `rusty-home` : état de la maison, comptes, sauvegarde SQLite, historique, connexion chiffrée, API `/api/v1` et interface |
+| `crates/server` | Programme `genkano` : état de la maison, comptes, sauvegarde SQLite, historique, connexion chiffrée, API `/api/v1` et interface |
 | `crates/sim` | Maison simulée de 20 pièces et 569 entités, toujours identique pour une même graine |
 | `crates/zigbee` | Ce que dit Zigbee2MQTT : appareils, valeurs, commandes, ajout et retrait, santé du réseau. L'extension `extensions/zigbee` le relie à la maison |
 | `extensions` | Kit Rust pour écrire une extension, les extensions livrées (Zigbee, Matter, ESPHome, Automatisations, Énergie, Historique), et deux exemples : chauffage et fenêtres, volets et chaleur |
-| `installer` | Installateur, commande `rusty-homectl`, création des archives, image de conteneur, paquet Debian et version de Zigbee2MQTT |
+| `installer` | Installateur, commande `genkanoctl`, création des archives, image de conteneur, paquet Debian et version de Zigbee2MQTT |
 | `ui` | Interface SvelteKit, composants UI SDK et système visuel Plan vivant |
 
 Les distances du plan sont en centimètres et les températures en dixièmes de degré.
@@ -96,7 +96,7 @@ L'essai Matter, dans `crates/server/tests/matter.rs`, ajoute, pilote et retire d
 
 ```sh
 npm ci --prefix crates/matter/tests/maison
-cargo test -p rusty-home-server --test matter -- --ignored
+cargo test -p genkano-server --test matter -- --ignored
 ```
 
 L'essai ESPHome, dans `crates/server/tests/esphome.rs`, joue un écran simulé. Un second relie un vrai programme ESPHome, compilé pour cette machine, si `ESPHOME_SCREEN` donne son chemin. GitHub ne le lance pas :
@@ -105,15 +105,15 @@ L'essai ESPHome, dans `crates/server/tests/esphome.rs`, joue un écran simulé. 
 pip install esphome
 esphome compile crates/esphome/tests/ecran.yaml
 ESPHOME_SCREEN=crates/esphome/tests/.esphome/build/ecran-salon/.pioenvs/ecran-salon/program \
-  cargo test -p rusty-home-server --test esphome -- --ignored
+  cargo test -p genkano-server --test esphome -- --ignored
 ```
 
-`installer/test.sh` installe, met à jour, casse et retire Rusty Home. Il efface tout : le lancer en root sur une machine jetable. GitHub le fait sur Ubuntu et macOS quand `installer` change.
+`installer/test.sh` installe, met à jour, casse et retire Genkano. Il efface tout : le lancer en root sur une machine jetable. GitHub le fait sur Ubuntu et macOS quand `installer` change.
 
 Les essais de panne, dans `crates/server/tests/failures.rs`, coupent le courtier, le réseau, Zigbee2MQTT et le courant, puis vérifient que la maison se rétablit seule. Ils demandent `mosquitto` :
 
 ```sh
-cargo test -p rusty-home-server --test failures -- --ignored
+cargo test -p genkano-server --test failures -- --ignored
 ```
 
 ## Publier une version
@@ -125,7 +125,7 @@ GitHub compile, puis publie les archives, l'image de conteneur et les paquets De
 
 ### Publier des extensions
 
-Une extension se publie sans nouvelle version de Rusty Home :
+Une extension se publie sans nouvelle version de Genkano :
 
 1. Changer `version` dans son `manifest.json`, en trois nombres. Sans cela, rien n'est publié pour elle. Un changement dans `crates/zigbee`, `crates/matter`, `crates/esphome` ou `crates/automation` change aussi l'extension qui l'utilise. Fusionner dans `main`.
 2. Sur GitHub, lancer le workflow « Magasin » sur `main`.
@@ -136,9 +136,9 @@ Pour essayer un magasin sur sa machine, avec un catalogue vide au départ :
 
 ```sh
 : > vide.json
-cargo run -p rusty-home-extension --bin publish-extensions -- vide.json magasin extensions/target/wasm32-wasip2/release/*.wasm
+cargo run -p genkano-extension --bin publish-extensions -- vide.json magasin extensions/target/wasm32-wasip2/release/*.wasm
 python3 -m http.server 8999 --directory magasin
-cargo run -p rusty-home-server -- --store http://127.0.0.1:8999
+cargo run -p genkano-server -- --store http://127.0.0.1:8999
 ```
 
 Pour changer la version de Zigbee2MQTT, modifier `installer/zigbee2mqtt/package.json`, lancer `npm install --package-lock-only --ignore-scripts` dans ce dossier, puis changer aussi `installer/container/compose.yaml`.
@@ -160,5 +160,5 @@ La mémoire propre est celle que le système ne peut pas reprendre. Le reste est
 Vérifier un mot de passe prend 46 Mo de plus pendant un court instant.
 
 ```sh
-cargo test --release -p rusty-home-server --test performance -- --ignored --nocapture
+cargo test --release -p genkano-server --test performance -- --ignored --nocapture
 ```

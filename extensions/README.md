@@ -1,18 +1,18 @@
 # Écrire une extension
 
-Une extension est un crate Rust compilé en WebAssembly. Elle voit la maison à travers `rusty-home-kit`, et seulement ce que la personne a accepté.
+Une extension est un crate Rust compilé en WebAssembly. Elle voit la maison à travers `genkano-kit`, et seulement ce que la personne a accepté.
 
 ## Les exemples
 
 | Dossier | Ce qu'elle fait |
 | --- | --- |
 | `window-heating` | Baisse le chauffage d'une pièce à 7 °C quand sa fenêtre reste ouverte plus d'une minute, puis remet la température d'avant. La fenêtre et le radiateur doivent être placés dans la même pièce du plan. |
-| `zigbee` | Livrée avec Rusty Home : relie les appareils de Zigbee2MQTT. Elle montre comment apporter des appareils. |
-| `matter` | Livrée avec Rusty Home : relie les appareils de matterjs-server. |
-| `esphome` | Livrée avec Rusty Home : relie les appareils ESPHome, et répond à leurs écrans. |
-| `automation` | Livrée avec Rusty Home : exécute les automatisations. |
-| `energy` | Livrée avec Rusty Home : l'écran Énergie. Elle montre comment décrire un écran avec un total, des barres et un classement. |
-| `history` | Livrée avec Rusty Home : l'écran Historique. Elle montre comment comparer des courbes. |
+| `zigbee` | Livrée avec Genkano : relie les appareils de Zigbee2MQTT. Elle montre comment apporter des appareils. |
+| `matter` | Livrée avec Genkano : relie les appareils de matterjs-server. |
+| `esphome` | Livrée avec Genkano : relie les appareils ESPHome, et répond à leurs écrans. |
+| `automation` | Livrée avec Genkano : exécute les automatisations. |
+| `energy` | Livrée avec Genkano : l'écran Énergie. Elle montre comment décrire un écran avec un total, des barres et un classement. |
+| `history` | Livrée avec Genkano : l'écran Historique. Elle montre comment comparer des courbes. |
 | `heat-shield` | Ferme les volets à 10 % une fois par jour, quand il fait déjà 24 °C et que la météo annonce 28 °C ou plus. Elle ne les rouvre pas. L'endroit de la maison doit être réglé. |
 
 Une personne garde le dernier mot : un chauffage réglé à la main ou un volet rouvert n'est pas changé de nouveau.
@@ -31,7 +31,7 @@ Les programmes sont dans `target/wasm32-wasip2/release`. Un administrateur les i
 
 ## Publier dans le magasin
 
-Le magasin de Rusty Home propose les extensions de ce dossier. Pour y ajouter la sienne, proposer son dossier dans une pull request, avec une `version` en trois nombres. Chaque nouvelle version change ce numéro. [Publier des extensions](../docs/developper.md#publier-des-extensions) décrit la suite.
+Le magasin de Genkano propose les extensions de ce dossier. Pour y ajouter la sienne, proposer son dossier dans une pull request, avec une `version` en trois nombres. Chaque nouvelle version change ce numéro. [Publier des extensions](../docs/developper.md#publier-des-extensions) décrit la suite.
 
 ## Créer la sienne
 
@@ -70,7 +70,7 @@ Copier `window-heating`, l'ajouter aux `members` de `Cargo.toml`, puis changer t
 `src/lib.rs` : le programme.
 
 ```rust
-use rusty_home_kit::{Capability, Command, Event, Extension, State, extension, home, log};
+use genkano_kit::{Capability, Command, Event, Extension, State, extension, home, log};
 
 struct NightLight;
 
@@ -134,7 +134,7 @@ fn handle(&mut self, event: Event) {
 }
 ```
 
-L'extension décrit, Rusty Home dessine. Une page contient des commandes (`Segments`, `Menu`, `Steps`, `Remove`) et des sections, avec du texte, un grand chiffre, des barres, un classement ou des courbes. Rusty Home choisit les couleurs, les échelles et la mise en page.
+L'extension décrit, Genkano dessine. Une page contient des commandes (`Segments`, `Menu`, `Steps`, `Remove`) et des sections, avec du texte, un grand chiffre, des barres, un classement ou des courbes. Genkano choisit les couleurs, les échelles et la mise en page.
 
 - Une commande change des réglages, et chaque réglage est un petit texte gardé dans l'adresse de la page. Ne rien garder dans l'extension : plusieurs personnes regardent peut-être le même écran.
 - `settings` rend ce que l'extension a choisi elle-même, comme les premières courbes. L'interface le renvoie à la demande suivante, et l'écran ne change pas tout seul.
@@ -147,11 +147,11 @@ L'extension décrit, Rusty Home dessine. Une page contient des commandes (`Segme
 
 ## Apporter des appareils
 
-Avec la permission `provide`, une extension relie des appareils que Rusty Home ne connaît pas. `extensions/zigbee` est un exemple complet.
+Avec la permission `provide`, une extension relie des appareils que Genkano ne connaît pas. `extensions/zigbee` est un exemple complet.
 
-- `provider::offer` donne la liste complète des appareils, 2 000 au plus. Leur identifiant ne doit jamais changer : le plan et les automatisations le gardent. Rusty Home ajoute devant celui de l'extension.
+- `provider::offer` donne la liste complète des appareils, 2 000 au plus. Leur identifiant ne doit jamais changer : le plan et les automatisations le gardent. Genkano ajoute devant celui de l'extension.
 - `provider::tell` annonce une valeur, un geste ou la présence d'un appareil.
-- `Event::Ordered` apporte une commande. Répondre par `provider::sent` avec la valeur attendue, ou par `provider::failed`, dans les 10 secondes. Rusty Home attend ensuite cette valeur, et fait échouer la commande si elle n'arrive pas ou si l'extension tombe.
+- `Event::Ordered` apporte une commande. Répondre par `provider::sent` avec la valeur attendue, ou par `provider::failed`, dans les 10 secondes. Genkano attend ensuite cette valeur, et fait échouer la commande si elle n'arrive pas ou si l'extension tombe.
 
 Avec la permission `mqtt`, l'extension parle au courtier de la maison sans en connaître le mot de passe. `Event::Broker(true)` annonce qu'il est joint : c'est le moment d'appeler `mqtt::subscribe`, à chaque fois. Les messages arrivent dans `Event::Message`.
 
@@ -159,7 +159,7 @@ Avec la permission `matter`, elle parle au serveur Matter en JSON, sans en conna
 
 ## Exécuter les automatisations
 
-Avec la permission `automation`, une extension remplace le moteur de Rusty Home, une fois `automation` arrêtée. Elle reprend les mêmes automatisations, écrites dans le même écran.
+Avec la permission `automation`, une extension remplace le moteur de Genkano, une fois `automation` arrêtée. Elle reprend les mêmes automatisations, écrites dans le même écran.
 
 - `Event::Automation` apporte des nouvelles en JSON, dans l'ordre. La première, `home`, contient toute la maison : appareils, valeurs, scènes, automatisations et ce qu'elles avaient en cours. Elle revient si l'extension a pris trop de retard.
 - `automation::tell` envoie une commande, garde ce qui est en cours, ou répond à une personne qui lit une trace ou fait un essai, dans les 10 secondes. 12 000 messages par minute, de 4 Mo au plus.
@@ -171,11 +171,11 @@ Avec la permission `automation`, une extension remplace le moteur de Rusty Home,
 
 ## Signer
 
-Une signature prouve que deux versions viennent du même auteur. Une fois une extension signée installée, Rusty Home refuse une mise à jour sans signature ou signée par une autre clé. À la racine du dépôt :
+Une signature prouve que deux versions viennent du même auteur. Une fois une extension signée installée, Genkano refuse une mise à jour sans signature ou signée par une autre clé. À la racine du dépôt :
 
 ```sh
-cargo run --release -p rusty-home-extension --bin sign-extension -- new-key auteur.key
-cargo run --release -p rusty-home-extension --bin sign-extension -- sign auteur.key mon-extension.wasm
+cargo run --release -p genkano-extension --bin sign-extension -- new-key auteur.key
+cargo run --release -p genkano-extension --bin sign-extension -- sign auteur.key mon-extension.wasm
 ```
 
 `new-key` se lance une seule fois. Garder ce fichier secret, hors du dépôt, avec une copie : sans lui, les personnes doivent retirer l'extension pour installer la suite. Publier l'empreinte affichée permet à chacun de la comparer avec celle de l'écran `/extensions/`. La signature ne dit pas qui est l'auteur, ni si l'extension est honnête.

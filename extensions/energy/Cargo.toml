@@ -1,6 +1,6 @@
 [package]
 name = "energy"
-description = "L'écran Énergie de Rusty Home"
+description = "L'écran Énergie de Genkano"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,7 +10,7 @@ publish.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-rusty-home-kit.workspace = true
+genkano-kit.workspace = true
 
 [lints]
 workspace = true

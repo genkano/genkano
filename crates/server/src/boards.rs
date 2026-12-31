@@ -2,9 +2,9 @@
 
 use std::sync::Arc;
 
-use rusty_home_automation::SceneId;
-use rusty_home_extension::{CardId, ExtensionId};
-use rusty_home_model::{Capability, DeviceId, FloorId, RoomId};
+use genkano_automation::SceneId;
+use genkano_extension::{CardId, ExtensionId};
+use genkano_model::{Capability, DeviceId, FloorId, RoomId};
 use serde::{Deserialize, Serialize};
 
 use crate::history::{Period, recorded};

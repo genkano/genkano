@@ -1,4 +1,4 @@
-use rusty_home_model::DeviceId;
+use genkano_model::DeviceId;
 
 use crate::{Code, Node};
 

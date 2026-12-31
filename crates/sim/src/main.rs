@@ -5,11 +5,11 @@ use std::io::{self, BufWriter, Write};
 use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rusty_home_sim::SimulatedHome;
+use genkano_sim::SimulatedHome;
 
 const USAGE: &str = "Usage :
-  rusty-home-sim home               affiche le plan, les appareils et leurs valeurs
-  rusty-home-sim events [N]         affiche N événements, un par ligne (20 par défaut)";
+  genkano-sim home               affiche le plan, les appareils et leurs valeurs
+  genkano-sim events [N]         affiche N événements, un par ligne (20 par défaut)";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();

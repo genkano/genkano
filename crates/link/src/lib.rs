@@ -12,9 +12,9 @@ use std::fmt;
 
 pub use code::Code;
 pub use commands::Commands;
+use genkano_model::{Device, Event};
 pub use network::{Network, Request};
 pub use node::{Call, Health, Node, Progress};
-use rusty_home_model::{Device, Event};
 
 /// Un changement venu d'une connexion.
 #[derive(Debug, Clone, PartialEq, Eq)]

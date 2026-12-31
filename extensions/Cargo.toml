@@ -10,13 +10,13 @@ publish = false
 
 [workspace.dependencies]
 jiff = { version = "1.1", default-features = false }
-rusty-home-automation = { path = "../crates/automation" }
-rusty-home-esphome = { path = "../crates/esphome" }
-rusty-home-kit = { path = "kit" }
-rusty-home-link = { path = "../crates/link" }
-rusty-home-matter = { path = "../crates/matter" }
-rusty-home-model = { path = "../crates/model" }
-rusty-home-zigbee = { path = "../crates/zigbee" }
+genkano-automation = { path = "../crates/automation" }
+genkano-esphome = { path = "../crates/esphome" }
+genkano-kit = { path = "kit" }
+genkano-link = { path = "../crates/link" }
+genkano-matter = { path = "../crates/matter" }
+genkano-model = { path = "../crates/model" }
+genkano-zigbee = { path = "../crates/zigbee" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

@@ -123,7 +123,7 @@ struct Catalog {
 }
 
 /// Lit les offres faites pour cet hôte. Celles d'une autre interface, ou
-/// illisibles, sont ignorées : le magasin sert plusieurs versions de Rusty Home.
+/// illisibles, sont ignorées : le magasin sert plusieurs versions de Genkano.
 pub fn offers(written: &[u8]) -> Option<Vec<Offer>> {
     let Catalog { extensions } = serde_json::from_slice(written).ok()?;
     let mut known: Vec<Offer> = Vec::new();
@@ -187,7 +187,7 @@ mod tests {
     #[test]
     fn the_interface_is_the_one_described() {
         let described = include_str!("../wit/extension.wit");
-        assert!(described.contains(&format!("package rusty-home:extension@{INTERFACE}.")));
+        assert!(described.contains(&format!("package genkano:extension@{INTERFACE}.")));
     }
 
     #[test]

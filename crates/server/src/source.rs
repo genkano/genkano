@@ -5,9 +5,9 @@ use std::error::Error;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use rusty_home_link::Update;
-use rusty_home_model::{Capability, DeviceId, DeviceStates};
-use rusty_home_sim::SimulatedHome;
+use genkano_link::Update;
+use genkano_model::{Capability, DeviceId, DeviceStates};
+use genkano_sim::SimulatedHome;
 use tokio::sync::mpsc;
 use tokio::time::{MissedTickBehavior, interval};
 

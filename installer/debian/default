@@ -1,10 +1,10 @@
-# Réglages de Rusty Home. Après un changement : sudo systemctl restart rusty-home
+# Réglages de Genkano. Après un changement : sudo systemctl restart genkano
 #
 # Sans option, la maison est simulée et ne s'ouvre que sur cette machine :
 # http://127.0.0.1:8420
 #
 # Une vraie maison, ouverte au réseau local, avec un Zigbee2MQTT et son courtier
-# MQTT déjà en marche ici (« rusty-home --help » décrit toutes les options) :
+# MQTT déjà en marche ici (« genkano --help » décrit toutes les options) :
 #OPTIONS="--address 0.0.0.0:8420 --zigbee2mqtt 127.0.0.1:1883"
 OPTIONS=""
 

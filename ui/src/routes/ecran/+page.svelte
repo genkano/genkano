@@ -22,7 +22,7 @@
 
 <svelte:head>
 	<title
-		>{!screen ? t('Écran') : screen.shipped ? said(screen.title) : screen.title} · Rusty Home</title
+		>{!screen ? t('Écran') : screen.shipped ? said(screen.title) : screen.title} · Genkano</title
 	>
 </svelte:head>
 

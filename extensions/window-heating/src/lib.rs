@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use rusty_home_kit::{Capability, Command, Event, Extension, State, cards, extension, home, log, save, saved, wake_in};
+use genkano_kit::{Capability, Command, Event, Extension, State, cards, extension, home, log, save, saved, wake_in};
 use serde::{Deserialize, Serialize};
 
 /// La consigne d'une pièce ouverte, en dixièmes de degré : assez pour éviter le gel.

@@ -2,21 +2,28 @@
 set -e
 [ "$1" = configure ] || exit 0
 new=
-if [ -e /run/rusty-home.install ]; then
+if [ -e /run/genkano.install ]; then
     new=1
-    rm -f /run/rusty-home.install
+    rm -f /run/genkano.install
+fi
+# La maison du paquet « rusty-home », que celui-ci remplace. Le serveur renomme
+# ensuite ses fichiers.
+if [ -n "$new" ] && [ -d /var/lib/private/rusty-home ] && [ ! -e /var/lib/private/genkano ]; then
+    mv /var/lib/private/rusty-home /var/lib/private/genkano
+    rm -f /var/lib/rusty-home
+    [ ! -f /etc/default/rusty-home ] || cat /etc/default/rusty-home >/etc/default/genkano
 fi
 # Sans systemd, dans un conteneur par exemple, seul le programme est installé.
 [ -d /run/systemd/system ] || exit 0
 systemctl daemon-reload
 if [ -n "$new" ]; then
-    systemctl enable --now rusty-home
+    systemctl enable --now genkano
     # Des réglages gardés d'une installation précédente servent encore.
-    if grep -q '^OPTIONS=""' /etc/default/rusty-home; then
-        echo "Rusty Home montre une maison simulée : http://127.0.0.1:8420"
-        echo "Pour une vraie maison, modifier /etc/default/rusty-home."
+    if grep -q '^OPTIONS=""' /etc/default/genkano; then
+        echo "Genkano montre une maison simulée : http://127.0.0.1:8420"
+        echo "Pour une vraie maison, modifier /etc/default/genkano."
     fi
 else
     # Un service arrêté exprès le reste.
-    systemctl try-restart rusty-home
+    systemctl try-restart genkano
 fi

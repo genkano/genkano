@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rusty_home_model::{Capability, Command, Device, DeviceId, DeviceStates, Event, EventKind, State};
+use genkano_model::{Capability, Command, Device, DeviceId, DeviceStates, Event, EventKind, State};
 use serde::{Deserialize, Serialize};
 
 use crate::{

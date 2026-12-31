@@ -1,12 +1,12 @@
 //! Ce qu'un appareil ESPHome demande à une maison Home Assistant.
 //!
 //! Un écran nomme ce qu'il pilote, comme `light.salon`. Un administrateur choisit
-//! l'appareil qui répond à ce nom. Rusty Home comprend ensuite les actions
+//! l'appareil qui répond à ce nom. Genkano comprend ensuite les actions
 //! courantes et donne les valeurs demandées, écrites comme Home Assistant.
 
 use std::collections::BTreeMap;
 
-use rusty_home_model::{Capability, Celsius, Color, Command, DeviceStates, HeatingMode, Hue, Mired, Percent, State};
+use genkano_model::{Capability, Celsius, Color, Command, DeviceStates, HeatingMode, Hue, Mired, Percent, State};
 
 use crate::wire::{Value, fields};
 
@@ -76,7 +76,7 @@ impl Action {
     }
 
     /// Ce qu'il faut demander à un appareil dans cet état. Rien pour une action
-    /// que Rusty Home ne connaît pas.
+    /// que Genkano ne connaît pas.
     pub fn commands(&self, states: &DeviceStates) -> Option<Vec<Command>> {
         let (domain, verb) = self.name.split_once('.')?;
         let on = matches!(states.get(Capability::Power), Some(State::Power(true)));

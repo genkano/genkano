@@ -30,7 +30,7 @@
 	}
 </script>
 
-<svelte:head><title>{t('Maison')} · Rusty Home</title></svelte:head>
+<svelte:head><title>{t('Maison')} · Genkano</title></svelte:head>
 
 {#if wall.settings.on}
 	<WallHome />

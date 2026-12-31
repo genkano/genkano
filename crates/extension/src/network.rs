@@ -14,7 +14,7 @@ use rustls::{ClientConfig, RootCertStore};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::runtime::bindings::rusty_home::extension::{network, types};
+use crate::runtime::bindings::genkano::extension::{network, types};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 /// Une extension du magasin fait quelques centaines de kilooctets, parfois sur un réseau lent.
@@ -153,7 +153,7 @@ impl Resolve for Resolver {
 }
 
 /// Le même chiffrement que l'interface du serveur. L'autre choix de rustls,
-/// aws-lc, demande un compilateur C et CMake à qui compile Rusty Home.
+/// aws-lc, demande un compilateur C et CMake à qui compile Genkano.
 #[expect(deprecated, reason = "rustls déconseille ring, qui n'a pas d'algorithme post-quantique")]
 fn cryptography() -> Arc<CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
@@ -172,7 +172,7 @@ pub(crate) fn client(roots: RootCertStore) -> Result<Client, String> {
         .redirect(redirect::Policy::none())
         .no_proxy()
         .timeout(TIMEOUT)
-        .user_agent("rusty-home");
+        .user_agent("genkano");
     client.build().map_err(|error| error.to_string())
 }
 
@@ -180,7 +180,7 @@ pub(crate) fn public_roots() -> RootCertStore {
     RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() }
 }
 
-/// Lit ce que GitHub publie pour Rusty Home lui-même. La réponse peut renvoyer
+/// Lit ce que GitHub publie pour Genkano lui-même. La réponse peut renvoyer
 /// ailleurs : un fichier est gardé sur un autre serveur, et un dépôt peut déménager.
 pub async fn download(url: &str, max: usize) -> Result<Vec<u8>, String> {
     let client = client(public_roots())?;

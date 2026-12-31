@@ -22,7 +22,7 @@
 </script>
 
 <svelte:head>
-	<title>{setup ? t('Premier compte') : t('Connexion')} · Rusty Home</title>
+	<title>{setup ? t('Premier compte') : t('Connexion')} · Genkano</title>
 </svelte:head>
 
 <!-- Un agent IA ne se connecte pas à la place de la personne. -->
@@ -39,7 +39,7 @@
 		{#if setup}
 			<Field
 				label={t('Code d’installation')}
-				hint={t('Il s’affiche dans la fenêtre où Rusty Home a été lancé.')}
+				hint={t('Il s’affiche dans la fenêtre où Genkano a été lancé.')}
 				autocomplete="off"
 				autocapitalize="characters"
 				spellcheck="false"

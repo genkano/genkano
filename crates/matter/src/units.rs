@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU16;
 
-use rusty_home_model::{
+use genkano_model::{
     Capability, Celsius, Color, Command, Device, DeviceId, HeatingMode, Hue, Lux, Mired, Percent, State, Thermostat,
     Watts,
 };

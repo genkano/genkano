@@ -7,15 +7,15 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use jiff::Timestamp;
-use jiff::tz::TimeZone;
-use rusqlite::OptionalExtension;
-use rusty_home_automation::{
+use genkano_automation::{
     Automation, AutomationId, News, Origin, Pending, Place, Scene, SceneCommand, SceneId, Trace, Trial, Unplayable,
     Wish,
 };
-use rusty_home_extension::{Rules, Unreadable};
-use rusty_home_model::{Command, DeviceId};
+use genkano_extension::{Rules, Unreadable};
+use genkano_model::{Command, DeviceId};
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
+use rusqlite::OptionalExtension;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio::sync::{Notify, mpsc, oneshot, watch};
@@ -585,7 +585,7 @@ mod tests {
 
     #[tokio::test]
     async fn automations_and_scenes_survive_a_restart() {
-        let path = std::env::temp_dir().join(format!("rusty-home-{}-automations.db", std::process::id()));
+        let path = std::env::temp_dir().join(format!("genkano-{}-automations.db", std::process::id()));
         let open = || Hub::real(Arc::new(Store::open(&path).unwrap()), crate::Site::default()).unwrap().0;
         let named = |name| automation(name, json!({"do": "wait", "seconds": 1}));
         let hub = open();

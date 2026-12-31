@@ -1,14 +1,14 @@
-//! Les appareils Matter de Rusty Home. Cette extension est livrée avec lui.
+//! Les appareils Matter de Genkano. Cette extension est livrée avec lui.
 //!
 //! Tout ce qui comprend matterjs-server est dans `crates/matter`, sans réseau ni
 //! WebAssembly : ce fichier le relie à la maison.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rusty_home_kit::provider::{self, Availability, Report};
-use rusty_home_kit::{Ask, Event, Extension, Order, Press, StateChange, extension, log, matter, wake_in};
-use rusty_home_matter::{Controller, Output};
-use rusty_home_model::DeviceId;
+use genkano_kit::provider::{self, Availability, Report};
+use genkano_kit::{Ask, Event, Extension, Order, Press, StateChange, extension, log, matter, wake_in};
+use genkano_matter::{Controller, Output};
+use genkano_model::DeviceId;
 
 /// Secondes avant de chercher les demandes sans réponse.
 const WAITING: u32 = 1;

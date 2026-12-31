@@ -1,18 +1,18 @@
 [package]
-name = "rusty-home-kit"
-description = "Écrire une extension de Rusty Home en Rust"
+name = "genkano-kit"
+description = "Écrire une extension de Genkano en Rust"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
 [features]
-# Conversions avec le modèle de Rusty Home, pour les extensions de ce dépôt.
-model = ["dep:rusty-home-link", "dep:rusty-home-model"]
+# Conversions avec le modèle de Genkano, pour les extensions de ce dépôt.
+model = ["dep:genkano-link", "dep:genkano-model"]
 
 [dependencies]
-rusty-home-link = { workspace = true, optional = true }
-rusty-home-model = { workspace = true, optional = true }
+genkano-link = { workspace = true, optional = true }
+genkano-model = { workspace = true, optional = true }
 wit-bindgen = "0.64"
 
 [lints]

@@ -10,11 +10,11 @@ use ring::rand::SystemRandom;
 use ring::signature::{ED25519, Ed25519KeyPair, KeyPair, UnparsedPublicKey};
 use serde::{Serialize, Serializer};
 
-const SECTION: &str = "rusty-home:signature";
+const SECTION: &str = "genkano:signature";
 const KEY: usize = 32;
 const SIGNATURE: usize = 64;
 /// Distingue cette signature de toute autre faite avec la même clé.
-const PURPOSE: &[u8] = b"rusty-home:extension:1\0";
+const PURPOSE: &[u8] = b"genkano:extension:1\0";
 
 /// L'auteur d'une extension signée, connu par sa clé publique.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -2,8 +2,8 @@
 
 use std::collections::VecDeque;
 
+use genkano_model::{DeviceId, State};
 use jiff::Timestamp;
-use rusty_home_model::{DeviceId, State};
 use serde::{Deserialize, Serialize};
 
 /// Traces gardées par automatisation, d'un côté celles qui ont agi, de l'autre

@@ -1,6 +1,6 @@
 {
-  "name": "rusty-home-zigbee2mqtt",
-  "description": "La version de Zigbee2MQTT installée avec Rusty Home",
+  "name": "genkano-zigbee2mqtt",
+  "description": "La version de Zigbee2MQTT installée avec Genkano",
   "private": true,
   "dependencies": {
     "zigbee2mqtt": "2.14.4"

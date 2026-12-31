@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rusty_home_extension::{
+use genkano_extension::{
     ESPHOME_PORT, EsphomeBoard, EsphomeBoards, EsphomeError, EsphomeFound, EsphomeIdentity, EsphomeKey, MAX_BOARDS,
     esphome_found, esphome_identity,
 };

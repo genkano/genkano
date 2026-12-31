@@ -1,4 +1,4 @@
-//! Exécute les extensions WebAssembly de Rusty Home.
+//! Exécute les extensions WebAssembly de Genkano.
 //!
 //! Une extension ne voit que ce qu'un administrateur a accepté : ni fichier, ni
 //! variable du serveur, et seulement les adresses permises. Sa mémoire et son temps sont comptés. Si elle
@@ -22,7 +22,7 @@ mod supervisor;
 
 /// Le chemin que `convert.rs` attend, ici comme dans le kit.
 mod interface {
-    pub(crate) use crate::runtime::bindings::rusty_home::extension::{provider, types};
+    pub(crate) use crate::runtime::bindings::genkano::extension::{provider, types};
 }
 
 pub use cards::{Card, CardId};

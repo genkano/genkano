@@ -28,12 +28,12 @@ pub struct Certificate {
 /// confirmation. L'empreinte rendue permet de vérifier que c'est le bon.
 pub fn own_certificate(path: &Path, address: IpAddr) -> Result<(Certificate, String), Box<dyn Error>> {
     if !path.exists() {
-        let mut names = vec!["rusty-home.local".to_owned(), "localhost".to_owned()];
+        let mut names = vec!["genkano.local".to_owned(), "localhost".to_owned()];
         if !address.is_unspecified() {
             names.push(address.to_string());
         }
         let mut params = CertificateParams::new(names)?;
-        params.distinguished_name.push(DnType::CommonName, "Rusty Home");
+        params.distinguished_name.push(DnType::CommonName, "Genkano");
         let key = KeyPair::generate()?;
         let chain = params.self_signed(&key)?.pem();
         // Écrit à côté puis renommé : une coupure ne laisse pas un fichier incomplet.
@@ -70,7 +70,7 @@ mod tests {
 
     #[test]
     fn the_certificate_is_created_once() {
-        let path = std::env::temp_dir().join(format!("rusty-home-{}-cert.pem", std::process::id()));
+        let path = std::env::temp_dir().join(format!("genkano-{}-cert.pem", std::process::id()));
         let address = IpAddr::from([192, 168, 1, 20]);
         let (first, print) = own_certificate(&path, address).unwrap();
         let (second, same) = own_certificate(&path, address).unwrap();

@@ -8,7 +8,7 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use futures_util::SinkExt;
-use rusty_home_esphome::wire::{Writer, put_varint, varint};
+use genkano_esphome::wire::{Writer, put_varint, varint};
 use serde_json::{Value, json};
 use support::{Folder, Running, Socket, http, open, shipped, start_server_with, wait_for};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -193,10 +193,10 @@ async fn a_screen_is_added_and_drives_the_house() {
     assert_eq!(http(&url, "PUT", &links, &cookie, &link(&lamp)).await.0, 204);
     device_screen.call("light.turn_on", &[("entity_id", "light.salon"), ("rgb_color", "[0, 0, 255]")]);
     let mut colored = device_screen.next(32).await;
-    if rusty_home_esphome::wire::fields(&colored).unwrap().iter().all(|(field, _)| *field != 9) {
+    if genkano_esphome::wire::fields(&colored).unwrap().iter().all(|(field, _)| *field != 9) {
         colored = device_screen.next(32).await;
     }
-    let blue = rusty_home_esphome::wire::fields(&colored).unwrap().into_iter().find(|(field, _)| *field == 9).unwrap();
+    let blue = genkano_esphome::wire::fields(&colored).unwrap().into_iter().find(|(field, _)| *field == 9).unwrap();
     assert_eq!(blue.1.float(), 1.0);
 
     // Après une coupure, la maison retrouve l'écran, ses appareils et ses choix.
@@ -217,7 +217,7 @@ async fn a_screen_is_added_and_drives_the_house() {
 }
 
 /// Le vrai programme d'ESPHome, avec son chiffrement. L'écran virtuel appelle
-/// Rusty Home toutes les trois secondes.
+/// Genkano toutes les trois secondes.
 #[tokio::test]
 #[ignore = "demande ESPHome : compiler crates/esphome/tests/ecran.yaml et donner le programme dans ESPHOME_SCREEN"]
 async fn a_real_firmware_is_understood() {

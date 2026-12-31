@@ -5,7 +5,7 @@ use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
-use rusty_home_extension::{Manifest, SigningKey};
+use genkano_extension::{Manifest, SigningKey};
 
 const USAGE: &str = "Usage :
   sign-extension new-key CLÉ          crée une clé secrète dans un nouveau fichier

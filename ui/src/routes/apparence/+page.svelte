@@ -20,7 +20,7 @@
 	});
 </script>
 
-<svelte:head><title>{t('Apparence')} · Rusty Home</title></svelte:head>
+<svelte:head><title>{t('Apparence')} · Genkano</title></svelte:head>
 
 <main>
 	<div>

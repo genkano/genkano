@@ -57,7 +57,7 @@
 	}
 </script>
 
-<svelte:head><title>{draft?.name || t('Scène')} · Rusty Home</title></svelte:head>
+<svelte:head><title>{draft?.name || t('Scène')} · Genkano</title></svelte:head>
 
 <main>
 	{#if draft}

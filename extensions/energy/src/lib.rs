@@ -1,16 +1,16 @@
-//! L'écran Énergie. Cette extension est livrée avec Rusty Home.
+//! L'écran Énergie. Cette extension est livrée avec Genkano.
 //!
-//! Rusty Home garde l'énergie de chaque appareil, heure par heure. L'extension
+//! Genkano garde l'énergie de chaque appareil, heure par heure. L'extension
 //! choisit les durées, compare et classe, puis décrit l'écran.
 
 use std::collections::BTreeMap;
 
-use rusty_home_kit::history::{self, Used};
-use rusty_home_kit::screens::{
+use genkano_kit::history::{self, Used};
+use genkano_kit::screens::{
     self, Arrangement, Bar, Bars, Choice, Content, Control, Figure, Language, LiveTotal, Page, Ranking, Section, Share,
     Steps, Unit, chosen, one, set,
 };
-use rusty_home_kit::{Capability, Device, Event, Extension, Visit, clock, extension, home, log};
+use genkano_kit::{Capability, Device, Event, Extension, Visit, clock, extension, home, log};
 
 mod spans;
 
@@ -252,7 +252,7 @@ fn shares(language: Language, used: &[Used], devices: &[Device], by_room: bool) 
 
 #[cfg(test)]
 mod tests {
-    use rusty_home_kit::Room;
+    use genkano_kit::Room;
 
     use super::*;
 

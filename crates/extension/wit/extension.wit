@@ -1,8 +1,8 @@
-/// Ce qu'une extension de Rusty Home peut voir et demander.
+/// Ce qu'une extension de Genkano peut voir et demander.
 ///
 /// Encore expérimental : cette interface peut changer tant que la version
 /// commence par 0. Une extension compilée pour une autre version est refusée.
-package rusty-home:extension@0.9.0;
+package genkano:extension@0.9.0;
 
 interface types {
     /// Ce qu'un appareil sait faire ou mesurer.
@@ -276,7 +276,7 @@ interface types {
 }
 
 /// Les appareils que l'extension apporte à la maison. Elle ne peut parler que
-/// des siens. Rusty Home suit lui-même chaque commande jusqu'à la valeur
+/// des siens. Genkano suit lui-même chaque commande jusqu'à la valeur
 /// attendue, et la fait échouer si l'extension s'arrête.
 interface provider {
     use types.{capability, heating, press, state, state-change};
@@ -389,7 +389,7 @@ interface provider {
     reachable: func(online: bool);
     /// Ce qu'ils annoncent. Une valeur impossible est ignorée.
     tell: func(reports: list<report>);
-    /// Décrit le réseau. Rusty Home ne montre pour l'instant que ceux de Zigbee,
+    /// Décrit le réseau. Genkano ne montre pour l'instant que ceux de Zigbee,
     /// de Matter et d'ESPHome.
     describe: func(network: network) -> result<_, refusal>;
     /// La commande est partie, et l'appareil devrait annoncer cette valeur.
@@ -399,7 +399,7 @@ interface provider {
     answer: func(ask: u64, outcome: result<_, failure>);
 }
 
-/// Le courtier MQTT de la maison, limité aux sujets acceptés. Rusty Home garde
+/// Le courtier MQTT de la maison, limité aux sujets acceptés. Genkano garde
 /// la connexion et le mot de passe.
 interface mqtt {
     enum refusal {
@@ -419,7 +419,7 @@ interface mqtt {
     publish: func(topic: string, payload: list<u8>) -> result<_, refusal>;
 }
 
-/// Le serveur Matter de la maison, matterjs-server. Rusty Home garde la
+/// Le serveur Matter de la maison, matterjs-server. Genkano garde la
 /// connexion, et la rétablit.
 interface matter {
     enum refusal {
@@ -435,7 +435,7 @@ interface matter {
     send: func(message: string) -> result<_, refusal>;
 }
 
-/// Les appareils ESPHome de la maison. Rusty Home garde leurs adresses et leurs
+/// Les appareils ESPHome de la maison. Genkano garde leurs adresses et leurs
 /// clés, chiffre la connexion, la rétablit et répond aux messages qui la gardent
 /// ouverte.
 interface esphome {
@@ -453,7 +453,7 @@ interface esphome {
     send: func(board: string, kind: u32, payload: list<u8>) -> result<_, refusal>;
 }
 
-/// Les automatisations de la maison, avec la permission `automation`. Rusty Home
+/// Les automatisations de la maison, avec la permission `automation`. Genkano
 /// garde les définitions, les scènes, le lieu, la présence et ce qui est en
 /// cours. L'extension les exécute. Une seule le fait à la fois.
 ///
@@ -534,7 +534,7 @@ interface clock {
     day-start: func(year: s16, month: s32, day: s32, zone: string) -> option<s64>;
 }
 
-/// Les écrans annoncés par la fiche. L'extension les décrit, et Rusty Home les
+/// Les écrans annoncés par la fiche. L'extension les décrit, et Genkano les
 /// dessine avec ses composants.
 interface screens {
     use types.{capability, setting};
@@ -668,7 +668,7 @@ interface screens {
         grid,
     }
 
-    /// La valeur actuelle de toute la maison, tenue à jour par Rusty Home.
+    /// La valeur actuelle de toute la maison, tenue à jour par Genkano.
     record live-total {
         label: string,
         /// Seulement la consommation pour l'instant.
@@ -705,7 +705,7 @@ interface screens {
     answer: func(visit: u64, page: page) -> result<_, refusal>;
 }
 
-/// Ce que l'extension montre à toute la maison. Rusty Home dessine les cartes,
+/// Ce que l'extension montre à toute la maison. Genkano dessine les cartes,
 /// et écrit toujours le nom de l'extension dessus.
 interface cards {
     record line {
@@ -821,7 +821,7 @@ interface host {
         error,
     }
 
-    /// Écrit dans le journal de Rusty Home. Un long texte est coupé.
+    /// Écrit dans le journal de Genkano. Un long texte est coupé.
     log: func(level: level, message: string);
     /// Demande un évènement `timer` dans ce délai. Le dernier demandé remplace le précédent.
     wake-in: func(seconds: u32);

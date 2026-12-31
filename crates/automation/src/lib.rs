@@ -1,4 +1,4 @@
-//! Moteur d'automatisations de Rusty Home.
+//! Moteur d'automatisations de Genkano.
 //!
 //! Le moteur ne lit pas l'horloge et n'envoie rien lui-même : il reçoit l'heure
 //! et les changements de la maison, et rend les commandes à envoyer. Chaque cas

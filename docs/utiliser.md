@@ -1,10 +1,10 @@
-# Utiliser Rusty Home
+# Utiliser Genkano
 
 ## Premier démarrage
 
 1. Ouvrir l'adresse affichée par l'installation, par exemple `https://192.168.1.20:8420`.
 2. Le navigateur prévient que le certificat est inconnu : il a été créé par la maison, pour elle seule. Comparer son empreinte avec celle affichée par l'installation, puis continuer.
-3. Saisir le code du premier compte. `rusty-homectl code` le redonne ; avec Docker, `docker compose logs rusty-home`.
+3. Saisir le code du premier compte. `genkanoctl code` le redonne ; avec Docker, `docker compose logs genkano`.
 4. Choisir un nom et un mot de passe d'au moins 8 caractères. Ce compte est administrateur.
 
 Un administrateur dessine le plan, ajoute les appareils et gère les comptes. Un membre pilote la maison, lance les scènes et compose ses propres tableaux. « Comptes » permet d'ajouter une personne et de changer son propre mot de passe.
@@ -23,7 +23,7 @@ Cet écran signale aussi un appareil muet, une pile faible ou une liaison fragil
 
 ### Un écran ESPHome qui commande la maison
 
-Un écran ou un bouton ESPHome fait pour Home Assistant marche aussi ici, sans changer son programme, s'il passe par l'API d'ESPHome (`homeassistant.action`, `platform: homeassistant`). Il demande des noms, comme `light.salon` ou `switch.bureau`. Rusty Home les montre sous l'appareil, dans « Appareils » : choisir pour chacun la lampe ou la prise à montrer et à commander.
+Un écran ou un bouton ESPHome fait pour Home Assistant marche aussi ici, sans changer son programme, s'il passe par l'API d'ESPHome (`homeassistant.action`, `platform: homeassistant`). Il demande des noms, comme `light.salon` ou `switch.bureau`. Genkano les montre sous l'appareil, dans « Appareils » : choisir pour chacun la lampe ou la prise à montrer et à commander.
 
 - Tant que rien n'est choisi, l'écran ne voit et ne commande rien.
 - Un nom peut n'apparaître qu'au premier appui sur son bouton.
@@ -79,12 +79,12 @@ Chacun peut toucher cette tablette : la connecter avec un compte de membre. L'é
 
 ## Téléphone
 
-Si le navigateur accepte le certificat du serveur, Rusty Home s'ajoute à l'écran d'accueil comme une application. Hors de la maison, passer par un VPN vers son réseau : ne pas ouvrir le port 8420 sur Internet.
+Si le navigateur accepte le certificat du serveur, Genkano s'ajoute à l'écran d'accueil comme une application. Hors de la maison, passer par un VPN vers son réseau : ne pas ouvrir le port 8420 sur Internet.
 
 ## Extensions
 
 Un administrateur ouvre le magasin depuis « Extensions », installe une extension, lit ce qu'elle demande, puis choisit ses appareils. Il peut aussi en installer une depuis un fichier. Elle ne voit et ne commande rien d'autre. Zigbee, Matter, ESPHome, les automatisations, l'énergie et l'historique sont des extensions livrées : on peut les arrêter, pas les retirer.
 
-Quand le magasin a une nouvelle version, le menu porte une pastille et l'extension montre « Mettre à jour ». Une mise à jour garde l'accord donné ; si elle demande une permission de plus, elle attend un nouvel accord. Une extension livrée se met à jour de la même façon, sans attendre une nouvelle version de Rusty Home, et « Revenir à la version livrée » annule ce changement.
+Quand le magasin a une nouvelle version, le menu porte une pastille et l'extension montre « Mettre à jour ». Une mise à jour garde l'accord donné ; si elle demande une permission de plus, elle attend un nouvel accord. Une extension livrée se met à jour de la même façon, sans attendre une nouvelle version de Genkano, et « Revenir à la version livrée » annule ce changement.
 
 [Écrire une extension](../extensions/README.md) explique comment en créer une.

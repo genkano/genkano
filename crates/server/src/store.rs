@@ -4,8 +4,8 @@ use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use genkano_model::{Plan, Theme};
 use rusqlite::{Connection, ErrorCode, OptionalExtension};
-use rusty_home_model::{Plan, Theme};
 use thiserror::Error;
 
 pub(crate) const VERSION: i64 = 12;
@@ -25,8 +25,8 @@ pub enum StoreError {
     /// Le plan enregistré est illisible.
     #[error("plan enregistré illisible : {0}")]
     Plan(#[from] serde_json::Error),
-    /// Le fichier vient d'une version plus récente de Rusty Home.
-    #[error("la sauvegarde vient d'une version plus récente de Rusty Home (format {0})")]
+    /// Le fichier vient d'une version plus récente de Genkano.
+    #[error("la sauvegarde vient d'une version plus récente de Genkano (format {0})")]
     Newer(i64),
     /// Le fichier ne peut pas être créé.
     #[error("fichier de sauvegarde : {0}")]
@@ -349,7 +349,7 @@ mod tests {
 
     #[test]
     fn a_newer_file_is_left_alone() {
-        let path = std::env::temp_dir().join(format!("rusty-home-{}-newer.db", std::process::id()));
+        let path = std::env::temp_dir().join(format!("genkano-{}-newer.db", std::process::id()));
         Connection::open(&path).unwrap().execute_batch("PRAGMA user_version = 99").unwrap();
         assert!(matches!(Store::open(&path), Err(StoreError::Newer(99))));
         std::fs::remove_file(path).unwrap();
@@ -357,7 +357,7 @@ mod tests {
 
     #[test]
     fn measures_taken_before_energy_are_counted() {
-        let path = std::env::temp_dir().join(format!("rusty-home-{}-energy.db", std::process::id()));
+        let path = std::env::temp_dir().join(format!("genkano-{}-energy.db", std::process::id()));
         Store::open(&path)
             .unwrap()
             .connection()
@@ -382,7 +382,7 @@ mod tests {
     async fn a_theme_survives_and_a_broken_one_is_ignored() {
         let store = Arc::new(Store::open(":memory:".as_ref()).unwrap());
         assert_eq!(store.theme().unwrap(), Theme::default());
-        let round = Theme { corners: rusty_home_model::Corners::Round, ..Theme::default() };
+        let round = Theme { corners: genkano_model::Corners::Round, ..Theme::default() };
         store.save_theme(round).await.unwrap();
         assert_eq!(store.theme().unwrap(), round);
         store.connection().execute("UPDATE theme SET data = '{}'", []).unwrap();

@@ -10,10 +10,10 @@ publish.workspace = true
 crate-type = ["cdylib"]
 
 [dependencies]
-rusty-home-kit = { workspace = true, features = ["model"] }
-rusty-home-link.workspace = true
-rusty-home-matter.workspace = true
-rusty-home-model.workspace = true
+genkano-kit = { workspace = true, features = ["model"] }
+genkano-link.workspace = true
+genkano-matter.workspace = true
+genkano-model.workspace = true
 
 [lints]
 workspace = true

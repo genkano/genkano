@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use rusty_home_server::{Accounts, Api, Site, Store, router, simulate};
+use genkano_server::{Accounts, Api, Site, Store, router, simulate};
 use serde_json::{Value, json};
 use support::{http, open, read, wait_for};
 use tokio::net::TcpListener;

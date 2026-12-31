@@ -1,8 +1,6 @@
 use std::collections::BTreeMap;
 
-use rusty_home_model::{
-    Capability, Command, CommandId, CommandRecord, CommandStatus, DeviceId, Event, EventKind, State,
-};
+use genkano_model::{Capability, Command, CommandId, CommandRecord, CommandStatus, DeviceId, Event, EventKind, State};
 
 /// Délai de confirmation habituel.
 const CONFIRM_MS: u64 = 10_000;
@@ -107,7 +105,7 @@ fn matches(expected: State, reported: State) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use rusty_home_model::Percent;
+    use genkano_model::Percent;
 
     use super::*;
 

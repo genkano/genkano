@@ -345,12 +345,12 @@ export const en = {
 		'Update the {name} extension from the store.',
 	'Revenir à la version livrée de {name} ? Ses réglages sont gardés.':
 		'Go back to the shipped version of {name}? Its settings are kept.',
-	'Revenir à la version de l’extension {name} livrée avec Rusty Home.':
-		'Go back to the version of the {name} extension shipped with Rusty Home.',
+	'Revenir à la version de l’extension {name} livrée avec Genkano.':
+		'Go back to the version of the {name} extension shipped with Genkano.',
 	Revenir: 'Go back',
 	'Revenir à la version livrée': 'Go back to the shipped version',
-	'Livrée avec Rusty Home, puis mise à jour depuis le magasin.':
-		'Shipped with Rusty Home, then updated from the store.',
+	'Livrée avec Genkano, puis mise à jour depuis le magasin.':
+		'Shipped with Genkano, then updated from the store.',
 	'Retirer l’extension {name}.': 'Remove the {name} extension.',
 	Retirer: 'Remove',
 	'Donner à l’extension {name} les permissions et les appareils choisis.':
@@ -358,8 +358,8 @@ export const en = {
 	'Accepter et démarrer': 'Accept and start',
 	Enregistrer: 'Save',
 	'Version {version}.': 'Version {version}.',
-	'Livrée avec Rusty Home, elle se met à jour avec lui ou depuis le magasin.':
-		'Shipped with Rusty Home, it is updated with it or from the store.',
+	'Livrée avec Genkano, elle se met à jour avec lui ou depuis le magasin.':
+		'Shipped with Genkano, it is updated with it or from the store.',
 	'Signée, empreinte de l’auteur : {author}. Les mises à jour d’un autre auteur sont refusées.':
 		'Signed, author fingerprint: {author}. Updates from another author are refused.',
 	'Sans signature : rien ne prouve qui l’a écrite, ni qui écrira ses mises à jour.':
@@ -429,20 +429,20 @@ export const en = {
 	'Mettre à jour toutes les extensions depuis le magasin.': 'Update all extensions from the store.',
 	'Tout mettre à jour': 'Update all',
 	Magasin: 'Store',
-	'Les extensions publiées pour Rusty Home. Une extension installée ne fait rien avant que tu acceptes ce qu’elle demande.':
-		'The extensions published for Rusty Home. An installed extension does nothing until you accept what it asks for.',
+	'Les extensions publiées pour Genkano. Une extension installée ne fait rien avant que tu acceptes ce qu’elle demande.':
+		'The extensions published for Genkano. An installed extension does nothing until you accept what it asks for.',
 	'Le magasin n’a pas pu être lu. Vérifie la connexion à Internet, ou réessaie plus tard.':
 		'The store could not be read. Check the Internet connection, or try again later.',
 	'Lecture du magasin': 'Reading the store',
-	'Le magasin est vide pour cette version de Rusty Home.':
-		'The store is empty for this version of Rusty Home.',
+	'Le magasin est vide pour cette version de Genkano.':
+		'The store is empty for this version of Genkano.',
 	'Voir ses extensions': 'See your extensions',
 	'Version {version}, {size} Ko.': 'Version {version}, {size} KB.',
 	'Ce qu’elle demande': 'What it asks for',
 	'Installée, à jour': 'Installed, up to date',
 	'Installée en version {installed}': 'Version {installed} installed',
-	'Livrée avec Rusty Home, pour un réseau que cette maison n’utilise pas.':
-		'Shipped with Rusty Home, for a network this home does not use.',
+	'Livrée avec Genkano, pour un réseau que cette maison n’utilise pas.':
+		'Shipped with Genkano, for a network this home does not use.',
 	'Installer {name}': 'Install {name}',
 	'Installer l’extension {name} depuis le magasin. Elle attendra encore un accord avant de démarrer.':
 		'Install the {name} extension from the store. It will still wait for approval before starting.',
@@ -818,8 +818,8 @@ export const en = {
 	'Créer mon compte': 'Create my account',
 	'Me connecter': 'Sign in',
 	'Code d’installation': 'Setup code',
-	'Il s’affiche dans la fenêtre où Rusty Home a été lancé.':
-		'It is shown in the window where Rusty Home was started.',
+	'Il s’affiche dans la fenêtre où Genkano a été lancé.':
+		'It is shown in the window where Genkano was started.',
 	'Mot de passe': 'Password',
 	'Au moins 8 caractères.': 'At least 8 characters.',
 	Membre: 'Member',
@@ -853,12 +853,12 @@ export const en = {
 	'Ajoutée depuis un fichier': 'Added from a file',
 	'La maison simulée n’a pas de sauvegarde. Elles apparaissent avec de vrais appareils.':
 		'The simulated home has no backups. They appear with real devices.',
-	'Rusty Home redémarre avec cette copie. Tu devras te reconnecter, avec le mot de passe de cette copie.':
-		'Rusty Home is restarting with this backup. You will have to sign in again, with the password from this backup.',
+	'Genkano redémarre avec cette copie. Tu devras te reconnecter, avec le mot de passe de cette copie.':
+		'Genkano is restarting with this backup. You will have to sign in again, with the password from this backup.',
 	'Seul un administrateur peut gérer les sauvegardes.': 'Only an administrator can manage backups.',
 	'Nouvelle copie': 'New backup',
-	'Rusty Home copie la maison chaque nuit : plan, comptes, scènes, automatisations, extensions et historique. Il garde les sept dernières nuits, puis une copie par semaine pendant un mois.':
-		'Rusty Home backs up the home every night: floor plan, accounts, scenes, automations, extensions and history. It keeps the last seven nights, then one backup a week for a month.',
+	'Genkano copie la maison chaque nuit : plan, comptes, scènes, automatisations, extensions et historique. Il garde les sept dernières nuits, puis une copie par semaine pendant un mois.':
+		'Genkano backs up the home every night: floor plan, accounts, scenes, automations, extensions and history. It keeps the last seven nights, then one backup a week for a month.',
 	'Ces copies sont sur la même machine : télécharges-en une de temps en temps pour la ranger ailleurs. Les réseaux Zigbee et Matter n’y sont pas ; les clés des appareils ESPHome y sont.':
 		'These backups are on the same machine: download one from time to time and keep it somewhere else. They do not include the Zigbee and Matter networks; they do include the keys of ESPHome devices.',
 	'La dernière copie de la nuit a échoué. {problem}': 'The last nightly backup failed. {problem}',
@@ -868,8 +868,8 @@ export const en = {
 	'Ajouter depuis un fichier': 'Add from a file',
 	'La liste des copies n’a pas pu être lue.': 'The list of backups could not be read.',
 	'Aucune copie pour l’instant.': 'No backups yet.',
-	'La maison reviendra à {value}, avec ses comptes et ses mots de passe. L’état actuel est d’abord copié, puis Rusty Home redémarre.':
-		'The home will go back to {value}, with its accounts and passwords. The current state is backed up first, then Rusty Home restarts.',
+	'La maison reviendra à {value}, avec ses comptes et ses mots de passe. L’état actuel est d’abord copié, puis Genkano redémarre.':
+		'The home will go back to {value}, with its accounts and passwords. The current state is backed up first, then Genkano restarts.',
 	'l’état de ce fichier': 'the state in this file',
 	'cette date': 'this date',
 	'Cette copie sera effacée pour toujours.': 'This backup will be deleted forever.',
@@ -910,43 +910,42 @@ export const en = {
 	'Télécharger la nouvelle version': 'Download the new version',
 	'Préparer la nouvelle version': 'Prepare the new version',
 	'Copier la maison': 'Back up the home',
-	'Redémarrer Rusty Home': 'Restart Rusty Home',
-	'Rusty Home n’a pas pu joindre GitHub. Vérifie sa connexion à Internet.':
-		'Rusty Home could not reach GitHub. Check its Internet connection.',
+	'Redémarrer Genkano': 'Restart Genkano',
+	'Genkano n’a pas pu joindre GitHub. Vérifie sa connexion à Internet.':
+		'Genkano could not reach GitHub. Check its Internet connection.',
 	'La maison simulée ne se met pas à jour d’ici.':
 		'The simulated home cannot be updated from here.',
-	'Seul un administrateur peut mettre Rusty Home à jour.':
-		'Only an administrator can update Rusty Home.',
-	'La version de Rusty Home n’a pas pu être lue.': 'The version of Rusty Home could not be read.',
+	'Seul un administrateur peut mettre Genkano à jour.': 'Only an administrator can update Genkano.',
+	'La version de Genkano n’a pas pu être lue.': 'The version of Genkano could not be read.',
 	Avancement: 'Progress',
 	'Retour à la version d’avant': 'Going back to the previous version',
 	'Mise à jour en cours': 'Update in progress',
-	'Rusty Home redémarre. Cette page revient toute seule.':
-		'Rusty Home is restarting. This page will come back on its own.',
+	'Genkano redémarre. Cette page revient toute seule.':
+		'Genkano is restarting. This page will come back on its own.',
 	'La maison reste en marche jusqu’au redémarrage. Si la nouvelle version ne démarre pas, l’ancienne revient avec ses données.':
 		'The home keeps running until the restart. If the new version does not start, the old one comes back with its data.',
 	'Version installée': 'Installed version',
-	'Le changement de version a échoué. Rusty Home {version} est toujours en marche.':
-		'The version change failed. Rusty Home {version} is still running.',
-	'Rusty Home {version} est disponible.': 'Rusty Home {version} is available.',
+	'Le changement de version a échoué. Genkano {version} est toujours en marche.':
+		'The version change failed. Genkano {version} is still running.',
+	'Genkano {version} est disponible.': 'Genkano {version} is available.',
 	'Ce qui change': 'What changes',
 	'C’est la dernière version.': 'This is the latest version.',
-	'Rusty Home cherche une nouvelle version une fois par jour sur GitHub.':
-		'Rusty Home looks for a new version on GitHub once a day.',
-	'Cette installation se met à jour depuis sa machine : « sudo rusty-homectl update », la nouvelle image avec Docker, ou le nouveau paquet sous Debian.':
-		'This installation is updated from its machine: “sudo rusty-homectl update”, the new image with Docker, or the new package on Debian.',
-	'La maison est d’abord copiée, puis Rusty Home redémarre. L’interface et les automatisations s’arrêtent quelques secondes.':
-		'The home is backed up first, then Rusty Home restarts. The interface and automations stop for a few seconds.',
-	'Installer Rusty Home {version} et redémarrer.': 'Install Rusty Home {version} and restart.',
+	'Genkano cherche une nouvelle version une fois par jour sur GitHub.':
+		'Genkano looks for a new version on GitHub once a day.',
+	'Cette installation se met à jour depuis sa machine : « sudo genkanoctl update », la nouvelle image avec Docker, ou le nouveau paquet sous Debian.':
+		'This installation is updated from its machine: “sudo genkanoctl update”, the new image with Docker, or the new package on Debian.',
+	'La maison est d’abord copiée, puis Genkano redémarre. L’interface et les automatisations s’arrêtent quelques secondes.':
+		'The home is backed up first, then Genkano restarts. The interface and automations stop for a few seconds.',
+	'Installer Genkano {version} et redémarrer.': 'Install Genkano {version} and restart.',
 	'Installer et redémarrer': 'Install and restart',
 	'Mettre à jour': 'Update',
 	'Chercher maintenant': 'Search now',
 	'Version d’avant': 'Previous version',
-	'Rusty Home {version} est gardé, au cas où la nouvelle version ne convient pas.':
-		'Rusty Home {version} is kept, in case the new version does not suit you.',
+	'Genkano {version} est gardé, au cas où la nouvelle version ne convient pas.':
+		'Genkano {version} is kept, in case the new version does not suit you.',
 	'Il ne lit pas les données actuelles : la maison redeviendra celle d’avant la mise à jour. L’état actuel reste copié sur la machine.':
 		'It cannot read the current data: the home will go back to what it was before the update. The current state stays backed up on the machine.',
-	'Revenir à Rusty Home {version} et redémarrer.': 'Go back to Rusty Home {version} and restart.',
+	'Revenir à Genkano {version} et redémarrer.': 'Go back to Genkano {version} and restart.',
 	'Revenir et redémarrer': 'Go back and restart',
 	'Revenir à la version {version}': 'Go back to version {version}',
 

@@ -77,7 +77,7 @@
 	}
 </script>
 
-<svelte:head><title>{t('Comptes')} · Rusty Home</title></svelte:head>
+<svelte:head><title>{t('Comptes')} · Genkano</title></svelte:head>
 
 <!-- Les comptes et les mots de passe restent hors de vue d'un agent IA. -->
 <main data-agent-hidden>

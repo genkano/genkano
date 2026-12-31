@@ -58,7 +58,7 @@
 	}
 </script>
 
-<svelte:head><title>{t('Magasin')} · Rusty Home</title></svelte:head>
+<svelte:head><title>{t('Magasin')} · Genkano</title></svelte:head>
 
 <main>
 	<div>
@@ -73,7 +73,7 @@
 	{:else}
 		<p>
 			{t(
-				'Les extensions publiées pour Rusty Home. Une extension installée ne fait rien avant que tu acceptes ce qu’elle demande.'
+				'Les extensions publiées pour Genkano. Une extension installée ne fait rien avant que tu acceptes ce qu’elle demande.'
 			)}
 		</p>
 		<div>
@@ -87,7 +87,7 @@
 			</p>
 		{/if}
 		{#if sorted?.length === 0}
-			<p>{t('Le magasin est vide pour cette version de Rusty Home.')}</p>
+			<p>{t('Le magasin est vide pour cette version de Genkano.')}</p>
 		{:else if sorted}
 			<ul class="offers">
 				{#each sorted as offer (offer.id)}
@@ -142,7 +142,7 @@
 									<strong>{t('Installée, à jour')}</strong>
 								{:else if offer.shipped}
 									<p>
-										{t('Livrée avec Rusty Home, pour un réseau que cette maison n’utilise pas.')}
+										{t('Livrée avec Genkano, pour un réseau que cette maison n’utilise pas.')}
 									</p>
 								{:else}
 									<Button

@@ -70,7 +70,7 @@
 	}
 </script>
 
-<svelte:head><title>{t('Sauvegardes')} · Rusty Home</title></svelte:head>
+<svelte:head><title>{t('Sauvegardes')} · Genkano</title></svelte:head>
 
 <main>
 	<PageHeader title={t('Sauvegardes')} />
@@ -83,7 +83,7 @@
 	{:else if restarting}
 		<p role="status">
 			{t(
-				'Rusty Home redémarre avec cette copie. Tu devras te reconnecter, avec le mot de passe de cette copie.'
+				'Genkano redémarre avec cette copie. Tu devras te reconnecter, avec le mot de passe de cette copie.'
 			)}
 		</p>
 	{:else if connection.status !== 'connecting' && !admin}
@@ -92,7 +92,7 @@
 		<section aria-label={t('Nouvelle copie')}>
 			<p>
 				{t(
-					'Rusty Home copie la maison chaque nuit : plan, comptes, scènes, automatisations, extensions et historique. Il garde les sept dernières nuits, puis une copie par semaine pendant un mois.'
+					'Genkano copie la maison chaque nuit : plan, comptes, scènes, automatisations, extensions et historique. Il garde les sept dernières nuits, puis une copie par semaine pendant un mois.'
 				)}
 			</p>
 			<p>
@@ -138,7 +138,7 @@
 							<p>
 								{asked.gesture === 'restore'
 									? t(
-											'La maison reviendra à {value}, avec ses comptes et ses mots de passe. L’état actuel est d’abord copié, puis Rusty Home redémarre.',
+											'La maison reviendra à {value}, avec ses comptes et ses mots de passe. L’état actuel est d’abord copié, puis Genkano redémarre.',
 											{ value: kind === 'imported' ? t('l’état de ce fichier') : t('cette date') }
 										)
 									: t('Cette copie sera effacée pour toujours.')}

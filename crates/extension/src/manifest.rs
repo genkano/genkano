@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use rusty_home_model::{Capability, Command, DeviceId};
+use genkano_model::{Capability, Command, DeviceId};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -17,7 +17,7 @@ const MAX_FILTERS: usize = 10;
 const MAX_SCREENS: usize = 3;
 const MAX_TITLE: usize = 20;
 /// La section du programme qui contient sa fiche, en JSON.
-const SECTION: &str = "rusty-home:manifest";
+const SECTION: &str = "genkano:manifest";
 
 /// Une fiche d'extension n'est pas valide.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]

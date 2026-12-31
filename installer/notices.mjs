@@ -1,4 +1,4 @@
-// Écrit les licences des logiciels compilés dans Rusty Home : celles du serveur,
+// Écrit les licences des logiciels compilés dans Genkano : celles du serveur,
 // des extensions livrées et de l'interface. Usage : node installer/notices.mjs CIBLE
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -60,7 +60,7 @@ const target = process.argv[2];
 if (!target) throw new Error('Usage : node installer/notices.mjs CIBLE');
 const found = new Map();
 for (const used of [
-	...crates('Cargo.toml', ['rusty-home-server'], target),
+	...crates('Cargo.toml', ['genkano-server'], target),
 	...crates('extensions/Cargo.toml', SHIPPED, 'wasm32-wasip2'),
 	...scripts()
 ]) {
@@ -83,9 +83,9 @@ for (const [title, { license, address, folder }] of [...found].sort(([a], [b]) =
 	lines.push(`${title}\n    ${license} ; ${where}\n    ${address ?? `https://crates.io/crates/${title.split(' ')[0]}`}`);
 }
 
-console.log(`Logiciels compris dans Rusty Home
+console.log(`Logiciels compris dans Genkano
 
-Rusty Home contient les logiciels ci-dessous, chacun sous sa licence. Leur code
+Genkano contient les logiciels ci-dessous, chacun sous sa licence. Leur code
 source est à l'adresse indiquée. Il contient aussi la bibliothèque standard de Rust
 (MIT ou Apache 2.0, https://www.rust-lang.org) et, sous Linux, musl (MIT,
 https://musl.libc.org). Un paquet « sans texte joint » suit le texte habituel de

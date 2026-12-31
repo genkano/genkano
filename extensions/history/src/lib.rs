@@ -1,10 +1,10 @@
-//! L'écran Historique. Cette extension est livrée avec Rusty Home.
+//! L'écran Historique. Cette extension est livrée avec Genkano.
 
-use rusty_home_kit::screens::{
+use genkano_kit::screens::{
     self, Arrangement, Choice, Content, Control, Curve, Language, One, Page, Point, Removal, Section, Unit, chosen,
     one, set,
 };
-use rusty_home_kit::{Capability, Device, Event, Extension, State, Visit, extension, history, home, log};
+use genkano_kit::{Capability, Device, Event, Extension, State, Visit, extension, history, home, log};
 
 /// Au-delà, les courbes ne se comparent plus d'un coup d'œil.
 const MOST: usize = 6;

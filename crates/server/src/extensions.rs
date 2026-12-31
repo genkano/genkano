@@ -6,13 +6,13 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
-use rusty_home_extension::{
+use genkano_extension::{
     Author, Broker, Card, CardId, Courier, Devices, EsphomeBoards, Extension, ExtensionId, Failure, Gathered, Grant,
     Health, HistoryError, House, Kept, LoadError, Manifest, MatterServer, Measure, Offer, Permissions, Program,
     Refusal, Rules, Runtime, Screen, SeenDevice, SeenRoom, Setup, Used, Version, Visitor,
 };
-use rusty_home_link::Update;
-use rusty_home_model::{Capability, Command, Device, DeviceId, DeviceStates, Event};
+use genkano_link::Update;
+use genkano_model::{Capability, Command, Device, DeviceId, DeviceStates, Event};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, watch};
 use tokio::time::sleep;
@@ -47,7 +47,7 @@ pub struct Site {
     pub broker: Option<Broker>,
     /// Le serveur Matter de la maison. Sans lui, l'extension Matter reste absente.
     pub matter: Option<MatterServer>,
-    /// Le dossier des extensions livrées avec Rusty Home.
+    /// Le dossier des extensions livrées avec Genkano.
     pub shipped: PathBuf,
     /// Où garder les extensions compilées.
     pub kept: Option<Kept>,
@@ -78,7 +78,7 @@ pub(crate) struct Carried {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct CarriedScreen {
     extension: ExtensionId,
-    /// Le nom de l'extension, écrit sur l'écran si elle n'est pas livrée avec Rusty Home.
+    /// Le nom de l'extension, écrit sur l'écran si elle n'est pas livrée avec Genkano.
     name: String,
     shipped: bool,
     #[serde(flatten)]
@@ -98,7 +98,7 @@ pub(crate) struct Choice {
 pub(crate) enum ExtensionRefused {
     #[error("Cette extension n'est pas installée.")]
     Unknown,
-    #[error("Ce nom est réservé à une extension livrée avec Rusty Home.")]
+    #[error("Ce nom est réservé à une extension livrée avec Genkano.")]
     Reserved,
     #[error("Cette extension relie un réseau que cette maison n'utilise pas.")]
     Unused,
@@ -110,9 +110,9 @@ pub(crate) enum ExtensionRefused {
     NoStore,
     #[error("Le programme reçu n'est pas celui que le magasin annonce. Rien n'est installé.")]
     NotAsOffered,
-    #[error("Le programme livré avec Rusty Home est introuvable.")]
+    #[error("Le programme livré avec Genkano est introuvable.")]
     Missing,
-    #[error("Cette extension est livrée avec Rusty Home. Elle s'arrête, mais ne se retire pas.")]
+    #[error("Cette extension est livrée avec Genkano. Elle s'arrête, mais ne se retire pas.")]
     Shipped,
     #[error("Cette extension demande d'autres permissions que celles acceptées. Relis-les.")]
     Outdated,
@@ -161,7 +161,7 @@ pub(crate) struct Shown {
     /// L'accord donné, peut-être à une version plus ancienne.
     granted: Option<Grant>,
     enabled: bool,
-    /// Livrée avec Rusty Home : elle ne se retire pas.
+    /// Livrée avec Genkano : elle ne se retire pas.
     shipped: bool,
     /// Livrée, mais remplacée par une version plus récente du magasin.
     replaced: bool,
@@ -457,7 +457,7 @@ impl Hub {
     }
 
     /// Retire une extension. Une extension livrée reste : seule la version du
-    /// magasin s'en va, et celle de Rusty Home revient.
+    /// magasin s'en va, et celle de Genkano revient.
     pub(crate) async fn uninstall(self: &Arc<Self>, id: &ExtensionId) -> Result<(), ExtensionRefused> {
         let _changing = self.extensions.changing.lock().await;
         if is_shipped(id.as_str()) {
@@ -614,12 +614,12 @@ pub(crate) async fn start_extensions(hub: Weak<Hub>) {
     }
 }
 
-/// L'accord d'une extension livrée, donné avec Rusty Home.
+/// L'accord d'une extension livrée, donné avec Genkano.
 fn whole_house(program: &Program) -> Grant {
     Grant { permissions: program.manifest().permissions().clone(), devices: Devices::All }
 }
 
-/// Démarre une extension livrée, déjà acceptée avec Rusty Home. Son programme
+/// Démarre une extension livrée, déjà acceptée avec Genkano. Son programme
 /// reste dans son dossier : seuls le choix de l'arrêter et sa mémoire sont
 /// enregistrés, et la version du magasin si elle est plus récente.
 async fn start_shipped(hub: &Arc<Hub>, name: &str, stored: &[String]) -> Result<(), String> {
@@ -638,7 +638,7 @@ async fn start_shipped(hub: &Arc<Hub>, name: &str, stored: &[String]) -> Result<
                     let standing = Standing { granted, enabled, memory, replaced: true };
                     return hub.settle(id, program, standing).map_err(ExtensionRefused::from);
                 }
-                // Après un retour à une version de Rusty Home qui ne la connaît pas.
+                // Après un retour à une version de Genkano qui ne la connaît pas.
                 Err(error) => tracing::warn!(extension = name, %error, "version du magasin ignorée"),
             }
         }
@@ -862,8 +862,8 @@ mod tests {
     use std::time::Duration;
 
     use axum::extract::ws::Utf8Bytes;
-    use rusty_home_extension::SigningKey;
-    use rusty_home_model::{Celsius, EventKind, Home, Percent, State};
+    use genkano_extension::SigningKey;
+    use genkano_model::{Celsius, EventKind, Home, Percent, State};
     use serde_json::json;
     use tokio::time::{sleep, timeout};
 
@@ -1040,7 +1040,7 @@ mod tests {
     #[tokio::test]
     #[ignore = "demande la cible wasm32-wasip2"]
     async fn the_store_installs_and_updates() {
-        use rusty_home_extension::publish;
+        use genkano_extension::publish;
         let (address, files) = shop().await;
         let stock = |programs: &[Vec<u8>]| {
             let offers = programs.iter().map(|program| Offer::of(program).unwrap()).collect::<Vec<_>>();

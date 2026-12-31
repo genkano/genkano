@@ -1,12 +1,13 @@
 #!/bin/sh
 set -e
-# Les services de rusty-homectl portent le même nom et passeraient devant celui du paquet.
-if [ -e /etc/systemd/system/rusty-home.service ] || [ -e /opt/rusty-home/current ]; then
-    echo "Rusty Home est déjà installé par rusty-homectl, qui s'occupe de ses mises à jour." >&2
-    echo "Pour passer au paquet, retirer d'abord cette installation : sudo rusty-homectl uninstall" >&2
+# Les services de genkanoctl portent le même nom et passeraient devant celui du paquet.
+if [ -e /etc/systemd/system/genkano.service ] || [ -e /opt/genkano/current ] ||
+    [ -e /etc/systemd/system/rusty-home.service ] || [ -e /opt/rusty-home/current ]; then
+    echo "Genkano est déjà installé par genkanoctl, qui s'occupe de ses mises à jour." >&2
+    echo "Pour passer au paquet, retirer d'abord cette installation : sudo genkanoctl uninstall" >&2
     exit 1
 fi
 # Une installation, même après un retrait, démarre le service ; une mise à jour le laisse comme il est.
 if [ "$1" = install ]; then
-    touch /run/rusty-home.install
+    touch /run/genkano.install
 fi

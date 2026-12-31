@@ -26,7 +26,7 @@
 	let brightness = $state(80);
 </script>
 
-<svelte:head><title>{t('Système visuel')} · Rusty Home</title></svelte:head>
+<svelte:head><title>{t('Système visuel')} · Genkano</title></svelte:head>
 
 <main>
 	<header>

@@ -8,14 +8,12 @@ use std::ops::Range;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use rusty_home_extension::{
+use genkano_extension::{
     Card, CardId, Devices, Extension, Gathered, Grant, Health, HistoryError, House, Measure, Program, Refusal, Runtime,
     SeenDevice, SeenRoom, Setup, Used,
 };
-use rusty_home_link::Update;
-use rusty_home_model::{
-    Capability, Celsius, Command, DeviceId, DeviceStates, Event, EventKind, Percent, RoomId, State,
-};
+use genkano_link::Update;
+use genkano_model::{Capability, Celsius, Command, DeviceId, DeviceStates, Event, EventKind, Percent, RoomId, State};
 use support::{built, replaced};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;

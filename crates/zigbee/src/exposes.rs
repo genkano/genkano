@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU16;
 
-use rusty_home_link::{Health, Node, Progress};
-use rusty_home_model::{
+use genkano_link::{Health, Node, Progress};
+use genkano_model::{
     Capability, Celsius, Color, Command, Device, DeviceId, HeatingMode, Hue, Lux, Mired, Percent, State, Thermostat,
     Watts,
 };

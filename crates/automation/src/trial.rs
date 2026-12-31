@@ -2,8 +2,8 @@
 
 use std::collections::BTreeMap;
 
+use genkano_model::{Capability, Celsius, Command, DeviceId, Lux, Mired, Percent, State, Watts};
 use jiff::Timestamp;
-use rusty_home_model::{Capability, Celsius, Command, DeviceId, Lux, Mired, Percent, State, Watts};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 

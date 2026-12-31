@@ -1,9 +1,9 @@
 #!/bin/sh
-# Essaie l'exemple compose.yaml avec l'image locale ghcr.io/vtalbot/rusty-home:essai.
-# Tout se passe dans le projet Docker « rusty-home-essai », effacé à la fin.
+# Essaie l'exemple compose.yaml avec l'image locale ghcr.io/genkano/genkano:essai.
+# Tout se passe dans le projet Docker « genkano-essai », effacé à la fin.
 set -eu
 
-export COMPOSE_PROJECT_NAME=rusty-home-essai COORDINATOR=/dev/null ADAPTER=ember VERSION=essai
+export COMPOSE_PROJECT_NAME=genkano-essai COORDINATOR=/dev/null ADAPTER=ember VERSION=essai
 jar=$(mktemp)
 compose() { docker compose --file "$(dirname "$0")/compose.yaml" "$@"; }
 finish() {
@@ -31,10 +31,10 @@ wait_for() {
 }
 
 echo "Premier démarrage"
-compose up --detach --wait rusty-home >/dev/null 2>&1 || fail "la maison ne démarre pas"
-connected() { compose logs rusty-home | grep -q "connecté au courtier MQTT"; }
+compose up --detach --wait genkano >/dev/null 2>&1 || fail "la maison ne démarre pas"
+connected() { compose logs genkano | grep -q "connecté au courtier MQTT"; }
 wait_for connected
-code=$(compose logs rusty-home | sed -n "s/.*ce code dans l'interface : //p")
+code=$(compose logs genkano | sed -n "s/.*ce code dans l'interface : //p")
 account='"name":"Essai","password":"une phrase d essai"'
 call POST setup -d "{\"code\":\"$code\",$account}" >/dev/null
 
@@ -51,12 +51,12 @@ back() { log_in && restored; }
 wait_for back
 
 echo "Nouvelle version"
-compose up --detach --wait --force-recreate rusty-home >/dev/null 2>&1 || fail "la maison ne redémarre pas"
+compose up --detach --wait --force-recreate genkano >/dev/null 2>&1 || fail "la maison ne redémarre pas"
 log_in >/dev/null || fail "le compte est perdu"
 restored || fail "le lieu est perdu"
 
 echo "Arrêt"
 start=$(date +%s)
-compose stop rusty-home >/dev/null 2>&1
+compose stop genkano >/dev/null 2>&1
 [ $(($(date +%s) - start)) -lt 5 ] || fail "l'arrêt est trop lent"
 echo "Image vérifiée"

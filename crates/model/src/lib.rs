@@ -1,4 +1,4 @@
-//! Modèle de données de Rusty Home.
+//! Modèle de données de Genkano.
 //!
 //! Une valeur qui existe est valide : les constructeurs et la désérialisation
 //! refusent un pourcentage de 140 ou deux pièces qui se chevauchent.

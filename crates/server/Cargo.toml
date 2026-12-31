@@ -1,6 +1,6 @@
 [package]
-name = "rusty-home-server"
-description = "Serveur de Rusty Home : relie les appareils et l'interface"
+name = "genkano-server"
+description = "Serveur de Genkano : relie les appareils et l'interface"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,7 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "rusty-home"
+name = "genkano"
 path = "src/main.rs"
 
 [dependencies]
@@ -21,11 +21,11 @@ getrandom.workspace = true
 jiff.workspace = true
 rcgen.workspace = true
 rusqlite.workspace = true
-rusty-home-automation.workspace = true
-rusty-home-extension.workspace = true
-rusty-home-link.workspace = true
-rusty-home-model.workspace = true
-rusty-home-sim.workspace = true
+genkano-automation.workspace = true
+genkano-extension.workspace = true
+genkano-link.workspace = true
+genkano-model.workspace = true
+genkano-sim.workspace = true
 rustls-pki-types.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -37,7 +37,7 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
-rusty-home-esphome.workspace = true
+genkano-esphome.workspace = true
 rumqttc.workspace = true
 tokio-tungstenite.workspace = true
 

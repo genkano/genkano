@@ -11,9 +11,9 @@ use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use genkano_esphome::session::{self, Message, Upkeep};
+use genkano_esphome::wire::{put_varint, varint};
 use mdns_sd::{HostnameResolutionEvent, ServiceDaemon, ServiceEvent};
-use rusty_home_esphome::session::{self, Message, Upkeep};
-use rusty_home_esphome::wire::{put_varint, varint};
 use snow::{Builder, TransportState};
 use thiserror::Error;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -22,7 +22,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep, timeout};
 
-use crate::runtime::bindings::rusty_home::extension::types;
+use crate::runtime::bindings::genkano::extension::types;
 
 /// Le port de l'API native, sauf réglage contraire dans l'appareil.
 pub const ESPHOME_PORT: u16 = 6053;
@@ -207,7 +207,7 @@ impl Drop for Finder {
 }
 
 /// Les adresses d'un appareil. Un système sans découverte ne connaît pas les
-/// noms en `.local` : Rusty Home les cherche alors lui-même.
+/// noms en `.local` : Genkano les cherche alors lui-même.
 async fn resolved(host: &str, port: u16) -> Vec<SocketAddr> {
     if host.ends_with(".local")
         && let Some(finder) = Finder::new()
@@ -613,7 +613,7 @@ async fn exchange(
 
 #[cfg(test)]
 mod tests {
-    use rusty_home_esphome::wire::Writer;
+    use genkano_esphome::wire::Writer;
     use tokio::net::TcpListener;
 
     use super::*;

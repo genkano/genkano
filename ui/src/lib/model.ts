@@ -158,7 +158,7 @@ export interface Node {
 	/** La marque et le modèle, s'ils sont reconnus. */
 	product: string | null;
 	progress: Progress;
-	/** Ce que Rusty Home en tire : deux appareils pour un interrupteur à deux touches. */
+	/** Ce que Genkano en tire : deux appareils pour un interrupteur à deux touches. */
 	devices: string[];
 	health: Health;
 	/** Absent si l'appareil ne commande rien. */
@@ -584,7 +584,7 @@ export type Extension = {
 	/** Le dernier accord donné, peut-être à une version plus ancienne. */
 	granted: { permissions: Permissions; devices: Entrusted } | null;
 	enabled: boolean;
-	/** Livrée avec Rusty Home : elle ne se retire pas. */
+	/** Livrée avec Genkano : elle ne se retire pas. */
 	shipped: boolean;
 	/** Livrée, mais remplacée par une version plus récente du magasin. */
 	replaced: boolean;

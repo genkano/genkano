@@ -1,6 +1,6 @@
 [package]
-name = "rusty-home-model"
-description = "Modèle de données de Rusty Home : plan, pièces, appareils, états et commandes"
+name = "genkano-model"
+description = "Modèle de données de Genkano : plan, pièces, appareils, états et commandes"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

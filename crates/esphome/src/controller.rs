@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use rusty_home_link::{Call, Health, Network, Node, Progress, Request, RequestError};
-use rusty_home_model::{Capability, Command, Device, DeviceId, DeviceStates, State};
+use genkano_link::{Call, Health, Network, Node, Progress, Request, RequestError};
+use genkano_model::{Capability, Command, Device, DeviceId, DeviceStates, State};
 use serde::{Deserialize, Serialize};
 
 use crate::calls::{Action, is_name, written};
@@ -338,7 +338,7 @@ impl Controller {
         }
         if action.id != 0 {
             let answer = Writer::default().number(1, action.id).number(2, done);
-            let answer = if done { answer } else { answer.text(3, "Rusty Home ne peut pas le faire") };
+            let answer = if done { answer } else { answer.text(3, "Genkano ne peut pas le faire") };
             out.push(send(address, ACTION_ANSWER, answer.done()));
         }
         if fresh {
@@ -461,7 +461,7 @@ fn damaged(address: &str) -> Vec<Output> {
 
 #[cfg(test)]
 mod tests {
-    use rusty_home_model::{Color, Hue, Percent};
+    use genkano_model::{Color, Hue, Percent};
 
     use super::*;
 

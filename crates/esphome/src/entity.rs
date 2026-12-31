@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU16;
 
-use rusty_home_model::{
+use genkano_model::{
     Capability, Celsius, Color, Command, Device, DeviceId, HeatingMode, Lux, Mired, Percent, State, Thermostat, Watts,
 };
 use serde::{Deserialize, Serialize};
@@ -500,7 +500,7 @@ mod tests {
     #[test]
     fn a_color_leaves_the_white_and_back() {
         let lamp = light(&[35, 19]);
-        let blue = Color { hue: rusty_home_model::Hue::new(240).unwrap(), saturation: Percent::MAX };
+        let blue = Color { hue: genkano_model::Hue::new(240).unwrap(), saturation: Percent::MAX };
         let (sent, expected) = command(&lamp, Command::SetColor(blue));
         assert!(sent.contains(&(23, 35.0)) && sent.contains(&(9, 1.0)) && sent.contains(&(7, 0.0)));
         assert_eq!(expected, State::Color(blue));

@@ -1,4 +1,4 @@
-# API de Rusty Home
+# API de Genkano
 
 L'interface utilise cette API, et rien d'autre. Toutes les adresses sont sous `/api/v1`. Ce numéro changera si une réponse ou une demande change d'une façon incompatible. Un champ peut s'ajouter à une réponse sans prévenir : ignorer ceux qu'on ne connaît pas.
 
@@ -116,7 +116,7 @@ curl http://127.0.0.1:8420/api/v1/automations --data '{
 | `GET extensions` | Liste les extensions et leur état |
 | `POST extensions` | Installe ou met à jour le programme envoyé, sans le démarrer s'il demande une nouvelle permission |
 | `PUT extensions/{id}` | Accepte ses permissions et la démarre ou l'arrête : `{"permissions": …, "devices": "all", "enabled": true}` |
-| `DELETE extensions/{id}` | La retire. Une extension livrée, mise à jour depuis le magasin, revient à la version de Rusty Home |
+| `DELETE extensions/{id}` | La retire. Une extension livrée, mise à jour depuis le magasin, revient à la version de Genkano |
 | `GET store` | Ce que propose le magasin, comparé à ce qui est installé, ou `null` avant sa première lecture |
 | `GET store/published` | Relit le magasin, puis répond comme `GET store` |
 | `POST store/{id}` | Installe ou met à jour cette extension depuis le magasin, sans corps. Même réponse que `POST extensions` |

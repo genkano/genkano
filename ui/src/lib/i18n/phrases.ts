@@ -7,8 +7,8 @@ import { language } from './index';
  */
 const PHRASES: Record<string, string> = {
 	// Mises à jour
-	"Rusty Home n'a pas pu joindre GitHub. Vérifie sa connexion à Internet.":
-		'Rusty Home could not reach GitHub. Check its Internet connection.',
+	"Genkano n'a pas pu joindre GitHub. Vérifie sa connexion à Internet.":
+		'Genkano could not reach GitHub. Check its Internet connection.',
 	"Aucune version publiée n'a été trouvée.": 'No published version was found.',
 	'Cette installation se met à jour depuis sa machine.':
 		'This installation is updated from its machine.',
@@ -18,8 +18,8 @@ const PHRASES: Record<string, string> = {
 
 	// Comptes et droits
 	'Nom ou mot de passe incorrect.': 'Wrong name or password.',
-	"Code incorrect. Il s'affiche dans la fenêtre où Rusty Home a été lancé.":
-		'Wrong code. It is shown in the window where Rusty Home was started.',
+	"Code incorrect. Il s'affiche dans la fenêtre où Genkano a été lancé.":
+		'Wrong code. It is shown in the window where Genkano was started.',
 	"Trop d'essais. Attends 30 secondes.": 'Too many attempts. Wait 30 seconds.',
 	'Le premier compte existe déjà. Connecte-toi.': 'The first account already exists. Sign in.',
 	'Le nom doit avoir de 1 à 50 caractères.': 'The name must have 1 to 50 characters.',
@@ -94,8 +94,8 @@ const PHRASES: Record<string, string> = {
 	"L'extension n'a pas pu préparer cet écran.": 'The extension could not prepare this screen.',
 	"Cette valeur n'a pas d'historique.": 'This value has no history.',
 	"Cette extension n'est pas installée.": 'This extension is not installed.',
-	'Ce nom est réservé à une extension livrée avec Rusty Home.':
-		'This name is reserved for an extension shipped with Rusty Home.',
+	'Ce nom est réservé à une extension livrée avec Genkano.':
+		'This name is reserved for an extension shipped with Genkano.',
 	"Cette extension relie un réseau que cette maison n'utilise pas.":
 		'This extension connects a network this home does not use.',
 	'Cette extension est déjà à jour.': 'This extension is already up to date.',
@@ -104,10 +104,10 @@ const PHRASES: Record<string, string> = {
 		'The store did not answer as expected. Check the Internet connection, or try again later.',
 	"Le programme reçu n'est pas celui que le magasin annonce. Rien n'est installé.":
 		'The program received is not the one the store announces. Nothing was installed.',
-	'Le programme livré avec Rusty Home est introuvable.':
-		'The program shipped with Rusty Home cannot be found.',
-	"Cette extension est livrée avec Rusty Home. Elle s'arrête, mais ne se retire pas.":
-		'This extension is shipped with Rusty Home. It can be stopped, but not removed.',
+	'Le programme livré avec Genkano est introuvable.':
+		'The program shipped with Genkano cannot be found.',
+	"Cette extension est livrée avec Genkano. Elle s'arrête, mais ne se retire pas.":
+		'This extension is shipped with Genkano. It can be stopped, but not removed.',
 	"Cette extension demande d'autres permissions que celles acceptées. Relis-les.":
 		'This extension asks for other permissions than those accepted. Read them again.',
 	"Cette version n'est pas signée par l'auteur de celle installée. Demande-lui le bon fichier, ou retire d'abord l'extension.":
@@ -215,19 +215,19 @@ const PHRASES: Record<string, string> = {
 
 	// Sauvegardes
 	"Cette copie n'existe plus.": 'This backup no longer exists.',
-	"Ce fichier n'est pas une copie de Rusty Home, ou il est abîmé.":
-		'This file is not a Rusty Home backup, or it is damaged.',
-	"Cette copie vient d'une version plus récente de Rusty Home. Mets d'abord Rusty Home à jour.":
-		'This backup comes from a newer version of Rusty Home. Update Rusty Home first.',
-	'Ce fichier est trop gros pour une copie de Rusty Home.':
-		'This file is too big for a Rusty Home backup.',
+	"Ce fichier n'est pas une copie de Genkano, ou il est abîmé.":
+		'This file is not a Genkano backup, or it is damaged.',
+	"Cette copie vient d'une version plus récente de Genkano. Mets d'abord Genkano à jour.":
+		'This backup comes from a newer version of Genkano. Update Genkano first.',
+	'Ce fichier est trop gros pour une copie de Genkano.':
+		'This file is too big for a Genkano backup.',
 	"Le fichier n'est pas arrivé en entier.": 'The file did not arrive in full.',
 	"La copie n'a pas pu être écrite : {error}.": 'The backup could not be written: {error}.',
 	'La copie a été interrompue.': 'The backup was interrupted.',
 	'sauvegarde : {error}': 'storage: {error}',
 	'plan enregistré illisible : {error}': 'unreadable saved floor plan: {error}',
-	"la sauvegarde vient d'une version plus récente de Rusty Home (format {format})":
-		'the storage comes from a newer version of Rusty Home (format {format})',
+	"la sauvegarde vient d'une version plus récente de Genkano (format {format})":
+		'the storage comes from a newer version of Genkano (format {format})',
 	'fichier de sauvegarde : {error}': 'storage file: {error}',
 	'contenu inattendu : {error}': 'unexpected content: {error}',
 	'sauvegarde interrompue': 'storage interrupted',

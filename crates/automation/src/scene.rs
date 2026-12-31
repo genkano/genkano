@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use rusty_home_model::{Command, DeviceId};
+use genkano_model::{Command, DeviceId};
 use serde::{Deserialize, Serialize};
 
 use crate::definition::{Invalid, checked_name};

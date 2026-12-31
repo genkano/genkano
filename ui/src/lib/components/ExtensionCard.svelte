@@ -241,7 +241,7 @@
 			<div class="buttons">
 				<Button
 					confirm={extension.replaced
-						? t('Revenir à la version de l’extension {name} livrée avec Rusty Home.', { name })
+						? t('Revenir à la version de l’extension {name} livrée avec Genkano.', { name })
 						: t('Retirer l’extension {name}.', { name })}
 					aria-busy={busy}
 					onclick={remove}
@@ -296,9 +296,9 @@
 		<p class="version">
 			{t('Version {version}.', { version: extension.version })}
 			{#if extension.replaced}
-				{t('Livrée avec Rusty Home, puis mise à jour depuis le magasin.')}
+				{t('Livrée avec Genkano, puis mise à jour depuis le magasin.')}
 			{:else if extension.shipped}
-				{t('Livrée avec Rusty Home, elle se met à jour avec lui ou depuis le magasin.')}
+				{t('Livrée avec Genkano, elle se met à jour avec lui ou depuis le magasin.')}
 			{:else if extension.author}
 				{t(
 					'Signée, empreinte de l’auteur : {author}. Les mises à jour d’un autre auteur sont refusées.',

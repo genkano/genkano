@@ -1,6 +1,6 @@
 [package]
-name = "rusty-home-automation"
-description = "Moteur d'automatisations de Rusty Home : déclencheurs, conditions, actions et délais"
+name = "genkano-automation"
+description = "Moteur d'automatisations de Genkano : déclencheurs, conditions, actions et délais"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,7 +11,7 @@ publish.workspace = true
 [dependencies]
 chrono.workspace = true
 jiff.workspace = true
-rusty-home-model.workspace = true
+genkano-model.workspace = true
 serde.workspace = true
 sunrise.workspace = true
 thiserror.workspace = true

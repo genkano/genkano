@@ -5,9 +5,9 @@
 
 use std::sync::Arc;
 
+use genkano_extension::Used;
+use genkano_model::{Capability, DeviceId};
 use rusqlite::{Connection, Transaction};
-use rusty_home_extension::Used;
-use rusty_home_model::{Capability, DeviceId};
 
 use crate::history::{SLOT_S, Slots};
 use crate::store::{Store, StoreError};
