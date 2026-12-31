@@ -86,6 +86,10 @@ const SWITCHES: Record<
 	water_leak: {
 		true: [t('détecte une fuite d’eau'), t('détecte une fuite d’eau')],
 		false: [t('ne détecte plus de fuite d’eau'), t('ne détecte pas de fuite d’eau')]
+	},
+	playing: {
+		true: [t('commence une lecture'), t('est en lecture')],
+		false: [t('cesse la lecture'), t('ne lit rien')]
 	}
 };
 
@@ -200,7 +204,8 @@ const VERBS = {
 	set_color_temperature: t('régler le blanc de'),
 	set_color: t('régler la couleur de'),
 	set_cover_position: t('régler l’ouverture de'),
-	set_target_temperature: t('régler la consigne de')
+	set_target_temperature: t('régler la consigne de'),
+	set_volume: t('régler le volume de')
 };
 
 function commandWords(command: Command): string {
@@ -209,6 +214,8 @@ function commandWords(command: Command): string {
 			return command.value ? t('allumer') : t('éteindre');
 		case 'set_lock':
 			return command.value ? t('verrouiller') : t('déverrouiller');
+		case 'set_playing':
+			return command.value ? t('reprendre la lecture de') : t('mettre en pause');
 		case 'set_heating_mode':
 			return t('mettre en mode {value}', { value: MODES[command.value].toLowerCase() });
 		default:
@@ -241,6 +248,8 @@ export function commandsOf(device: Device): Choice<Command>[] {
 				return [true, false].map((value) => ({ command: 'set_power', value }));
 			case 'lock':
 				return [true, false].map((value) => ({ command: 'set_lock', value }));
+			case 'playing':
+				return [true, false].map((value) => ({ command: 'set_playing', value }));
 			case 'heating_mode':
 				return (device.thermostat?.modes ?? []).map((value) => ({
 					command: 'set_heating_mode',
@@ -251,7 +260,8 @@ export function commandsOf(device: Device): Choice<Command>[] {
 			case 'brightness':
 			case 'color_temperature':
 			case 'cover_position':
-			case 'target_temperature': {
+			case 'target_temperature':
+			case 'volume': {
 				const { read, usual } = QUANTITIES[capability];
 				return [{ command: `set_${capability}`, value: read(usual) }];
 			}
@@ -580,6 +590,7 @@ export function ordersOf(live: Pick<LiveHome, 'home' | 'states'>, room: string):
 		const color = capabilities.includes('color') ? colorOf(live, device) : undefined;
 		const cover = number('cover_position');
 		const target = number('target_temperature');
+		const volume = number('volume');
 		if (on === false) return [{ device, command: 'set_power', value: false }];
 		// Régler la luminosité allume aussi la lampe.
 		if (on && brightness) orders.push({ device, command: 'set_brightness', value: brightness });
@@ -592,6 +603,7 @@ export function ordersOf(live: Pick<LiveHome, 'home' | 'states'>, room: string):
 		if (target !== undefined) {
 			orders.push({ device, command: 'set_target_temperature', value: target });
 		}
+		if (volume !== undefined) orders.push({ device, command: 'set_volume', value: volume });
 		return orders;
 	});
 }

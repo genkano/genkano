@@ -38,6 +38,38 @@ const PHRASES: Record<string, string> = {
 	'commande illisible : {error}': 'unreadable command: {error}',
 	'Cette page ne peut pas piloter la maison.': 'This page cannot control the home.',
 
+	// Appareils reliés par une extension
+	"La maison simulée n'a pas de vrais appareils.": 'The simulated home has no real devices.',
+	"Cette extension est arrêtée, ou ne relie pas d'appareils du réseau.":
+		'This extension is stopped, or does not connect network devices.',
+	"Écris l'adresse de l'appareil, comme 192.168.1.40 ou salon.local.":
+		'Type the address of the device, such as 192.168.1.40 or living-room.local.',
+	'Choisis un nom de {max} caractères au plus.': 'Choose a name of at most {max} characters.',
+	"Cette extension relie déjà {max} appareils. Retires-en un d'abord.":
+		'This extension already connects {max} devices. Remove one first.',
+	"Aucun appareil de ce genre ne répond à cette adresse. Vérifie qu'il est allumé et sur le même réseau.":
+		'No device of this kind answers at this address. Check that it is on and connected to the same network.',
+	"Ce n'est pas le code affiché en ce moment. Relis-le sur l'écran de l'appareil.":
+		'This is not the code currently shown. Read it again on the screen of the device.',
+	"L'appareil ne répond pas. Vérifie qu'il est allumé, puis demande un nouveau code.":
+		'The device is not responding. Check that it is on, then ask for a new code.',
+	"L'appareil a refusé la demande. Demande un nouveau code.":
+		'The device refused the request. Ask for a new code.',
+	'des appareils locaux ont un service comme « _nom._tcp », et de 1 à {max} ports':
+		'local devices need a service such as “_name._tcp”, and 1 to {max} ports',
+	"l'appareil s'est déconnecté": 'the device disconnected',
+	"l'appareil a refusé la commande": 'the device refused the command',
+	"l'appareil n'est pas joignable": 'the device cannot be reached',
+	"rien n'est en cours : lance d'abord une lecture depuis une application":
+		'nothing is playing: start something from an app first',
+	'cet appareil ne règle pas son volume': 'this device cannot set its volume',
+	'le téléviseur est inconnu': 'the TV is unknown',
+	"le téléviseur n'est pas joignable, il est peut-être éteint":
+		'the TV cannot be reached, it may be off',
+	'ce téléviseur ne dit pas son volume': 'this TV does not report its volume',
+	'ce volume est impossible': 'this volume is impossible',
+	'le téléviseur ne sait pas exécuter la commande': 'the TV cannot run the command',
+
 	// Réseaux
 	'Zigbee2MQTT ne répond pas.': 'Zigbee2MQTT is not responding.',
 	'Choisis un nom de 1 à 100 caractères, sans + ni #, qui ne finit pas par une barre et un nombre.':

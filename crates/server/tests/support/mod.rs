@@ -5,6 +5,7 @@
 #[path = "../../../extension/tests/support/mod.rs"]
 mod extensions;
 
+#[allow(unused_imports)]
 pub use extensions::{built, shipped};
 
 use std::io::{BufRead, BufReader};

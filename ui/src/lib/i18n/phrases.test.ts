@@ -41,6 +41,11 @@ const SOURCES: [string, RegExp][] = [
 	['crates/link/src/commands.rs', /"([^"\n]*l'[^"\n]*)"/g],
 	['crates/matter/src/controller.rs', /ok_or\("([^"]+)"\)/g],
 	['crates/server/src/esphome.rs', SENTENCES],
+	['crates/server/src/peers.rs', SENTENCES],
+	...['cast', 'android-tv'].map((name): [string, RegExp] => [
+		`crates/${name}/src/controller.rs`,
+		/(?:failed\("|Output::Failed\(order, ")([^"]+)"/g
+	]),
 	['crates/esphome/src/controller.rs', /(?:ok_or|Err)\("([^"]+)"\)/g],
 	['crates/zigbee/src/bridge.rs', /ok_or\("([^"]+)"\)/g]
 ];

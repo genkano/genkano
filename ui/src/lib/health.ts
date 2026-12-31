@@ -4,7 +4,8 @@ import type { Node } from './model';
 
 /** Ce qui ne va pas avec un appareil, et quoi faire. Vide si tout va bien. */
 export function concerns({ health, progress, devices }: Node, now = new Date()): string[] {
-	if (progress === 'joining') return [];
+	// Un appareil qui attend son code le dit déjà.
+	if (progress === 'joining' || progress === 'needs_code') return [];
 	const { silent, last_heard_ms, battery, weak_battery, weak_link } = health;
 	const list = [];
 	if (silent) {

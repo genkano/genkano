@@ -91,7 +91,7 @@
 		{:else if ready && live.home.devices.length === 0}
 			<p>
 				{t('Aucun appareil trouvé.')}
-				{#if connection.admin && (live.network || live.matter || live.esphome)}
+				{#if connection.admin && (live.network || live.matter || live.esphome || live.linked.length)}
 					<a href="/appareils/">{t('Ajouter un appareil')}</a>
 				{:else if connection.admin}
 					<a href="/extensions/">{t('Voir les extensions qui relient des appareils')}</a>

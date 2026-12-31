@@ -23,7 +23,9 @@ const SEEN: Record<Capability, string> = {
 	water_leak: t('les fuites d’eau'),
 	illuminance: t('la clarté des pièces'),
 	consumption: t('la consommation électrique'),
-	battery: t('le niveau des piles')
+	battery: t('le niveau des piles'),
+	playing: t('ce qui est en lecture'),
+	volume: t('le volume des téléviseurs et des enceintes')
 };
 
 /** Un capteur n'a pas de commande. */
@@ -35,7 +37,9 @@ const DONE: Partial<Record<Capability, string>> = {
 	cover_position: t('ouvrir et fermer les volets'),
 	target_temperature: t('régler le chauffage'),
 	heating_mode: t('changer le mode du chauffage'),
-	lock: t('verrouiller et déverrouiller les serrures')
+	lock: t('verrouiller et déverrouiller les serrures'),
+	playing: t('lancer et arrêter la lecture'),
+	volume: t('régler le volume')
 };
 
 export interface Right {
@@ -144,6 +148,24 @@ export function rightsOf({
 				: []
 		},
 		{
+			title: t('Joindre dans la maison'),
+			rights: permissions.local
+				? [
+						{
+							key: 'local',
+							text: t('les appareils « {service} » que tu ajoutes, et eux seuls', {
+								service: permissions.local.service.replace(/^_|\._tcp$/g, '')
+							}),
+							// Un accord donné par une version plus ancienne n'en dit rien.
+							fresh:
+								known !== undefined &&
+								JSON.stringify(known.local ?? null) !== JSON.stringify(permissions.local),
+							serious: false
+						}
+					]
+				: []
+		},
+		{
 			title: t('Exécuter'),
 			rights: permissions.automation
 				? [
@@ -177,9 +199,10 @@ export function rightsOf({
 
 /** Ce qu'elle voit peut sortir de la maison. */
 export function leaks(permissions: Permissions): boolean {
-	const { read, network, mqtt, matter, esphome, place, automation } = permissions;
-	const knows = read.length > 0 || mqtt.length > 0 || matter || esphome || place || automation;
-	return knows && network.length > 0;
+	const { read, network, mqtt, matter, esphome, local, place, automation } = permissions;
+	const knows =
+		read.length > 0 || mqtt.length > 0 || matter || esphome || local || place || automation;
+	return Boolean(knows) && network.length > 0;
 }
 
 /** Les appareils que ces permissions concernent. */

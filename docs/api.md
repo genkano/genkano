@@ -37,7 +37,7 @@ curl --insecure --cookie cookies https://ADRESSE:8420/api/v1/scenes
 | --- | --- |
 | `event` | Dans `event` : `state_changed`, `action_triggered`, `availability_changed` ou `command_updated`, avec l'appareil et `data` |
 | `snapshot` | Toute la maison de nouveau, quand la liste des appareils ou le plan change, ou après un retard |
-| `network`, `matter`, `esphome`, `offline` | L'état des réseaux et des programmes qui relient les appareils |
+| `network`, `matter`, `esphome`, `linked`, `offline` | L'état des réseaux et des programmes qui relient les appareils |
 | `theme`, `cards`, `screens`, `automated` | L'apparence, les extensions, et si les automatisations sont exécutées |
 | `rejected` | Une commande refusée, avec sa raison |
 | `alive` | Toutes les dix secondes. Son absence trahit une connexion coupée |
@@ -73,6 +73,10 @@ Son avancement revient dans `command_updated` : `requested`, `sent`, puis `confi
 | `POST esphome` | Ajouter un appareil ESPHome : `{"host", "port", "key"}`, les deux derniers facultatifs. Le même appareil ajouté de nouveau change d'adresse et de clé | administrateur |
 | `DELETE esphome/{adresse}` | Retirer un appareil ESPHome et oublier sa clé | administrateur |
 | `PUT esphome/{adresse}/links` | Choisir l'appareil qui répond à un nom demandé par un écran : `{"name": "light.salon", "device": "salon.plafonnier"}`, ou `null` pour aucun | administrateur |
+| `GET extensions/{extension}/peers/found` | Chercher pendant 4 secondes les appareils qu'une extension sait relier : `[{"name", "model", "host", "added"}]` | administrateur |
+| `POST extensions/{extension}/peers` | Relier un de ces appareils : `{"host": "192.168.1.40", "name": "Télé du salon"}`, le nom facultatif. La réponse donne son adresse : `{"address", "name"}` | administrateur |
+| `PUT extensions/{extension}/peers/{adresse}/code` | Donner le code affiché par l'appareil : `{"code": "4AB3F1"}`, ou `null` pour qu'il en affiche un nouveau | administrateur |
+| `DELETE extensions/{extension}/peers/{adresse}` | Oublier l'appareil | administrateur |
 | `GET history?device=…&capability=…&period=…` | Une courbe de `temperature`, `humidity` ou `consumption`, sur `day`, `week` ou `month` | membre |
 | `GET place`, `PUT place` | Le lieu : `{"latitude": 48.86, "longitude": 2.35, "time_zone": "Europe/Paris"}` | lire : membre, changer : administrateur |
 | `GET presence`, `PUT presence` | Sa propre présence : `{"home": false}` | membre |

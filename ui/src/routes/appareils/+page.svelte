@@ -7,6 +7,7 @@
 	import MatterForm from '#lib/components/MatterForm.svelte';
 	import NodeRow from '#lib/components/NodeRow.svelte';
 	import Notices from '#lib/components/Notices.svelte';
+	import PeerForm from '#lib/components/PeerForm.svelte';
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import { concerns } from '#lib/health.ts';
 	import { membersOf, type Member } from '#lib/live.ts';
@@ -16,8 +17,10 @@
 	const network = $derived(live.network);
 	const matter = $derived(live.matter);
 	const esphome = $derived(live.esphome);
+	const linked = $derived(live.linked);
 	const members = $derived(membersOf(live));
-	const usable = (source: Member['source']) => ready && !live.offline.includes(source);
+	const usable = (source: Member['source']) =>
+		ready && (source === 'linked' || !live.offline.includes(source));
 
 	let now = $state(Date.now());
 	const left = $derived(
@@ -25,8 +28,12 @@
 	);
 	const open = $derived(left > 0);
 
-	/** La personne ajoute un appareil Matter ou ESPHome. */
-	let pairing = $state<'matter' | 'esphome'>();
+	/** La personne ajoute un appareil Matter, ESPHome, ou celui d'une extension. */
+	let pairing = $state<'matter' | 'esphome' | { extension: string }>();
+	const linking = $derived.by(() => {
+		const wanted = typeof pairing === 'object' ? pairing.extension : undefined;
+		return linked.find(({ extension }) => extension === wanted);
+	});
 
 	/** Les appareils déjà présents quand l'ajout commence. Les autres sont nouveaux. */
 	let known = $state.raw<Set<string>>();
@@ -78,7 +85,7 @@
 		<p>{t('Connexion à la maison')}</p>
 	{:else if !admin}
 		<p>{t('Seul un administrateur peut gérer les appareils.')}</p>
-	{:else if !network && !matter && !esphome}
+	{:else if !network && !matter && !esphome && linked.length === 0}
 		<p>{t('La maison simulée n’a pas d’appareil réel.')}</p>
 	{:else}
 		<section class={['add', { open }]} aria-label={t('Ajouter un appareil')}>
@@ -94,6 +101,15 @@
 					onstart={() => (known = present())}
 					onclose={() => (pairing = undefined)}
 				/>
+			{:else if linking}
+				{#key linking.extension}
+					<PeerForm
+						extension={linking.extension}
+						name={linking.name}
+						onstart={() => (known = present())}
+						onclose={() => (pairing = undefined)}
+					/>
+				{/key}
 			{:else if open}
 				<h2>{t('Mets l’appareil en mode d’association')}</h2>
 				<p>
@@ -127,7 +143,9 @@
 							disabled={!usable('zigbee') || busy}
 							onclick={() => setOpen(true)}
 						>
-							{matter || esphome ? t('Ajouter un appareil Zigbee') : t('Ajouter un appareil')}
+							{matter || esphome || linked.length > 0
+								? t('Ajouter un appareil Zigbee')
+								: t('Ajouter un appareil')}
 						</Button>
 					{/if}
 					{#if matter}
@@ -140,7 +158,16 @@
 							{t('Ajouter un appareil ESPHome')}
 						</Button>
 					{/if}
+					{#each linked as { extension, name } (extension)}
+						<Button disabled={!ready} onclick={() => (pairing = { extension })}>
+							{t('Ajouter un appareil {name}', { name })}
+						</Button>
+					{/each}
 				</div>
+				<p>
+					{t('D’autres marques se relient par une extension.')}
+					<a href="/extensions/">{t('Voir les extensions')}</a>
+				</p>
 			{/if}
 			{#if problem}<p role="alert">{problem}</p>{/if}
 		</section>

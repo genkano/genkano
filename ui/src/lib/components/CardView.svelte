@@ -5,7 +5,7 @@
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import { lampsOf, lightShare, roomLight } from '#lib/lighting.ts';
 	import { unlocking } from '#lib/automation.ts';
-	import { isOn, numberOf } from '#lib/live.ts';
+	import { isOn, numberOf, switchOf } from '#lib/live.ts';
 	import type { Card } from '#lib/model.ts';
 	import { bound, climateOf, controlIcon, isActive, valuesOf } from '#lib/room.ts';
 	import CurveCard from './CurveCard.svelte';
@@ -55,6 +55,14 @@
 				label: `${open ? t('Fermer') : t('Ouvrir')}, ${name}`,
 				icon,
 				run: () => connection.send(id, { command: 'set_cover_position', value: open ? 0 : 100 })
+			};
+		}
+		if (capabilities.includes('playing')) {
+			const playing = switchOf(live, id, 'playing') === true;
+			return {
+				label: playing ? t('Pause, {name}', { name }) : t('Lecture, {name}', { name }),
+				icon,
+				run: () => connection.send(id, { command: 'set_playing', value: !playing })
 			};
 		}
 		return undefined;
