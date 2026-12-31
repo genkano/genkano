@@ -1041,7 +1041,7 @@ dependencies = [
 
 [[package]]
 name = "genkano-android-tv"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "genkano-link",
  "genkano-model",
@@ -1052,7 +1052,7 @@ dependencies = [
 
 [[package]]
 name = "genkano-automation"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "chrono",
  "genkano-model",
@@ -1065,7 +1065,7 @@ dependencies = [
 
 [[package]]
 name = "genkano-cast"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "genkano-link",
  "genkano-model",
@@ -1074,7 +1074,7 @@ dependencies = [
 
 [[package]]
 name = "genkano-esphome"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "genkano-link",
  "genkano-model",
@@ -1084,7 +1084,7 @@ dependencies = [
 
 [[package]]
 name = "genkano-extension"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "base64 0.23.1",
  "futures-util",
@@ -1117,7 +1117,7 @@ dependencies = [
 
 [[package]]
 name = "genkano-link"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "genkano-model",
  "serde",
@@ -1125,7 +1125,7 @@ dependencies = [
 
 [[package]]
 name = "genkano-matter"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "genkano-link",
  "genkano-model",
@@ -1135,7 +1135,7 @@ dependencies = [
 
 [[package]]
 name = "genkano-model"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1144,7 +1144,7 @@ dependencies = [
 
 [[package]]
 name = "genkano-server"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "argon2",
  "axum",
@@ -1178,7 +1178,7 @@ dependencies = [
 
 [[package]]
 name = "genkano-sim"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "genkano-model",
  "serde_json",
@@ -1186,7 +1186,7 @@ dependencies = [
 
 [[package]]
 name = "genkano-zigbee"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "genkano-link",
  "genkano-model",
