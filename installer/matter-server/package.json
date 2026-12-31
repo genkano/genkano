@@ -1,0 +1,8 @@
+{
+  "name": "rusty-home-matter-server",
+  "description": "La version de matterjs-server installée avec Rusty Home",
+  "private": true,
+  "dependencies": {
+    "matter-server": "1.6.2"
+  }
+}
