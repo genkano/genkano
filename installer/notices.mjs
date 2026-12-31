@@ -9,7 +9,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const LICENSE = /^(licen[cs]e|copying|copyright|notice|unlicense|ofl)/i;
 /** Ce que l'interface contient. Le reste ne sert qu'à la compiler. */
 const INTERFACE = ['@fontsource-variable/lexend', '@sveltejs/kit', '@ui-sdk/core', '@ui-sdk/svelte', 'svelte'];
-const SHIPPED = ['zigbee', 'matter', 'automation', 'energy', 'history'];
+const SHIPPED = ['zigbee', 'matter', 'esphome', 'automation', 'energy', 'history'];
 
 /** Les paquets Rust dont dépendent ces programmes, sans leurs outils de compilation. */
 function crates(manifest, programs, target) {
