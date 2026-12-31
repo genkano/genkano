@@ -12,6 +12,7 @@ use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
 use wasmtime::{Engine, Store, StoreLimits, StoreLimitsBuilder, UpdateDeadline};
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
+use crate::catalog::fingerprint;
 use crate::esphome::{Connection as EsphomeConnection, MAX_SENT};
 use crate::kept::{self, Kept};
 use crate::matter::Connection as MatterConnection;
@@ -229,6 +230,7 @@ pub struct Runtime {
 /// Une extension compilée, prête à être lancée.
 #[derive(Clone)]
 pub struct Program {
+    fingerprint: Arc<str>,
     manifest: Manifest,
     author: Option<Author>,
     ready: bindings::ExtensionPre<Guest>,
@@ -238,6 +240,11 @@ impl Program {
     /// Qui a signé le programme, ou rien sans signature.
     pub fn author(&self) -> Option<Author> {
         self.author
+    }
+
+    /// L'empreinte SHA-256 du programme, celle que le magasin annonce.
+    pub fn fingerprint(&self) -> &str {
+        &self.fingerprint
     }
 
     /// Qui elle est, et ce qu'elle demande.
@@ -274,7 +281,8 @@ impl Runtime {
             }
             let component = Component::from_binary(&engine, &program).map_err(incompatible)?;
             let ready = linker.instantiate_pre(&component).and_then(bindings::ExtensionPre::new);
-            Ok(Program { manifest, author, ready: ready.map_err(incompatible)? })
+            let fingerprint = fingerprint(&program).into();
+            Ok(Program { fingerprint, manifest, author, ready: ready.map_err(incompatible)? })
         });
         compiled.await.map_err(|error| LoadError::Incompatible(error.to_string()))?
     }

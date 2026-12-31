@@ -24,6 +24,14 @@
 	/** Une extension livrée se lit dans la langue de l'écran, une autre comme son auteur l'écrit. */
 	const text = (offer: Offer, written: string) => (offer.shipped ? said(written) : written);
 
+	/** Ce qui a été fait, pas une promesse : une relecture réduit le risque sans l'annuler. */
+	const BADGES: Record<NonNullable<Offer['badge']>, string | null> = {
+		official: t('Officielle : maintenue par l’équipe de Genkano.'),
+		verified: t('Vérifiée : cette version a été relue par deux personnes.'),
+		checked: t('Contrôlée : tests automatiques réussis, sans relecture humaine de cette version.'),
+		unknown: null
+	};
+
 	/** Ce qui reste à installer passe devant. */
 	const rank = ({ installed, newer, shipped }: Offer) =>
 		newer ? 0 : installed === null && !shipped ? 1 : 2;
@@ -97,6 +105,7 @@
 						<article>
 							<h2>{name}</h2>
 							{#if offer.description}<p>{text(offer, offer.description)}</p>{/if}
+							{#if offer.badge && BADGES[offer.badge]}<p>{BADGES[offer.badge]}</p>{/if}
 							{#if groups.length > 0}
 								<details>
 									<summary>{t('Ce qu’elle demande')}</summary>

@@ -128,9 +128,9 @@ GitHub compile, puis publie les archives, l'image de conteneur et les paquets De
 Une extension se publie sans nouvelle version de Genkano :
 
 1. Changer `version` dans son `manifest.json`, en trois nombres. Sans cela, rien n'est publié pour elle. Un changement dans `crates/zigbee`, `crates/matter`, `crates/esphome` ou `crates/automation` change aussi l'extension qui l'utilise. Fusionner dans `main`.
-2. Sur GitHub, lancer le workflow « Magasin » sur `main`.
+2. Dans [le dépôt du magasin](https://github.com/Genkano/store), proposer sa fiche avec la nouvelle `version` et le `commit` de `main`.
 
-Il compile les extensions, vérifie que l'hôte les accepte, puis ajoute les nouvelles à la publication `extensions`, avec leur catalogue. Le catalogue garde la dernière version de chaque extension pour chaque interface de `extension.wit` : une maison pas encore à jour continue de voir les siennes. Une nouvelle extension s'ajoute à la liste du workflow.
+Le magasin compile l'extension, la contrôle, puis l'ajoute au catalogue quand ses relecteurs sont d'accord. Le catalogue garde la dernière version de chaque extension pour chaque interface de `extension.wit` : une maison pas encore à jour continue de voir les siennes. Il annonce aussi les versions retirées, que chaque maison arrête à sa lecture suivante.
 
 Pour essayer un magasin sur sa machine, avec un catalogue vide au départ :
 

@@ -31,7 +31,7 @@ Les programmes sont dans `target/wasm32-wasip2/release`. Un administrateur les i
 
 ## Publier dans le magasin
 
-Le magasin de Genkano propose les extensions de ce dossier. Pour y ajouter la sienne, proposer son dossier dans une pull request, avec une `version` en trois nombres. Chaque nouvelle version change ce numéro. [Publier des extensions](../docs/developper.md#publier-des-extensions) décrit la suite.
+Le magasin a son propre dépôt, [`Genkano/store`](https://github.com/Genkano/store), avec ses règles et ses contrôles. Un modèle à copier et ce guide, pour les autres auteurs, sont dans [`Genkano/kit`](https://github.com/Genkano/kit).
 
 ## Créer la sienne
 

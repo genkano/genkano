@@ -5,7 +5,7 @@
 
 use std::sync::{Arc, Weak};
 
-use genkano_extension::{ExtensionId, MAX_PROGRAM, Manifest, Offer, download, offers};
+use genkano_extension::{Badge, ExtensionId, MAX_PROGRAM, Manifest, Shelves, download, shelves};
 use serde::Serialize;
 use tokio::time::sleep;
 
@@ -14,7 +14,7 @@ use crate::extensions::{ExtensionRefused, Shown, is_shipped};
 use crate::updates::{DAY, SETTLE};
 
 /// Le magasin de Genkano.
-pub const STORE: &str = "https://github.com/Genkano/genkano/releases/download/extensions";
+pub const STORE: &str = "https://github.com/Genkano/store/releases/download/catalog";
 const MAX_CATALOG: usize = 4 * 1024 * 1024;
 
 /// Une offre du magasin, comparée à ce qui est installé.
@@ -22,6 +22,8 @@ const MAX_CATALOG: usize = 4 * 1024 * 1024;
 pub(crate) struct Offered {
     #[serde(flatten)]
     manifest: Manifest,
+    /// Ce que le magasin a vérifié, ou rien pour un autre magasin.
+    badge: Option<Badge>,
     /// La taille du programme, en octets.
     size: usize,
     shipped: bool,
@@ -34,12 +36,13 @@ pub(crate) struct Offered {
 impl Hub {
     /// Les dernières offres lues, ou rien avant la première recherche.
     pub(crate) fn offered(&self) -> Option<Vec<Offered>> {
-        let known = self.extensions.offers().clone()?;
+        let known = self.extensions.shelves().as_ref()?.offers.clone();
         let compared = known.into_iter().map(|offer| {
             let id = offer.manifest().id();
             let installed = self.extensions.version(id);
             Offered {
                 manifest: offer.manifest().clone(),
+                badge: offer.badge(),
                 size: offer.size(),
                 shipped: is_shipped(id.as_str()),
                 newer: installed.as_deref().is_some_and(|version| offer.newer_than(version)),
@@ -49,21 +52,23 @@ impl Hub {
         Some(compared.collect())
     }
 
-    /// Lit le catalogue du magasin, et le retient.
-    pub(crate) async fn look_in_store(&self) -> Result<(), ExtensionRefused> {
+    /// Lit le catalogue du magasin, le retient, et arrête ce qu'il a retiré.
+    pub(crate) async fn look_in_store(self: &Arc<Self>) -> Result<(), ExtensionRefused> {
         let written = self.read_store("catalog.json", MAX_CATALOG).await?;
-        let found = offers(&written).ok_or_else(|| {
+        let found = shelves(&written).ok_or_else(|| {
             tracing::warn!("catalogue du magasin illisible");
             ExtensionRefused::NoStore
         })?;
-        *self.extensions.offers() = Some(found);
-        Ok(())
+        *self.extensions.shelves() = Some(found);
+        self.stop_withdrawn().await
     }
 
     /// Installe la version que propose le magasin, ou met l'extension à jour.
     pub(crate) async fn install_offer(self: &Arc<Self>, id: &ExtensionId) -> Result<Shown, ExtensionRefused> {
-        let wanted = |known: &Option<Vec<Offer>>| known.iter().flatten().find(|o| o.manifest().id() == id).cloned();
-        let offer = wanted(&self.extensions.offers()).ok_or(ExtensionRefused::NotOffered)?;
+        let wanted = |known: &Option<Shelves>| {
+            known.iter().flat_map(|known| &known.offers).find(|offer| offer.manifest().id() == id).cloned()
+        };
+        let offer = wanted(&self.extensions.shelves()).ok_or(ExtensionRefused::NotOffered)?;
         let written = self.read_store(&offer.file(), MAX_PROGRAM).await?;
         if !offer.matches(&written) {
             tracing::warn!(extension = id.as_str(), "programme différent de celui annoncé");

@@ -3,6 +3,8 @@
 //! Il est écrit par `publish-extensions` et lu par le serveur. Une maison plus
 //! ancienne le lit aussi : ce qu'elle ne comprend pas est laissé de côté.
 
+use std::collections::BTreeSet;
+
 use ring::digest::{SHA256, digest};
 use serde::{Deserialize, Serialize};
 
@@ -32,6 +34,21 @@ impl std::fmt::Display for Version {
     }
 }
 
+/// Ce que le magasin a vérifié d'une version. Voir le dépôt `Genkano/store`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Badge {
+    /// Maintenue par l'organisation Genkano.
+    Official,
+    /// Relue par deux personnes.
+    Verified,
+    /// Passée par les contrôles automatiques seulement.
+    Checked,
+    /// Une vérification que cette version de Genkano ne connaît pas.
+    #[serde(other)]
+    Unknown,
+}
+
 /// Une extension du magasin.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "RawOffer")]
@@ -44,6 +61,9 @@ pub struct Offer {
     size: usize,
     /// La même fiche que dans le programme : on lit ce qu'elle demande avant de l'installer.
     manifest: Manifest,
+    /// Écrit par le magasin après ses contrôles. Un autre magasin n'en a pas.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    badge: Option<Badge>,
 }
 
 #[derive(Deserialize)]
@@ -52,6 +72,8 @@ struct RawOffer {
     sha256: String,
     size: usize,
     manifest: Manifest,
+    #[serde(default)]
+    badge: Option<Badge>,
 }
 
 /// Une offre que le magasin n'aurait pas dû publier.
@@ -62,13 +84,13 @@ pub struct InvalidOffer;
 impl TryFrom<RawOffer> for Offer {
     type Error = InvalidOffer;
 
-    fn try_from(RawOffer { interface, sha256, size, manifest }: RawOffer) -> Result<Self, InvalidOffer> {
+    fn try_from(RawOffer { interface, sha256, size, manifest, badge }: RawOffer) -> Result<Self, InvalidOffer> {
         // Le numéro sert à comparer et à nommer le fichier : une seule écriture possible.
         let plain = Version::read(manifest.version()).is_some_and(|version| version.to_string() == manifest.version());
         if !plain || size > MAX_PROGRAM {
             return Err(InvalidOffer);
         }
-        Ok(Self { interface, sha256, size, manifest })
+        Ok(Self { interface, sha256, size, manifest, badge })
     }
 }
 
@@ -76,13 +98,19 @@ impl Offer {
     /// L'offre de ce programme, compilé pour l'interface de cet hôte.
     pub fn of(program: &[u8]) -> Result<Self, String> {
         let manifest = Manifest::within(program)?;
-        let raw = RawOffer { interface: INTERFACE.into(), sha256: fingerprint(program), size: program.len(), manifest };
+        let (interface, sha256) = (INTERFACE.into(), fingerprint(program));
+        let raw = RawOffer { interface, sha256, size: program.len(), manifest, badge: None };
         raw.try_into().map_err(|_| "sa version doit s'écrire en trois nombres, comme 1.2.3".into())
     }
 
     /// Sa fiche.
     pub fn manifest(&self) -> &Manifest {
         &self.manifest
+    }
+
+    /// Ce que le magasin a vérifié.
+    pub fn badge(&self) -> Option<Badge> {
+        self.badge
     }
 
     /// La taille du programme, en octets.
@@ -111,7 +139,8 @@ impl Offer {
     }
 }
 
-fn fingerprint(program: &[u8]) -> String {
+/// L'empreinte SHA-256 d'un programme, en hexadécimal.
+pub(crate) fn fingerprint(program: &[u8]) -> String {
     digest(&SHA256, program).as_ref().iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
@@ -120,12 +149,24 @@ fn fingerprint(program: &[u8]) -> String {
 #[derive(Deserialize)]
 struct Catalog {
     extensions: Vec<serde_json::Value>,
+    /// Les empreintes des programmes retirés du magasin, trop dangereux pour rester en marche.
+    #[serde(default)]
+    withdrawn: BTreeSet<String>,
 }
 
-/// Lit les offres faites pour cet hôte. Celles d'une autre interface, ou
+/// Ce que le magasin propose à cet hôte, et ce qu'il a retiré.
+#[derive(Debug, Clone, Default)]
+pub struct Shelves {
+    /// Une offre par extension.
+    pub offers: Vec<Offer>,
+    /// Les empreintes des programmes retirés, comme [`Program::fingerprint`](crate::Program::fingerprint).
+    pub withdrawn: BTreeSet<String>,
+}
+
+/// Lit le catalogue, avec les offres faites pour cet hôte. Celles d'une autre interface, ou
 /// illisibles, sont ignorées : le magasin sert plusieurs versions de Genkano.
-pub fn offers(written: &[u8]) -> Option<Vec<Offer>> {
-    let Catalog { extensions } = serde_json::from_slice(written).ok()?;
+pub fn shelves(written: &[u8]) -> Option<Shelves> {
+    let Catalog { extensions, withdrawn } = serde_json::from_slice(written).ok()?;
     let mut known: Vec<Offer> = Vec::new();
     for offer in extensions.into_iter().filter(|offer| offer["interface"] == INTERFACE) {
         let offer: Offer = match serde_json::from_value(offer) {
@@ -141,13 +182,13 @@ pub fn offers(written: &[u8]) -> Option<Vec<Offer>> {
             None => known.push(offer),
         }
     }
-    Some(known)
+    Some(Shelves { offers: known, withdrawn })
 }
 
 /// Le catalogue avec ces offres en plus, et celles qui sont nouvelles. Les
 /// offres des autres interfaces sont gardées telles quelles.
 pub fn publish(published: &[u8], added: Vec<Offer>) -> Result<(Vec<u8>, Vec<Offer>), serde_json::Error> {
-    let Catalog { mut extensions } = serde_json::from_slice(published)?;
+    let Catalog { mut extensions, withdrawn } = serde_json::from_slice(published)?;
     let mut fresh = Vec::new();
     for offer in added {
         let same = |known: &serde_json::Value| {
@@ -162,7 +203,7 @@ pub fn publish(published: &[u8], added: Vec<Offer>) -> Result<(Vec<u8>, Vec<Offe
         extensions.push(serde_json::to_value(&offer)?);
         fresh.push(offer);
     }
-    let written = serde_json::to_vec_pretty(&serde_json::json!({ "extensions": extensions }))?;
+    let written = serde_json::to_vec_pretty(&serde_json::json!({ "extensions": extensions, "withdrawn": withdrawn }))?;
     Ok((written, fresh))
 }
 
@@ -181,7 +222,7 @@ mod tests {
     }
 
     fn versions(written: &[u8]) -> Vec<String> {
-        offers(written).unwrap().iter().map(Offer::file).collect()
+        shelves(written).unwrap().offers.iter().map(Offer::file).collect()
     }
 
     #[test]
@@ -201,8 +242,24 @@ mod tests {
         let known = [offer("a", "0.10.0"), offer("a", "0.9.0"), offer("a", "0.11"), offer("b", "01.0.0")];
         let all = [&known[..], &[later, curious, huge, json!(3)]].concat();
         assert_eq!(versions(&written(&all)), ["a-0.10.0.wasm"]);
-        assert!(offers(b"[]").is_none());
-        assert!(offers(b"<html>").is_none());
+        assert!(shelves(b"[]").is_none());
+        assert!(shelves(b"<html>").is_none());
+    }
+
+    #[test]
+    fn a_badge_and_a_withdrawal_are_read_and_kept() {
+        let badged = |badge: &str| {
+            let mut offer = offer(badge, "1.0.0");
+            offer["badge"] = json!(badge);
+            offer
+        };
+        let all = [offer("a", "1.0.0"), badged("official"), badged("checked"), badged("later")];
+        let written = json!({ "extensions": all, "withdrawn": ["00ff"] }).to_string().into_bytes();
+        let (written, _) = publish(&written, Vec::new()).unwrap();
+        let read = shelves(&written).unwrap();
+        let badges: Vec<_> = read.offers.iter().map(Offer::badge).collect();
+        assert_eq!(badges, [None, Some(Badge::Official), Some(Badge::Checked), Some(Badge::Unknown)]);
+        assert!(read.withdrawn.contains("00ff"));
     }
 
     #[test]

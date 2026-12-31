@@ -241,6 +241,7 @@ impl From<ExtensionRefused> for Refused {
             | ExtensionRefused::Reserved
             | ExtensionRefused::Shipped
             | ExtensionRefused::Unused
+            | ExtensionRefused::Withdrawn
             | ExtensionRefused::UpToDate
             | ExtensionRefused::Automated(_) => StatusCode::CONFLICT,
             ExtensionRefused::NoStore | ExtensionRefused::NotAsOffered => StatusCode::BAD_GATEWAY,

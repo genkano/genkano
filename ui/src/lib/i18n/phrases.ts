@@ -98,6 +98,8 @@ const PHRASES: Record<string, string> = {
 		'This name is reserved for an extension shipped with Genkano.',
 	"Cette extension relie un réseau que cette maison n'utilise pas.":
 		'This extension connects a network this home does not use.',
+	"Le magasin a retiré cette version. Mets-la à jour, ou retire l'extension.":
+		'The store withdrew this version. Update it, or remove the extension.',
 	'Cette extension est déjà à jour.': 'This extension is already up to date.',
 	'Le magasin ne propose pas cette extension.': 'The store does not offer this extension.',
 	"Le magasin n'a pas répondu comme prévu. Vérifie la connexion à Internet, ou réessaie plus tard.":

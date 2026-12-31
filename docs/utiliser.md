@@ -85,6 +85,8 @@ Si le navigateur accepte le certificat du serveur, Genkano s'ajoute à l'écran 
 
 Un administrateur ouvre le magasin depuis « Extensions », installe une extension, lit ce qu'elle demande, puis choisit ses appareils. Il peut aussi en installer une depuis un fichier. Elle ne voit et ne commande rien d'autre. Zigbee, Matter, ESPHome, les automatisations, l'énergie et l'historique sont des extensions livrées : on peut les arrêter, pas les retirer.
 
+Chaque extension du magasin dit ce qui a été vérifié : « Officielle » si l'équipe de Genkano la maintient, « Vérifiée » si deux personnes ont relu cette version, « Contrôlée » si seuls des tests automatiques l'ont examinée. Si le magasin retire une version dangereuse, la maison l'arrête dans la journée et l'écran « Extensions » le dit. Une extension livrée revient alors à la version de Genkano.
+
 Quand le magasin a une nouvelle version, le menu porte une pastille et l'extension montre « Mettre à jour ». Une mise à jour garde l'accord donné ; si elle demande une permission de plus, elle attend un nouvel accord. Une extension livrée se met à jour de la même façon, sans attendre une nouvelle version de Genkano, et « Revenir à la version livrée » annule ce changement.
 
 [Écrire une extension](../extensions/README.md) explique comment en créer une.

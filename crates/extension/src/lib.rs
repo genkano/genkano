@@ -26,7 +26,7 @@ mod interface {
 }
 
 pub use cards::{Card, CardId};
-pub use catalog::{INTERFACE, InvalidOffer, Offer, Version, offers, publish};
+pub use catalog::{Badge, INTERFACE, InvalidOffer, Offer, Shelves, Version, publish, shelves};
 pub use esphome::{
     ESPHOME_PORT, EsphomeBoard, EsphomeBoards, EsphomeError, EsphomeFound, EsphomeIdentity, EsphomeKey, InvalidKey,
     MAX_BOARDS, esphome_found, esphome_identity,

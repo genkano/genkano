@@ -436,6 +436,15 @@ export const en = {
 	'Lecture du magasin': 'Reading the store',
 	'Le magasin est vide pour cette version de Genkano.':
 		'The store is empty for this version of Genkano.',
+	'Officielle : maintenue par l’équipe de Genkano.': 'Official: maintained by the Genkano team.',
+	'Vérifiée : cette version a été relue par deux personnes.':
+		'Verified: this version was reviewed by two people.',
+	'Contrôlée : tests automatiques réussis, sans relecture humaine de cette version.':
+		'Checked: automatic tests passed, with no human review of this version.',
+	'Le magasin a retiré cette version, qui est arrêtée. Une version plus récente la remplace.':
+		'The store withdrew this version, which is now stopped. A newer version replaces it.',
+	'Le magasin a retiré cette version, qui est arrêtée. Il vaut mieux la retirer aussi.':
+		'The store withdrew this version, which is now stopped. It is best to remove it too.',
 	'Voir ses extensions': 'See your extensions',
 	'Version {version}, {size} Ko.': 'Version {version}, {size} KB.',
 	'Ce qu’elle demande': 'What it asks for',

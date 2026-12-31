@@ -302,6 +302,8 @@ export interface Offer {
 	version: string;
 	description: string;
 	permissions: Permissions;
+	/** Ce que le magasin a vérifié, ou `null` pour un autre magasin. */
+	badge: 'official' | 'verified' | 'checked' | 'unknown' | null;
 	/** En octets. */
 	size: number;
 	shipped: boolean;
@@ -588,6 +590,8 @@ export type Extension = {
 	shipped: boolean;
 	/** Livrée, mais remplacée par une version plus récente du magasin. */
 	replaced: boolean;
+	/** Le magasin a retiré cette version : elle ne démarre plus. */
+	withdrawn: boolean;
 } & (
 	| { status: 'to_accept' | 'stopped' | 'starting' | 'running' }
 	| { status: 'fallen'; reason: string; retry_s: number }

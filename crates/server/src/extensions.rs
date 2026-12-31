@@ -9,7 +9,7 @@ use std::time::Duration;
 use genkano_extension::{
     Author, Broker, Card, CardId, Courier, Devices, EsphomeBoards, Extension, ExtensionId, Failure, Gathered, Grant,
     Health, HistoryError, House, Kept, LoadError, Manifest, MatterServer, Measure, Offer, Permissions, Program,
-    Refusal, Rules, Runtime, Screen, SeenDevice, SeenRoom, Setup, Used, Version, Visitor,
+    Refusal, Rules, Runtime, Screen, SeenDevice, SeenRoom, Setup, Shelves, Used, Version, Visitor,
 };
 use genkano_link::Update;
 use genkano_model::{Capability, Command, Device, DeviceId, DeviceStates, Event};
@@ -106,6 +106,8 @@ pub(crate) enum ExtensionRefused {
     UpToDate,
     #[error("Le magasin ne propose pas cette extension.")]
     NotOffered,
+    #[error("Le magasin a retiré cette version. Mets-la à jour, ou retire l'extension.")]
+    Withdrawn,
     #[error("Le magasin n'a pas répondu comme prévu. Vérifie la connexion à Internet, ou réessaie plus tard.")]
     NoStore,
     #[error("Le programme reçu n'est pas celui que le magasin annonce. Rien n'est installé.")]
@@ -165,6 +167,8 @@ pub(crate) struct Shown {
     shipped: bool,
     /// Livrée, mais remplacée par une version plus récente du magasin.
     replaced: bool,
+    /// Le magasin a retiré cette version : elle ne démarre plus.
+    withdrawn: bool,
     #[serde(flatten)]
     status: Status,
 }
@@ -188,7 +192,7 @@ struct Installed {
 }
 
 impl Installed {
-    fn shown(&self) -> Shown {
+    fn shown(&self, withdrawn: bool) -> Shown {
         let status = match &self.running {
             Some(extension) => match &*extension.health().borrow() {
                 Health::Starting => Status::Starting,
@@ -212,6 +216,7 @@ impl Installed {
             enabled: self.standing.enabled,
             shipped: is_shipped(self.program.manifest().id().as_str()),
             replaced: self.standing.replaced,
+            withdrawn,
             status,
         }
     }
@@ -238,8 +243,8 @@ pub(crate) struct Extensions {
     site: Site,
     /// Les appareils ESPHome, et où les joindre.
     pub(crate) boards: watch::Sender<EsphomeBoards>,
-    /// Les dernières offres lues dans le magasin.
-    offers: Mutex<Option<Vec<Offer>>>,
+    /// La dernière lecture du magasin.
+    shelves: Mutex<Option<Shelves>>,
 }
 
 impl Site {
@@ -294,7 +299,7 @@ impl Extensions {
     }
 
     pub(crate) fn list(&self) -> Vec<Shown> {
-        self.all().values().map(Installed::shown).collect()
+        self.all().values().map(|installed| installed.shown(self.withdrawn(&installed.program))).collect()
     }
 
     /// Les cartes montrées par toutes les extensions.
@@ -353,8 +358,13 @@ impl Extensions {
         self.site.store.as_deref()
     }
 
-    pub(crate) fn offers(&self) -> MutexGuard<'_, Option<Vec<Offer>>> {
-        self.offers.lock().unwrap_or_else(PoisonError::into_inner)
+    pub(crate) fn shelves(&self) -> MutexGuard<'_, Option<Shelves>> {
+        self.shelves.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Le magasin a retiré ce programme.
+    fn withdrawn(&self, program: &Program) -> bool {
+        self.shelves().as_ref().is_some_and(|known| known.withdrawn.contains(program.fingerprint()))
     }
 
     /// La version installée d'une extension.
@@ -445,6 +455,9 @@ impl Hub {
         if grant.permissions != *program.manifest().permissions() {
             return Err(ExtensionRefused::Outdated);
         }
+        if enabled && self.extensions.withdrawn(&program) {
+            return Err(ExtensionRefused::Withdrawn);
+        }
         if enabled && grant.permissions.automation() {
             let all = self.extensions.all();
             let other = all.iter().find(|(other, known)| *other != id && known.standing.enabled && known.automates());
@@ -480,6 +493,35 @@ impl Hub {
         self.stop(id);
         self.supplied(&id.into(), false);
         self.extensions.cards.send_replace(());
+        Ok(())
+    }
+
+    /// Arrête les programmes que le magasin a retirés. Une extension livrée
+    /// revient à la version de Genkano : la maison garde ses appareils.
+    pub(crate) async fn stop_withdrawn(self: &Arc<Self>) -> Result<(), ExtensionRefused> {
+        let found: Vec<_> = {
+            let all = self.extensions.all();
+            let withdrawn = all.iter().filter(|(_, known)| self.extensions.withdrawn(&known.program));
+            withdrawn.map(|(id, known)| (id.clone(), known.standing.replaced)).collect()
+        };
+        for (id, replaced) in found {
+            if replaced {
+                tracing::warn!(extension = id.as_str(), "version retirée du magasin, retour à la version livrée");
+                self.uninstall(&id).await?;
+                continue;
+            }
+            let _changing = self.extensions.changing.lock().await;
+            // Une personne a pu la mettre à jour ou la retirer entre-temps.
+            let known = self.extensions.all().get(&id).map(|known| (known.program.clone(), known.standing.clone()));
+            let Some((program, standing)) = known else { continue };
+            let Some(granted) = standing.granted.as_ref().filter(|_| standing.enabled) else { continue };
+            if !self.extensions.withdrawn(&program) {
+                continue;
+            }
+            tracing::warn!(extension = id.as_str(), "version retirée du magasin, extension arrêtée");
+            self.store().save_choice(&id, granted, false).await?;
+            self.settle(id, program, Standing { enabled: false, ..standing })?;
+        }
         Ok(())
     }
 
@@ -564,7 +606,7 @@ impl Hub {
             Extension::spawn(runtime, program.clone(), setup, house)
         });
         let installed = Installed { program, standing, cards, running };
-        let shown = installed.shown();
+        let shown = installed.shown(self.extensions.withdrawn(&installed.program));
         all.insert(id, installed);
         self.extensions.cards.send_replace(());
         Ok(shown)
@@ -1100,6 +1142,34 @@ mod tests {
         let (hub, _sent) = house_with(&store, site());
         start_extensions(Arc::downgrade(&hub)).await;
         assert_eq!(version(&hub, "energy").unwrap(), "0.1.0");
+
+        // Une version retirée s'arrête, ne redémarre pas, et une extension livrée revient à la sienne.
+        let withdraw = |programs: &[&Vec<u8>]| {
+            let known: Vec<_> =
+                programs.iter().map(|program| json!(Offer::of(program).unwrap())["sha256"].clone()).collect();
+            let written = json!({"extensions": [], "withdrawn": known}).to_string();
+            files.lock().unwrap().insert("catalog.json".into(), written.into_bytes());
+        };
+        let accepted = |enabled| {
+            let permissions = json!(Manifest::within(&guest).unwrap().permissions());
+            serde_json::from_value(json!({"permissions": permissions, "devices": "all", "enabled": enabled})).unwrap()
+        };
+        hub.look_in_store().await.unwrap();
+        hub.install_offer(&named("energy")).await.unwrap();
+        hub.choose(&named(&guest_id), accepted(true)).await.unwrap();
+        withdraw(&[&guest, &next(&read("energy"))]);
+        hub.look_in_store().await.unwrap();
+        let stopped = shown(&hub, &guest_id);
+        assert!(stopped.withdrawn && !stopped.enabled && stopped.status == Status::Stopped);
+        assert!(matches!(hub.choose(&named(&guest_id), accepted(true)).await, Err(ExtensionRefused::Withdrawn)));
+        let back = shown(&hub, "energy");
+        assert!(!back.withdrawn && !back.replaced && back.enabled);
+        assert_eq!(version(&hub, "energy").unwrap(), "0.1.0");
+        drop(hub);
+        let (hub, _sent) = house_with(&store, site());
+        start_extensions(Arc::downgrade(&hub)).await;
+        assert!(!shown(&hub, &guest_id).enabled);
+        stock(&[guest.clone(), next(&read("energy")), read("history"), next(&read("zigbee"))]);
 
         // Un programme changé après la publication du catalogue est refusé.
         hub.look_in_store().await.unwrap();
