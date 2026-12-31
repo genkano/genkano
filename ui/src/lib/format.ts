@@ -1,3 +1,4 @@
+import { colorName } from './color';
 import { HOUR, LOCALE, t } from './i18n';
 import type { HeatingMode, LastAction, MeasureCapability, State, Unit } from './model';
 
@@ -72,6 +73,8 @@ export function describe(state: State): string {
 			return t('Luminosité {value} %', { value: state.value });
 		case 'color_temperature':
 			return t('Blanc {value} K', { value: Math.round(1_000_000 / state.value / 100) * 100 });
+		case 'color':
+			return t('Couleur : {name}', { name: colorName(state.value).toLowerCase() });
 		case 'cover_position':
 			return t('Ouvert à {value} %', { value: state.value });
 		case 'target_temperature':

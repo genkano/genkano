@@ -3,6 +3,14 @@
 /** Arrêté, selon le programme de l'appareil, ou selon la consigne. */
 export type HeatingMode = 'off' | 'auto' | 'heat';
 
+/** La couleur d'une lampe, sans sa luminosité. Blanche si l'intensité est nulle. */
+export interface Color {
+	/** De 0 à 359 degrés : rouge à 0, vert à 120, bleu à 240. */
+	hue: number;
+	/** De 0 à 100. */
+	saturation: number;
+}
+
 export type State =
 	| {
 			capability:
@@ -18,6 +26,7 @@ export type State =
 			value: boolean;
 	  }
 	| { capability: 'heating_mode'; value: HeatingMode }
+	| { capability: 'color'; value: Color }
 	| {
 			capability:
 				| 'brightness'
@@ -92,6 +101,7 @@ export interface Snapshot {
 export type Command =
 	| { command: 'set_power' | 'set_lock'; value: boolean }
 	| { command: 'set_heating_mode'; value: HeatingMode }
+	| { command: 'set_color'; value: Color }
 	| {
 			command:
 				| 'set_brightness'
@@ -118,8 +128,8 @@ export interface Plan {
 	placements: Record<string, Placement>;
 }
 
-/** Le programme qui relie des appareils : Zigbee2MQTT ou le serveur Matter. */
-export type Source = 'zigbee' | 'matter';
+/** Ce qui relie des appareils : Zigbee2MQTT, le serveur Matter, ou les appareils ESPHome eux-mêmes. */
+export type Source = 'zigbee' | 'matter' | 'esphome';
 
 /** L'avancement de la reconnaissance d'un appareil. */
 export type Progress = 'joining' | 'ready' | 'failed' | 'unsupported';
@@ -134,7 +144,14 @@ export interface Health {
 	weak_link: boolean;
 }
 
-/** Un appareil physique du réseau Zigbee ou Matter. */
+/** Ce qu'un écran ESPHome demande, et l'appareil de la maison qui répond. */
+export interface Call {
+	/** Le nom écrit dans l'écran, par exemple `light.salon`. */
+	name: string;
+	device: string | null;
+}
+
+/** Un appareil physique du réseau Zigbee ou Matter, ou un appareil ESPHome. */
 export interface Node {
 	address: string;
 	name: string;
@@ -144,6 +161,8 @@ export interface Node {
 	/** Ce que Rusty Home en tire : deux appareils pour un interrupteur à deux touches. */
 	devices: string[];
 	health: Health;
+	/** Absent si l'appareil ne commande rien. */
+	calls?: Call[];
 }
 
 /** Le réseau Zigbee. */
@@ -160,6 +179,21 @@ export interface MatterNetwork {
 	/** Le serveur Matter ajoute par Bluetooth un appareil tout neuf. */
 	bluetooth: boolean;
 	nodes: Node[];
+}
+
+/** Les appareils ESPHome. */
+export interface EsphomeNetwork {
+	nodes: Node[];
+}
+
+/** Un appareil ESPHome qui se présente sur le réseau, écrit aussi dans `crates/server/src/esphome.rs`. */
+export interface FoundBoard {
+	/** Absente si l'appareil ne la dit pas. */
+	address: string | null;
+	name: string;
+	host: string;
+	port: number;
+	encrypted: boolean;
 }
 
 /** Un appui sur un bouton. */
@@ -183,6 +217,8 @@ export type ServerMessage =
 			network: Network | null;
 			/** Absent si la maison n'utilise pas Matter. */
 			matter: MatterNetwork | null;
+			/** Absent dans la maison simulée, ou si l'extension est arrêtée. */
+			esphome: EsphomeNetwork | null;
 			theme: Theme;
 			cards: ExtensionCard[];
 			screens: ExtensionScreen[];
@@ -196,6 +232,7 @@ export type ServerMessage =
 	| { type: 'automated'; automated: boolean }
 	| { type: 'network'; network: Network }
 	| { type: 'matter'; matter: MatterNetwork }
+	| { type: 'esphome'; esphome: EsphomeNetwork }
 	| { type: 'offline'; offline: Source[] }
 	| { type: 'event'; event: HomeEvent }
 	| { type: 'rejected'; reason: string }
@@ -526,6 +563,8 @@ export interface Permissions {
 	mqtt: string[];
 	/** Parler au serveur Matter de la maison, donc à tous ses appareils. */
 	matter: boolean;
+	/** Relier les appareils ESPHome et répondre à leurs écrans. */
+	esphome: boolean;
 	/** Apporter ses propres appareils à la maison. */
 	provide: boolean;
 }

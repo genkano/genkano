@@ -45,8 +45,9 @@ pub mod bindings {
 pub use wit_bindgen;
 
 pub use bindings::rusty_home::extension::types::{
-    Answer, Ask, Capability, Command, Device, Event, Header, Heating, Message, Order, Press, Removal, Renaming,
-    RequestFailure, Response, Room, Setting, State, StateChange, Tap, Visit, Wish,
+    Answer, Ask, Capability, Color, Command, Device, EsphomeLink, EsphomeMessage, Event, Header, Heating, Linking,
+    Message, Order, Press, Removal, Renaming, RequestFailure, Response, Room, Setting, State, StateChange, Tap, Visit,
+    Wish,
 };
 
 /// Le chemin que `convert.rs` attend, ici comme dans l'hôte.
@@ -94,8 +95,8 @@ pub mod network {
 /// [`Event::Asked`](crate::Event::Asked).
 pub mod provider {
     pub use crate::bindings::rusty_home::extension::provider::{
-        Availability, Failure, Health, Network, Node, Offered, Progress, Refusal, Report, Thermostat, answer, describe,
-        failed, offer, reachable, sent, tell,
+        Availability, Call, Failure, Health, Network, Node, Offered, Progress, Refusal, Report, Thermostat, answer,
+        describe, failed, offer, reachable, sent, tell,
     };
 }
 
@@ -111,6 +112,13 @@ pub mod mqtt {
 /// [`Event::Matter`](crate::Event::Matter).
 pub mod matter {
     pub use crate::bindings::rusty_home::extension::matter::{Refusal, send};
+}
+
+/// Les appareils ESPHome de la maison. Leur liste arrive dans
+/// [`Event::EsphomeBoards`](crate::Event::EsphomeBoards), puis leurs messages dans
+/// [`Event::EsphomeMessage`](crate::Event::EsphomeMessage).
+pub mod esphome {
+    pub use crate::bindings::rusty_home::extension::esphome::{Refusal, send};
 }
 
 /// Les automatisations de la maison, avec la permission `automation`. Les

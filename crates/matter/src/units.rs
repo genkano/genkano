@@ -7,7 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU16;
 
 use rusty_home_model::{
-    Capability, Celsius, Command, Device, DeviceId, HeatingMode, Lux, Mired, Percent, State, Thermostat, Watts,
+    Capability, Celsius, Color, Command, Device, DeviceId, HeatingMode, Hue, Lux, Mired, Percent, State, Thermostat,
+    Watts,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -44,6 +45,9 @@ const DIMMABLE: [u64; 5] = [257, 267, 268, 269, 272];
 
 const HEATING: u64 = 1;
 const AUTO: u64 = 1 << 5;
+const HUE_SATURATION: u64 = 1;
+/// Le mode d'une lampe de couleur réglée en blanc.
+const WHITE: i64 = 2;
 const COLOR_TEMPERATURE: u64 = 1 << 4;
 
 /// L'écart entre deux consignes de chauffage, en dixièmes de degré.
@@ -327,6 +331,7 @@ fn capabilities(endpoint: u16, attributes: &Attributes) -> BTreeMap<Capability, 
         (C::Power, ON_OFF, has(ON_OFF, 0) && !kind(&[SPEAKER])),
         (C::Brightness, LEVEL, has(LEVEL, 0) && kind(&DIMMABLE)),
         (C::ColorTemperature, COLOR, has(COLOR, 7) && feature(COLOR, COLOR_TEMPERATURE)),
+        (C::Color, COLOR, has(COLOR, 0) && has(COLOR, 1) && feature(COLOR, HUE_SATURATION)),
         (C::CoverPosition, COVER, has(COVER, 14)),
         (C::TargetTemperature, THERMOSTAT, heats),
         (C::HeatingMode, THERMOSTAT, heats && has(THERMOSTAT, 28)),
@@ -356,6 +361,7 @@ fn is_command(capability: Capability) -> bool {
         Capability::Power
             | Capability::Brightness
             | Capability::ColorTemperature
+            | Capability::Color
             | Capability::CoverPosition
             | Capability::TargetTemperature
             | Capability::HeatingMode
@@ -421,6 +427,13 @@ impl Unit {
             Command::SetColorTemperature(mired) => {
                 invoke("MoveToColorTemperature", at_once("colorTemperatureMireds", mired.get().into()))
             }
+            Command::SetColor(Color { hue, saturation }) => {
+                let hue = (f64::from(hue.get()) / 360.0 * 254.0).round() as u8;
+                let saturation = (f64::from(saturation.get()) * 2.54).round() as u8;
+                let mut payload = at_once("hue", hue.into());
+                payload["saturation"] = saturation.into();
+                invoke("MoveToHueAndSaturation", payload)
+            }
             Command::SetCoverPosition(open) => {
                 let closed = u16::from(100 - open.get()) * 100;
                 invoke("GoToLiftPercentage", json!({"liftPercent100thsValue": closed}))
@@ -451,6 +464,12 @@ fn state(capability: Capability, (endpoint, cluster): (u16, u32), attributes: &A
             let (min, max) = (Mired::MIN.get().into(), Mired::MAX.get().into());
             State::ColorTemperature(Mired::try_from(number(7)?.clamp(min, max)).ok()?)
         }
+        // En blanc, la lampe garde une ancienne teinte qui n'éclaire pas.
+        Capability::Color if number(8) == Some(WHITE) => State::Color(Color::WHITE),
+        Capability::Color => State::Color(Color {
+            hue: Hue::try_from((number(0)? as f64 / 254.0 * 360.0).round() as i64 % 360).ok()?,
+            saturation: percent(number(1)? as f64 / 2.54)?,
+        }),
         Capability::CoverPosition => State::CoverPosition(percent(100.0 - number(14)? as f64 / 100.0)?),
         Capability::TargetTemperature => State::TargetTemperature(celsius(number(18)?)?),
         Capability::HeatingMode => State::HeatingMode(match number(28)? {

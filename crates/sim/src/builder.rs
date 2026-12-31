@@ -3,8 +3,8 @@ use std::error::Error;
 use std::num::NonZeroU16;
 
 use rusty_home_model::{
-    Capability, Celsius, Device, DeviceId, Floor, FloorId, HeatingMode, Home, Lux, Mired, OutOfRange, Percent,
-    Placement, Position, Rect, Room, RoomId, State, Thermostat, Watts,
+    Capability, Celsius, Color, Device, DeviceId, Floor, FloorId, HeatingMode, Home, Hue, Lux, Mired, OutOfRange,
+    Percent, Placement, Position, Rect, Room, RoomId, State, Thermostat, Watts,
 };
 
 use crate::rng::Rng;
@@ -61,7 +61,7 @@ const DEVICES: [Furnishing; 10] = {
     [
         ("plafonnier", "Plafonnier", 50, 45, &[Power, Brightness, ColorTemperature]),
         ("lampadaire", "Lampadaire", 85, 15, &[Power, Brightness, ColorTemperature]),
-        ("bandeau", "Bandeau", 12, 60, &[Power, Brightness, ColorTemperature]),
+        ("bandeau", "Bandeau", 12, 60, &[Power, Brightness, ColorTemperature, Color]),
         ("prise", "Prise", 95, 75, &[Power, Consumption]),
         ("volet-gauche", "Volet gauche", 25, 2, &[CoverPosition, Battery]),
         ("volet-droit", "Volet droit", 75, 2, &[CoverPosition, Battery]),
@@ -145,6 +145,7 @@ pub(crate) fn initial_state(capability: Capability, rng: &mut Rng) -> Result<Sta
         Capability::Power => State::Power(rng.below(5) == 0),
         Capability::Brightness => State::Brightness(Percent::try_from(rng.between(20, 100))?),
         Capability::ColorTemperature => State::ColorTemperature(Mired::try_from(rng.between(200, 450))?),
+        Capability::Color => State::Color(Color { hue: Hue::try_from(rng.between(0, 359))?, saturation: Percent::MAX }),
         Capability::CoverPosition => State::CoverPosition(Percent::try_from(rng.between(0, 100))?),
         Capability::TargetTemperature => State::TargetTemperature(Celsius::new(200)?),
         Capability::HeatingMode => State::HeatingMode(HeatingMode::Heat),

@@ -11,8 +11,8 @@ use std::error::Error;
 use std::fmt;
 
 use rusty_home_model::{
-    Capability, Celsius, Command, CommandId, CommandRecord, CommandStatus, DeviceId, DeviceStates, Event, EventKind,
-    HeatingMode, Home, Percent, State, UnsupportedCapability, Watts,
+    Capability, Celsius, Color, Command, CommandId, CommandRecord, CommandStatus, DeviceId, DeviceStates, Event,
+    EventKind, HeatingMode, Home, Percent, State, UnsupportedCapability, Watts,
 };
 
 use rng::Rng;
@@ -139,6 +139,7 @@ impl SimulatedHome {
             let states = match command {
                 Command::SetBrightness(Percent::MIN) => vec![State::Power(false)],
                 Command::SetBrightness(_) => vec![State::Power(true), command.target_state()],
+                Command::SetColorTemperature(_) => vec![command.target_state(), State::Color(Color::WHITE)],
                 _ => vec![command.target_state()],
             };
             let known = self.home.device(device).map(|device| device.capabilities.clone()).unwrap_or_default();

@@ -17,6 +17,18 @@ pub struct Node {
     pub devices: Vec<DeviceId>,
     /// Ce qui demande de l'attention.
     pub health: Health,
+    /// Ce que l'appareil commande dans la maison, s'il est une télécommande.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub calls: Vec<Call>,
+}
+
+/// Un nom que l'appareil physique appelle, comme `light.salon`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Call {
+    /// Le nom écrit dans l'appareil.
+    pub name: String,
+    /// L'appareil de la maison qui y répond, choisi par un administrateur.
+    pub device: Option<DeviceId>,
 }
 
 /// L'avancement de la reconnaissance d'un appareil.

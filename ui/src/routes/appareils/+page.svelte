@@ -3,6 +3,7 @@
 	import { request } from '#lib/api.ts';
 	import Button from '#lib/components/Button.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
+	import EsphomeForm from '#lib/components/EsphomeForm.svelte';
 	import MatterForm from '#lib/components/MatterForm.svelte';
 	import NodeRow from '#lib/components/NodeRow.svelte';
 	import Notices from '#lib/components/Notices.svelte';
@@ -14,6 +15,7 @@
 	const { live, ready, admin } = $derived(connection);
 	const network = $derived(live.network);
 	const matter = $derived(live.matter);
+	const esphome = $derived(live.esphome);
 	const members = $derived(membersOf(live));
 	const usable = (source: Member['source']) => ready && !live.offline.includes(source);
 
@@ -23,8 +25,8 @@
 	);
 	const open = $derived(left > 0);
 
-	/** La personne ajoute un appareil Matter. */
-	let pairing = $state(false);
+	/** La personne ajoute un appareil Matter ou ESPHome. */
+	let pairing = $state<'matter' | 'esphome'>();
 
 	/** Les appareils déjà présents quand l'ajout commence. Les autres sont nouveaux. */
 	let known = $state.raw<Set<string>>();
@@ -76,15 +78,21 @@
 		<p>{t('Connexion à la maison')}</p>
 	{:else if !admin}
 		<p>{t('Seul un administrateur peut gérer les appareils.')}</p>
-	{:else if !network && !matter}
+	{:else if !network && !matter && !esphome}
 		<p>{t('La maison simulée n’a pas d’appareil réel.')}</p>
 	{:else}
 		<section class={['add', { open }]} aria-label={t('Ajouter un appareil')}>
-			{#if pairing && matter}
+			{#if pairing === 'matter' && matter}
 				<MatterForm
 					bluetooth={matter.bluetooth}
 					onstart={() => (known = present())}
-					onclose={() => (pairing = false)}
+					onclose={() => (pairing = undefined)}
+				/>
+			{:else if pairing === 'esphome' && esphome}
+				<EsphomeForm
+					known={esphome.nodes.map(({ address }) => address)}
+					onstart={() => (known = present())}
+					onclose={() => (pairing = undefined)}
 				/>
 			{:else if open}
 				<h2>{t('Mets l’appareil en mode d’association')}</h2>
@@ -119,12 +127,17 @@
 							disabled={!usable('zigbee') || busy}
 							onclick={() => setOpen(true)}
 						>
-							{matter ? t('Ajouter un appareil Zigbee') : t('Ajouter un appareil')}
+							{matter || esphome ? t('Ajouter un appareil Zigbee') : t('Ajouter un appareil')}
 						</Button>
 					{/if}
 					{#if matter}
-						<Button disabled={!usable('matter')} onclick={() => (pairing = true)}>
+						<Button disabled={!usable('matter')} onclick={() => (pairing = 'matter')}>
 							{t('Ajouter un appareil Matter')}
+						</Button>
+					{/if}
+					{#if esphome}
+						<Button disabled={!ready} onclick={() => (pairing = 'esphome')}>
+							{t('Ajouter un appareil ESPHome')}
 						</Button>
 					{/if}
 				</div>

@@ -1,7 +1,7 @@
 {
   "id": "matter",
   "name": "Matter",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Relie les appareils Matter par matterjs-server.",
   "permissions": { "provide": true, "matter": true }
 }

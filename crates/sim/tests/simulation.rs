@@ -19,7 +19,7 @@ fn id(id: &str) -> DeviceId {
 fn the_home_has_at_least_500_entities_all_with_a_state() {
     let simulation = simulation(1);
     assert_eq!(simulation.home().rooms().count(), 20);
-    assert_eq!(simulation.entity_count(), 549);
+    assert_eq!(simulation.entity_count(), 569);
     for device in simulation.home().devices() {
         for &capability in &device.capabilities {
             assert_eq!(simulation.state(&device.id, capability).unwrap().capability(), capability);

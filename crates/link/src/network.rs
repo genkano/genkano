@@ -1,3 +1,5 @@
+use rusty_home_model::DeviceId;
+
 use crate::{Code, Node};
 
 /// Le réseau d'une connexion : ses appareils physiques et son ouverture.
@@ -28,6 +30,15 @@ pub enum Request {
         address: String,
         /// Son nouveau nom.
         name: String,
+    },
+    /// Choisit l'appareil de la maison qui répond à un nom que l'appareil appelle.
+    Link {
+        /// L'adresse de l'appareil qui appelle.
+        address: String,
+        /// Le nom appelé.
+        name: String,
+        /// L'appareil qui répond, ou aucun.
+        device: Option<DeviceId>,
     },
     /// Retire un appareil du réseau.
     Remove {

@@ -21,12 +21,12 @@ Les extensions se mettent à jour à part, depuis l'écran « Extensions ». Rus
 
 Chaque nuit à partir de 3 h, la maison est copiée, puis la copie est relue en entier avant d'être gardée : les sept dernières nuits, puis la première copie de chaque semaine pendant cinq semaines. L'écran « Sauvegardes » en fait une à la demande, en télécharge, en ajoute et en restaure. Restaurer copie d'abord l'état actuel, puis redémarre : il faut se reconnecter.
 
-Une copie contient le plan, les comptes, les automatisations, les scènes, les tableaux et l'historique. Elle ne contient pas :
+Une copie contient le plan, les comptes, les automatisations, les scènes, les tableaux, l'historique, et les appareils ESPHome avec leur clé. Elle ne contient pas :
 
 - les sessions ouvertes et le certificat ;
 - les réseaux Zigbee et Matter, gardés par Zigbee2MQTT et matterjs-server. Sans leur propre copie, il faudrait associer de nouveau chaque appareil. Avec `rusty-homectl`, ils sont dans les dossiers `zigbee` et `matter`, à côté de `serveur` : les copier avec les services arrêtés (`sudo rusty-homectl stop`).
 
-Garder de temps en temps une copie ailleurs que sur cette machine. Elle contient les comptes, avec leurs mots de passe sous forme d'empreintes : la garder privée.
+Garder de temps en temps une copie ailleurs que sur cette machine. Elle contient les comptes, avec leurs mots de passe sous forme d'empreintes, et les clés des appareils ESPHome en clair : la garder privée.
 
 ### Où sont les fichiers
 

@@ -12,6 +12,7 @@ use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
 use wasmtime::{Engine, Store, StoreLimits, StoreLimitsBuilder, UpdateDeadline};
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
+use crate::esphome::{Connection as EsphomeConnection, MAX_SENT};
 use crate::kept::{self, Kept};
 use crate::matter::Connection as MatterConnection;
 use crate::mqtt::{Connection, Filter};
@@ -21,7 +22,7 @@ use crate::screens::{Visit, Visits};
 use crate::signature::{self, Author};
 use crate::{Card, CardId, Grant, Manifest};
 use bindings::rusty_home::extension::{
-    automation, cards, clock, history, home, host, matter, mqtt, network, provider, screens, types,
+    automation, cards, clock, esphome, history, home, host, matter, mqtt, network, provider, screens, types,
 };
 
 pub(crate) mod bindings {
@@ -54,10 +55,12 @@ const MAX_LINE: usize = 500;
 /// Lignes de journal et commandes permises en une minute.
 const MAX_LINES: u32 = 60;
 const MAX_COMMANDS: u32 = 60;
+/// Un écran mural en envoie plusieurs par seconde pendant qu'un doigt glisse.
+const MAX_SCREEN_COMMANDS: u32 = 1_200;
 /// Demandes au réseau permises en une minute, et à la fois.
 const MAX_REQUESTS: u32 = 60;
 const MAX_WAITING: usize = 4;
-/// Messages MQTT et Matter permis en une minute : un par appareil à la connexion, et plus.
+/// Messages MQTT, Matter et ESPHome permis en une minute : un par appareil à la connexion, et plus.
 const MAX_PUBLISHED: u32 = 6_000;
 const MAX_PAYLOAD: usize = 64 * 1024;
 /// Commandes et réponses d'un moteur d'automatisations permises en une minute :
@@ -295,6 +298,7 @@ impl Runtime {
             .build();
         let mut table = ResourceTable::new();
         table.set_max_capacity(MAX_RESOURCES);
+        let commands = if grant.permissions.esphome() { MAX_SCREEN_COMMANDS } else { MAX_COMMANDS };
         let guest = Guest {
             label,
             grant,
@@ -303,7 +307,7 @@ impl Runtime {
             wasi: WasiCtx::builder().allow_tcp(false).allow_udp(false).build(),
             table,
             lines: Budget::new(MAX_LINES),
-            commands: Budget::new(MAX_COMMANDS),
+            commands: Budget::new(commands),
             wake: None,
             client: self.client.clone(),
             requests: Budget::new(MAX_REQUESTS),
@@ -386,6 +390,9 @@ impl Instance {
         if let Some(matter) = &mut connections.matter {
             matter.seen(&event);
         }
+        if let Some(boards) = &mut connections.esphome {
+            boards.seen(&event);
+        }
         self.handle(event).await
     }
 
@@ -450,6 +457,7 @@ fn shown(grant: &Grant, SeenDevice { id, name, room, capabilities }: SeenDevice)
 pub(crate) struct Connections {
     pub(crate) broker: Option<Connection>,
     pub(crate) matter: Option<MatterConnection>,
+    pub(crate) esphome: Option<EsphomeConnection>,
     pub(crate) rules: Option<Arc<dyn Rules>>,
 }
 
@@ -621,6 +629,17 @@ impl matter::Host for Guest {
             self.connections.matter.as_ref().filter(|server| server.is_online()).ok_or(matter::Refusal::Offline)?;
         let fits = message.len() <= MAX_PAYLOAD && self.published.spend();
         if fits && server.send(message) { Ok(()) } else { Err(matter::Refusal::TooMany) }
+    }
+}
+
+impl esphome::Host for Guest {
+    fn send(&mut self, board: String, kind: u32, payload: Vec<u8>) -> Result<(), esphome::Refusal> {
+        let boards = self.connections.esphome.as_ref().ok_or(esphome::Refusal::NotAllowed)?;
+        if !boards.is_online(&board) {
+            return Err(esphome::Refusal::Offline);
+        }
+        let fits = payload.len() <= MAX_SENT && self.published.spend();
+        if fits && boards.send(&board, (kind, payload)) { Ok(()) } else { Err(esphome::Refusal::TooMany) }
     }
 }
 

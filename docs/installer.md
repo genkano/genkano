@@ -99,6 +99,16 @@ sudo rusty-homectl install --matter --no-zigbee    # Matter seulement
 
 Avec un matterjs-server déjà en marche, donner son adresse : `--matter-server hôte:5580` avec `rusty-homectl`, ou `--matter hôte:5580` avec Docker (à la ligne `command` du fichier compose) et le paquet Debian (dans `/etc/default/rusty-home`). Ne pas ouvrir ce serveur au-delà d'un réseau de confiance.
 
+## Relier ESPHome
+
+Il n'y a rien à installer : une maison reliée à Zigbee ou à Matter accepte aussi les appareils ESPHome, depuis l'écran « Appareils ». Pour une maison sans Zigbee ni Matter :
+
+```sh
+sudo rusty-homectl install --esphome
+```
+
+Avec Docker ou le paquet Debian, l'option s'écrit aussi `--esphome`. Rusty Home joint chaque appareil sur le port 6053. Depuis un conteneur Docker, la recherche sur le réseau ne trouve rien et les noms en `.local` ne marchent pas : écrire l'adresse IP, et la réserver à l'appareil dans la box.
+
 ## Relier un courtier Mosquitto existant
 
 Ajouter `set_tcp_nodelay true` à sa configuration : sinon, il retient les changements d'état jusqu'à 40 ms. Son compte se donne dans les variables `MQTT_USERNAME` et `MQTT_PASSWORD`.

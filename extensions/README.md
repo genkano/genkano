@@ -9,6 +9,7 @@ Une extension est un crate Rust compilé en WebAssembly. Elle voit la maison à 
 | `window-heating` | Baisse le chauffage d'une pièce à 7 °C quand sa fenêtre reste ouverte plus d'une minute, puis remet la température d'avant. La fenêtre et le radiateur doivent être placés dans la même pièce du plan. |
 | `zigbee` | Livrée avec Rusty Home : relie les appareils de Zigbee2MQTT. Elle montre comment apporter des appareils. |
 | `matter` | Livrée avec Rusty Home : relie les appareils de matterjs-server. |
+| `esphome` | Livrée avec Rusty Home : relie les appareils ESPHome, et répond à leurs écrans. |
 | `automation` | Livrée avec Rusty Home : exécute les automatisations. |
 | `energy` | Livrée avec Rusty Home : l'écran Énergie. Elle montre comment décrire un écran avec un total, des barres et un classement. |
 | `history` | Livrée avec Rusty Home : l'écran Historique. Elle montre comment comparer des courbes. |
@@ -62,6 +63,7 @@ Copier `window-heating`, l'ajouter aux `members` de `Cargo.toml`, puis changer t
 | `place` | L'endroit de la maison, arrondi à 0,1 degré |
 | `mqtt` | Les sujets du courtier MQTT qu'elle peut suivre et écrire, comme `zigbee2mqtt/#`, 10 au plus |
 | `matter` | Avec `true`, elle peut parler au serveur Matter de la maison, donc à tous ses appareils |
+| `esphome` | Avec `true`, elle peut parler aux appareils ESPHome ajoutés par un administrateur |
 | `provide` | Avec `true`, elle peut apporter ses propres appareils |
 | `automation` | Avec `true`, elle exécute les automatisations, donc elle voit et commande toute la maison, serrures comprises. Une seule extension en marche à la fois |
 

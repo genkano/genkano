@@ -7,11 +7,11 @@ Avec Rust 1.100 et Node.js 22, ou plus récents :
 ```sh
 npm --prefix ui ci && npm --prefix ui run build
 rustup target add wasm32-wasip2
-cargo build --release -p zigbee -p matter -p automation -p energy -p history --target wasm32-wasip2 --manifest-path extensions/Cargo.toml
+cargo build --release -p zigbee -p matter -p esphome -p automation -p energy -p history --target wasm32-wasip2 --manifest-path extensions/Cargo.toml
 cargo run --release -p rusty-home-server
 ```
 
-La maison simulée s'ouvre sur http://127.0.0.1:8420. Pour de vrais appareils, ajouter `-- --zigbee2mqtt courtier` ou `-- --matter serveur`. Pour l'ouvrir au réseau local, ajouter `--address 0.0.0.0:8420`.
+La maison simulée s'ouvre sur http://127.0.0.1:8420. Pour de vrais appareils, ajouter `-- --zigbee2mqtt courtier` `-- --matter serveur` ou `-- --esphome`. Pour l'ouvrir au réseau local, ajouter `--address 0.0.0.0:8420`.
 
 Pour travailler sur l'interface, laisser le serveur ouvert et lancer `npm run dev` dans `ui`. `cargo run -p rusty-home-sim -- events 50` montre les évènements de la maison simulée.
 
@@ -20,7 +20,8 @@ Pour travailler sur l'interface, laisser le serveur ouvert et lancer `npm run de
 | Option | Effet |
 | --- | --- |
 | `--zigbee2mqtt COURTIER` | Relie les appareils de ce courtier MQTT. Compte dans `MQTT_USERNAME` et `MQTT_PASSWORD` |
-| `--matter SERVEUR` | Relie les appareils de ce serveur Matter. Sans ces deux options, la maison est simulée |
+| `--matter SERVEUR` | Relie les appareils de ce serveur Matter. Sans aucune de ces trois options, la maison est simulée |
+| `--esphome` | Relie seulement des appareils ESPHome, ajoutés dans l'interface. Inutile avec l'une des deux autres : ils y sont toujours possibles |
 | `--address IP:PORT` | Adresse d'écoute, `127.0.0.1:8420` par défaut |
 | `--data FICHIER` | La maison, `rusty-home.db` par défaut |
 | `--backups DOSSIER` | Les copies, `rusty-home.backups` à côté de la maison par défaut |
@@ -43,11 +44,12 @@ flowchart LR
   ecrans[Écrans : navigateur, tablette, téléphone] <-->|API et WebSocket| serveur
   subgraph programme[rusty-home]
     serveur[Serveur : état, comptes, SQLite, copies] <--> hote[Hôte d'extensions, Wasmtime]
-    hote <--> livrees[Zigbee, Matter, Automatisations, Énergie, Historique]
+    hote <--> livrees[Zigbee, Matter, ESPHome, Automatisations, Énergie, Historique]
     hote <--> autres[Extensions installées]
   end
   hote <-->|MQTT| z2m[Zigbee2MQTT]
   hote <-->|WebSocket| matter[matterjs-server]
+  hote <-->|TCP chiffré| esphome[Appareils ESPHome]
 ```
 
 1. Une personne touche une lampe. L'interface envoie la commande au serveur, qui vérifie la valeur et la session.
@@ -59,14 +61,15 @@ flowchart LR
 | Dossier | Contenu |
 | --- | --- |
 | `crates/automation` | Moteur d'automatisations, sans horloge ni réseau : déclencheurs, conditions, actions, délais, modes, horaires, soleil et scènes. L'extension `extensions/automation` le relie à la maison |
-| `crates/extension` | Extensions WebAssembly : interface (`wit/extension.wit`), permissions, isolation et relance, connexions MQTT et Matter, appareils qu'elles apportent |
-| `crates/link` | Ce que partagent Zigbee et Matter : changements, appareils physiques, santé et suivi des commandes |
+| `crates/esphome` | Ce que disent les appareils ESPHome : leurs messages, ce qu'ils contiennent, leurs commandes, et ce que leurs écrans demandent à la maison. L'extension `extensions/esphome` le relie à la maison |
+| `crates/extension` | Extensions WebAssembly : interface (`wit/extension.wit`), permissions, isolation et relance, connexions MQTT, Matter et ESPHome, appareils qu'elles apportent |
+| `crates/link` | Ce que partagent Zigbee, Matter et ESPHome : changements, appareils physiques, santé et suivi des commandes |
 | `crates/matter` | Ce que dit matterjs-server : appareils, ponts, valeurs, commandes, ajout et retrait. L'extension `extensions/matter` le relie à la maison |
 | `crates/model` | Plan, pièces, appareils, capacités, états, commandes et événements |
 | `crates/server` | Programme `rusty-home` : état de la maison, comptes, sauvegarde SQLite, historique, connexion chiffrée, API `/api/v1` et interface |
-| `crates/sim` | Maison simulée de 20 pièces et 549 entités, toujours identique pour une même graine |
+| `crates/sim` | Maison simulée de 20 pièces et 569 entités, toujours identique pour une même graine |
 | `crates/zigbee` | Ce que dit Zigbee2MQTT : appareils, valeurs, commandes, ajout et retrait, santé du réseau. L'extension `extensions/zigbee` le relie à la maison |
-| `extensions` | Kit Rust pour écrire une extension, les extensions livrées (Zigbee, Matter, Automatisations, Énergie, Historique), et deux exemples : chauffage et fenêtres, volets et chaleur |
+| `extensions` | Kit Rust pour écrire une extension, les extensions livrées (Zigbee, Matter, ESPHome, Automatisations, Énergie, Historique), et deux exemples : chauffage et fenêtres, volets et chaleur |
 | `installer` | Installateur, commande `rusty-homectl`, création des archives, image de conteneur, paquet Debian et version de Zigbee2MQTT |
 | `ui` | Interface SvelteKit, composants UI SDK et système visuel Plan vivant |
 
@@ -96,6 +99,15 @@ npm ci --prefix crates/matter/tests/maison
 cargo test -p rusty-home-server --test matter -- --ignored
 ```
 
+L'essai ESPHome, dans `crates/server/tests/esphome.rs`, joue un écran simulé. Un second relie un vrai programme ESPHome, compilé pour cette machine, si `ESPHOME_SCREEN` donne son chemin. GitHub ne le lance pas :
+
+```sh
+pip install esphome
+esphome compile crates/esphome/tests/ecran.yaml
+ESPHOME_SCREEN=crates/esphome/tests/.esphome/build/ecran-salon/.pioenvs/ecran-salon/program \
+  cargo test -p rusty-home-server --test esphome -- --ignored
+```
+
 `installer/test.sh` installe, met à jour, casse et retire Rusty Home. Il efface tout : le lancer en root sur une machine jetable. GitHub le fait sur Ubuntu et macOS quand `installer` change.
 
 Les essais de panne, dans `crates/server/tests/failures.rs`, coupent le courtier, le réseau, Zigbee2MQTT et le courant, puis vérifient que la maison se rétablit seule. Ils demandent `mosquitto` :
@@ -115,7 +127,7 @@ GitHub compile, puis publie les archives, l'image de conteneur et les paquets De
 
 Une extension se publie sans nouvelle version de Rusty Home :
 
-1. Changer `version` dans son `manifest.json`, en trois nombres. Sans cela, rien n'est publié pour elle. Un changement dans `crates/zigbee`, `crates/matter` ou `crates/automation` change aussi l'extension qui l'utilise. Fusionner dans `main`.
+1. Changer `version` dans son `manifest.json`, en trois nombres. Sans cela, rien n'est publié pour elle. Un changement dans `crates/zigbee`, `crates/matter`, `crates/esphome` ou `crates/automation` change aussi l'extension qui l'utilise. Fusionner dans `main`.
 2. Sur GitHub, lancer le workflow « Magasin » sur `main`.
 
 Il compile les extensions, vérifie que l'hôte les accepte, puis ajoute les nouvelles à la publication `extensions`, avec leur catalogue. Le catalogue garde la dernière version de chaque extension pour chaque interface de `extension.wit` : une maison pas encore à jour continue de voir les siennes. Une nouvelle extension s'ajoute à la liste du workflow.

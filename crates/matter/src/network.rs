@@ -9,7 +9,7 @@ const NAME_MAX: usize = 32;
 pub(crate) fn delay_ms(request: &Request) -> u64 {
     match request {
         Request::Add(_) => 180_000,
-        Request::Open(_) | Request::Rename { .. } => 10_000,
+        Request::Open(_) | Request::Rename { .. } | Request::Link { .. } => 10_000,
         Request::Remove { .. } => 60_000,
     }
 }

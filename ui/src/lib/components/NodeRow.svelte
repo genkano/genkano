@@ -6,6 +6,7 @@
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
 	import Form from './Form.svelte';
+	import ScreenLinks from './ScreenLinks.svelte';
 
 	interface Props {
 		node: Member;
@@ -33,7 +34,9 @@
 	let stuck = $state(false);
 
 	const matter = $derived(node.source === 'matter');
-	const path = $derived(`${matter ? 'matter' : 'network'}/${encodeURIComponent(node.address)}`);
+	const esphome = $derived(node.source === 'esphome');
+	const PATHS = { zigbee: 'network', matter: 'matter', esphome: 'esphome' };
+	const path = $derived(`${PATHS[node.source]}/${encodeURIComponent(node.address)}`);
 	/** La place qu'un appareil Matter garde pour son nom. */
 	const longest = $derived(matter ? 32 : 100);
 	const details = $derived(
@@ -70,7 +73,8 @@
 		problem = await request('DELETE', stuck ? `${path}?force=true` : path);
 		busy = false;
 		// Le serveur Matter oublie de lui-même un appareil qui ne répond pas.
-		if (problem) stuck = !matter;
+		// Celui d'ESPHome est seulement oublié ici, qu'il réponde ou non.
+		if (problem) stuck = node.source === 'zigbee';
 		else mode = 'closed';
 	}
 </script>
@@ -85,14 +89,17 @@
 		</div>
 		{#if mode === 'closed'}
 			<div class="actions">
-				<Button
-					variant="outlined"
-					{disabled}
-					aria-label={t('Renommer {name}', { name: node.name })}
-					onclick={() => choose('rename')}
-				>
-					{t('Renommer')}
-				</Button>
+				<!-- Un appareil ESPHome garde le nom écrit dans son programme. -->
+				{#if !esphome}
+					<Button
+						variant="outlined"
+						{disabled}
+						aria-label={t('Renommer {name}', { name: node.name })}
+						onclick={() => choose('rename')}
+					>
+						{t('Renommer')}
+					</Button>
+				{/if}
 				<Button
 					variant="outlined"
 					{disabled}
@@ -104,6 +111,8 @@
 			</div>
 		{/if}
 	</div>
+
+	{#if node.calls?.length}<ScreenLinks {node} {path} {disabled} />{/if}
 
 	{#if mode === 'rename'}
 		<Form action={t('Enregistrer le nom')} onsubmit={rename}>
@@ -125,6 +134,11 @@
 				{#if node.health.silent}
 					{t('Comme il ne répond pas, il gardera ses anciens réglages : réinitialise-le ensuite.')}
 				{/if}
+			{:else if esphome}
+				{t(
+					'{problem} {name} quittera la maison, avec sa clé et ce que son écran commande. Pour le reprendre, il faudra l’ajouter de nouveau.',
+					{ problem: problem ?? '', name: node.name }
+				)}
 			{:else}
 				{t('{name} quittera le réseau Zigbee. Pour le reprendre, il faudra l’ajouter de nouveau.', {
 					name: node.name

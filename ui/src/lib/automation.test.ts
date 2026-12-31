@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+	colorsFor,
 	commandsOf,
 	newAutomation,
+	orderText,
 	ordersOf,
 	sentence,
 	testKey,
@@ -10,7 +12,7 @@ import {
 	usesSun
 } from './automation';
 import demo from './demo/home.json';
-import type { Automation, Snapshot } from './model';
+import type { Automation, Device, Snapshot } from './model';
 
 const home = demo as unknown as Snapshot;
 const names = { home: home.home, scenes: [{ id: 1, name: 'Film', commands: [] }] };
@@ -174,4 +176,46 @@ it('une pièce copiée garde ses réglages, sauf la serrure', () => {
 		])
 	);
 	expect(orders).toHaveLength(4);
+});
+
+describe('la couleur', () => {
+	const lamp: Device = {
+		id: 'bandeau',
+		name: 'Bandeau',
+		placement: { room: 'salon', position: { x: 0, y: 0 } },
+		capabilities: ['power', 'color_temperature', 'color']
+	};
+	const rooms = { floors: [], devices: [lamp] };
+	const scene = (saturation: number) =>
+		ordersOf(
+			{
+				home: rooms,
+				states: {
+					bandeau: [
+						{ capability: 'power', value: true },
+						{ capability: 'color_temperature', value: 400 },
+						{ capability: 'color', value: { hue: 240, saturation } }
+					]
+				}
+			},
+			'salon'
+		).map(({ command }) => command);
+
+	it('se commande par son nom, sans jamais se comparer', () => {
+		const order = commandsOf(lamp).find(({ key }) => key === 'set_color');
+		expect(orderText({ device: 'bandeau', ...order!.value }, rooms)).toBe(
+			'régler la couleur de Bandeau à rouge'
+		);
+		expect(testsOf(lamp, 'holds').some(({ value }) => value.capability === 'color')).toBe(false);
+	});
+
+	it('entre dans une scène, sauf si la lampe est blanche', () => {
+		expect(scene(80)).toEqual(['set_power', 'set_color']);
+		expect(scene(0)).toEqual(['set_power', 'set_color_temperature']);
+	});
+
+	it('garde un réglage sans nom parmi les choix', () => {
+		expect(colorsFor({ hue: 235, saturation: 100 })).toHaveLength(9);
+		expect(colorsFor({ hue: 350, saturation: 60 })[0].label).toBe('Rouge, réglage actuel');
+	});
 });

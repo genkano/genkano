@@ -5,6 +5,7 @@ use std::cell::Cell;
 use rusty_home::extension::automation;
 use rusty_home::extension::cards::{Button, Card, Line, Refusal as Hidden, show};
 use rusty_home::extension::clock::day_start;
+use rusty_home::extension::esphome;
 use rusty_home::extension::history::{self, energy, measures};
 use rusty_home::extension::home::{devices, place, send, states};
 use rusty_home::extension::host::{Level, log, save, saved, wake_in};
@@ -144,7 +145,7 @@ impl Guest for Trial {
                     ];
                     answer(refused.into_iter().filter(|refused| *refused).count());
                 }
-                // Sa fiche ne demande ni appareils, ni courtier, ni automatisations.
+                // Sa fiche ne demande ni appareils, ni réseau, ni automatisations.
                 "provide" => {
                     provider::reachable(true);
                     let refused = [
@@ -152,6 +153,7 @@ impl Guest for Trial {
                         mqtt::subscribe("a/#") == Err(mqtt::Refusal::NotAllowed),
                         mqtt::publish("a/b", b"1") == Err(mqtt::Refusal::NotAllowed),
                         matter::send("{}") == Err(matter::Refusal::NotAllowed),
+                        esphome::send("7c:9e:bd:00:11:22", 7, &[]) == Err(esphome::Refusal::NotAllowed),
                         automation::tell("{}") == Err(automation::Refusal::NotAllowed),
                     ];
                     answer(refused.into_iter().filter(|refused| *refused).count());
@@ -187,6 +189,9 @@ impl Guest for Trial {
             | Event::Message(_)
             | Event::Matter(_)
             | Event::MatterMessage(_)
+            | Event::EsphomeBoards(_)
+            | Event::Esphome(_)
+            | Event::EsphomeMessage(_)
             | Event::Ordered(_)
             | Event::Asked(_)
             | Event::Automation(_) => {}

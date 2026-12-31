@@ -27,6 +27,7 @@ use crate::accounts::{Account, AccountError, Accounts, NewAccount, Role, Token};
 use crate::automations::ChangeRefused;
 use crate::backups::{BackupError, BackupId, Backups, Kind};
 use crate::boards::{Asker, BoardRefused};
+use crate::esphome::BoardRefused as EsphomeRefused;
 use crate::extensions::ExtensionRefused;
 use crate::history::{Period, now_s, recorded};
 use crate::hub::{Hub, PlanRefused, Source, alive, rejected};
@@ -89,6 +90,10 @@ pub fn router(api: Api, interface: &Path) -> Router {
         .route("/network/{address}", put(rename_node).delete(remove_node))
         .route("/matter", post(add_matter))
         .route("/matter/{address}", put(rename_matter).delete(remove_matter))
+        .route("/esphome", post(add_esphome))
+        .route("/esphome/found", get(find_esphome))
+        .route("/esphome/{address}", delete(remove_esphome))
+        .route("/esphome/{address}/links", put(link_esphome))
         .route("/automations", get(list_automations).post(add_automation))
         .route("/automations/{id}", put(change_automation).delete(remove_automation))
         .route("/automations/trial", post(play_automation))
@@ -248,6 +253,23 @@ impl From<ExtensionRefused> for Refused {
     }
 }
 
+impl From<EsphomeRefused> for Refused {
+    fn from(error: EsphomeRefused) -> Self {
+        let status = match error {
+            EsphomeRefused::Extension(error) => return error.into(),
+            EsphomeRefused::Simulated | EsphomeRefused::Unknown => StatusCode::NOT_FOUND,
+            EsphomeRefused::InvalidHost | EsphomeRefused::InvalidKey => StatusCode::UNPROCESSABLE_ENTITY,
+            EsphomeRefused::TooMany => StatusCode::CONFLICT,
+            EsphomeRefused::Unlinked(_) => StatusCode::BAD_GATEWAY,
+            EsphomeRefused::Store(_) => {
+                tracing::error!(?error, "appareil ESPHome non enregistré");
+                StatusCode::INTERNAL_SERVER_ERROR
+            }
+        };
+        Self(status, error.to_string())
+    }
+}
+
 impl From<BackupError> for Refused {
     fn from(error: BackupError) -> Self {
         let status = match &error {
@@ -310,6 +332,16 @@ fn matter_refusal(adding: bool, error: RequestError) -> Refused {
     Refused(status, reason.into())
 }
 
+/// Explique pourquoi un nom d'écran n'a pas été relié.
+fn esphome_refusal(error: RequestError) -> Refused {
+    let (status, reason) = match error {
+        RequestError::Offline => (StatusCode::SERVICE_UNAVAILABLE, "L'extension ESPHome est arrêtée."),
+        RequestError::InvalidName => (StatusCode::NOT_FOUND, "L'appareil n'a jamais demandé ce nom."),
+        error => return refusal(error),
+    };
+    Refused(status, reason.into())
+}
+
 fn refusal(error: RequestError) -> Refused {
     let (status, reason) = match error {
         RequestError::Offline => (StatusCode::SERVICE_UNAVAILABLE, "Le réseau ne répond pas."),
@@ -319,6 +351,7 @@ fn refusal(error: RequestError) -> Refused {
         RequestError::InvalidCode => {
             (StatusCode::UNPROCESSABLE_ENTITY, "Ce code n'est pas valide. Vérifie chaque caractère.")
         }
+        RequestError::UnknownDevice => (StatusCode::UNPROCESSABLE_ENTITY, "Cet appareil n'existe plus dans la maison."),
         RequestError::Refused => (StatusCode::BAD_GATEWAY, "La demande a été refusée."),
         RequestError::NoAnswer => (StatusCode::GATEWAY_TIMEOUT, "Aucune réponse n'est arrivée à temps."),
     };
@@ -501,6 +534,52 @@ async fn remove_matter(
     headers: HeaderMap,
 ) -> Result<StatusCode, Refused> {
     api.request_matter(&headers, Request::Remove { address, force: false }).await
+}
+
+/// La clé ne quitte jamais le serveur : la réponse ne donne que le nom.
+async fn add_esphome(State(api): State<Api>, headers: HeaderMap, body: Bytes) -> Result<Response, Refused> {
+    api.visitor(&headers).await?.admin()?;
+    // Le détail d'une erreur de lecture pourrait reprendre un bout de la clé.
+    let board = serde_json::from_slice(&body)
+        .map_err(|_| Refused(StatusCode::UNPROCESSABLE_ENTITY, "Demande illisible.".into()))?;
+    Ok((StatusCode::CREATED, json(&api.hub.add_esphome(board).await?)).into_response())
+}
+
+async fn find_esphome(State(api): State<Api>, headers: HeaderMap) -> Result<Response, Refused> {
+    api.visitor(&headers).await?.admin()?;
+    Ok(json(&api.hub.find_esphome().await?))
+}
+
+async fn remove_esphome(
+    State(api): State<Api>,
+    UrlPath(address): UrlPath<String>,
+    headers: HeaderMap,
+) -> Result<StatusCode, Refused> {
+    api.visitor(&headers).await?.admin()?;
+    api.hub.remove_esphome(&address).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// L'appareil de la maison qu'un écran commande sous ce nom.
+#[derive(Deserialize)]
+struct ScreenLink {
+    name: String,
+    device: Option<DeviceId>,
+}
+
+async fn link_esphome(
+    State(api): State<Api>,
+    UrlPath(address): UrlPath<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<StatusCode, Refused> {
+    api.visitor(&headers).await?.admin()?;
+    let ScreenLink { name, device } = read(&body)?;
+    let courier = api.hub.extensions.courier(&Source::Esphome);
+    let courier = courier.ok_or_else(|| esphome_refusal(RequestError::Offline))?;
+    courier.request(Request::Link { address, name, device }).await.map_err(esphome_refusal)?;
+    api.hub.keep_memory(&Source::Esphome).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Un élément enregistré et son numéro.

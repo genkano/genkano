@@ -2,7 +2,7 @@
 
 Domotique locale en Rust, pilotée depuis le plan de la maison.
 
-Rusty Home relie les appareils Zigbee et Matter, sans compte en ligne et sans Internet pour fonctionner. L'accueil est le plan du logement : on voit d'un coup d'œil ce qui est allumé, et on touche une lampe pour la commander.
+Rusty Home relie les appareils Zigbee, Matter et ESPHome, sans compte en ligne et sans Internet pour fonctionner. L'accueil est le plan du logement : on voit d'un coup d'œil ce qui est allumé, et on touche une lampe pour la commander.
 
 - Automatisations écrites comme des phrases, avec une explication de ce qu'elles ont fait
 - Scènes, tableaux de bord, énergie, historique et mode tablette murale

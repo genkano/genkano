@@ -40,6 +40,8 @@ const SOURCES: [string, RegExp][] = [
 	]),
 	['crates/link/src/commands.rs', /"([^"\n]*l'[^"\n]*)"/g],
 	['crates/matter/src/controller.rs', /ok_or\("([^"]+)"\)/g],
+	['crates/server/src/esphome.rs', SENTENCES],
+	['crates/esphome/src/controller.rs', /(?:ok_or|Err)\("([^"]+)"\)/g],
 	['crates/zigbee/src/bridge.rs', /ok_or\("([^"]+)"\)/g]
 ];
 
@@ -64,7 +66,7 @@ describe('les messages du serveur', () => {
 	});
 
 	it('traduit les fiches des extensions livrées', () => {
-		for (const name of ['automation', 'energy', 'history', 'matter', 'zigbee']) {
+		for (const name of ['automation', 'energy', 'esphome', 'history', 'matter', 'zigbee']) {
 			const { description } = JSON.parse(read(`extensions/${name}/manifest.json`));
 			expect(english(description), name).not.toBe(description);
 		}

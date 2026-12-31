@@ -67,6 +67,9 @@
 	/* Du blanc chaud au blanc froid */
 	--white-warm: #ffb45c;
 	--white-cool: #cfe4ff;
+	/* Les vraies couleurs d'une lampe : elles ne suivent pas le thème */
+	--lamp-white: #ffffff;
+	--lamp-hues: linear-gradient(in hsl longer hue to right, hsl(0 100% 50%), hsl(359 100% 50%));
 	--action: light-dark(var(--on-light), var(--light));
 	--on-action: light-dark(#ffffff, var(--on-light));
 

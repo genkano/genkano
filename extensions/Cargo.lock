@@ -53,6 +53,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
+name = "esphome"
+version = "0.1.0"
+dependencies = [
+ "rusty-home-esphome",
+ "rusty-home-kit",
+ "rusty-home-link",
+ "rusty-home-model",
+]
+
+[[package]]
 name = "foldhash"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -257,6 +267,16 @@ dependencies = [
  "serde",
  "sunrise",
  "thiserror",
+]
+
+[[package]]
+name = "rusty-home-esphome"
+version = "0.1.2"
+dependencies = [
+ "rusty-home-link",
+ "rusty-home-model",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

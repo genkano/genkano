@@ -53,7 +53,7 @@
 				inside: ['/automatisation/', '/scene/', '/trace/']
 			},
 			admin &&
-				Boolean(live.network || live.matter) && {
+				Boolean(live.network || live.matter || live.esphome) && {
 					href: '/appareils/',
 					name: t('Appareils'),
 					icon: 'device',

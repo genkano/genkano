@@ -36,7 +36,7 @@ jobs:
       - name: Compiler les extensions
         run: >
           cargo build --release --locked --target wasm32-wasip2 --manifest-path extensions/Cargo.toml
-          -p automation -p energy -p heat-shield -p history -p matter -p window-heating -p zigbee
+          -p automation -p energy -p esphome -p heat-shield -p history -p matter -p window-heating -p zigbee
       - name: Lire le magasin publié
         run: |
           mkdir publie

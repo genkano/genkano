@@ -17,8 +17,18 @@ Dans « Appareils » :
 
 - **Zigbee** : « Ajouter un appareil » ouvre le réseau pendant 4 minutes. Mettre l'appareil en mode d'association, souvent en gardant son bouton appuyé. Il apparaît dès qu'il entre, puis se renomme.
 - **Matter** : saisir le code de l'appareil, 11 ou 21 chiffres à côté du logo Matter, ou un texte qui commence par `MT:`. Garder l'appareil allumé, cela peut prendre 3 minutes.
+- **ESPHome** : chercher l'appareil sur le réseau ou écrire son adresse, comme `192.168.1.40` ou `ecran-salon.local`, puis sa clé de chiffrement s'il en a une. Elle est dans son fichier ESPHome, sous `api`, puis `encryption`. Lampes, prises, volets, chauffages, serrures et capteurs sont reconnus. Son nom se change dans ce fichier, pas ici.
 
 Cet écran signale aussi un appareil muet, une pile faible ou une liaison fragile.
+
+### Un écran ESPHome qui commande la maison
+
+Un écran ou un bouton ESPHome fait pour Home Assistant marche aussi ici, sans changer son programme, s'il passe par l'API d'ESPHome (`homeassistant.action`, `platform: homeassistant`). Il demande des noms, comme `light.salon` ou `switch.bureau`. Rusty Home les montre sous l'appareil, dans « Appareils » : choisir pour chacun la lampe ou la prise à montrer et à commander.
+
+- Tant que rien n'est choisi, l'écran ne voit et ne commande rien.
+- Un nom peut n'apparaître qu'au premier appui sur son bouton.
+- Un écran peut montrer une serrure, jamais l'ouvrir.
+- Un écran programmé pour MQTT, ou sans ESPHome, ne passe pas par ici.
 
 ## Dessiner le plan
 
@@ -73,7 +83,7 @@ Si le navigateur accepte le certificat du serveur, Rusty Home s'ajoute à l'écr
 
 ## Extensions
 
-Un administrateur ouvre le magasin depuis « Extensions », installe une extension, lit ce qu'elle demande, puis choisit ses appareils. Il peut aussi en installer une depuis un fichier. Elle ne voit et ne commande rien d'autre. Zigbee, Matter, les automatisations, l'énergie et l'historique sont des extensions livrées : on peut les arrêter, pas les retirer.
+Un administrateur ouvre le magasin depuis « Extensions », installe une extension, lit ce qu'elle demande, puis choisit ses appareils. Il peut aussi en installer une depuis un fichier. Elle ne voit et ne commande rien d'autre. Zigbee, Matter, ESPHome, les automatisations, l'énergie et l'historique sont des extensions livrées : on peut les arrêter, pas les retirer.
 
 Quand le magasin a une nouvelle version, le menu porte une pastille et l'extension montre « Mettre à jour ». Une mise à jour garde l'accord donné ; si elle demande une permission de plus, elle attend un nouvel accord. Une extension livrée se met à jour de la même façon, sans attendre une nouvelle version de Rusty Home, et « Revenir à la version livrée » annule ce changement.
 

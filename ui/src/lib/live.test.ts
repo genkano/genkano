@@ -20,6 +20,7 @@ function lampHome(): LiveHome {
 		actions: {},
 		network: null,
 		matter: null,
+		esphome: null,
 		theme: ORIGINAL,
 		cards: [],
 		screens: [],
@@ -84,6 +85,12 @@ describe('état en direct', () => {
 		expect(reachable(live)).toBe(true);
 		apply(live, { type: 'offline', offline: ['zigbee', 'matter'] });
 		expect(reachable(live)).toBe(false);
+		// Une maison sans appareil ESPHome n'a rien de plus à joindre.
+		apply(live, { type: 'esphome', esphome: { nodes: [] } });
+		expect(reachable(live)).toBe(false);
+		apply(live, { type: 'esphome', esphome: { nodes } });
+		expect(reachable(live)).toBe(true);
+		expect(membersOf(live).at(-1)?.key).toBe('esphome/1');
 	});
 
 	it('compte le temps d’ouverture du réseau avec l’horloge du navigateur', () => {
@@ -118,7 +125,14 @@ describe('état en direct', () => {
 	it('oublie les commandes en attente après une reconnexion', () => {
 		const live = lampHome();
 		command(live, 1, { status: 'sent' });
-		apply(live, { type: 'snapshot', ...lampHome(), network: null, matter: null, theme: ORIGINAL });
+		apply(live, {
+			type: 'snapshot',
+			...lampHome(),
+			network: null,
+			matter: null,
+			esphome: null,
+			theme: ORIGINAL
+		});
 		expect(live.pending).toEqual({});
 	});
 

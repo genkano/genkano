@@ -99,6 +99,8 @@ fn matches(expected: State, reported: State) -> bool {
         (State::CoverPosition(expected), State::CoverPosition(reported)) => {
             expected.get().abs_diff(reported.get()) <= COVER_TOLERANCE
         }
+        // Un appareil arrondit la couleur à sa façon.
+        (State::Color(expected), State::Color(reported)) => expected.is_near(reported),
         _ => expected == reported,
     }
 }

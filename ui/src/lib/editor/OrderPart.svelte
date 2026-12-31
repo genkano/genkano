@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { t } from '#lib/i18n/index.ts';
-	import { commandKey, commandNumber, commandsOf } from '#lib/automation.ts';
+	import { colorsFor, commandKey, commandNumber, commandsOf } from '#lib/automation.ts';
+	import { colorKey } from '#lib/color.ts';
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import type { Command, Device, Order } from '#lib/model.ts';
 	import DeviceWord from './DeviceWord.svelte';
@@ -14,6 +15,9 @@
 	const device = $derived(connection.live.home.devices.find(({ id }) => id === order.device));
 	const choices = $derived(device ? commandsOf(device) : []);
 	const number = $derived(commandNumber(order));
+
+	const color = $derived(order.command === 'set_color' ? order.value : undefined);
+	const colors = $derived(color ? colorsFor(color) : []);
 
 	const send = (command: Command, id = order.device) => onchange({ device: id, ...command });
 
@@ -49,5 +53,17 @@
 		{...number}
 		thermostat={device?.thermostat}
 		onchange={(value) => send({ command: order.command, value } as Command)}
+	/>
+{/if}
+{#if color}
+	{t('à')}
+	<Word
+		label={t('Couleur')}
+		value={colorKey(color)}
+		options={colors}
+		onchange={(key) => {
+			const next = colors.find(({ value }) => value === key);
+			if (next) send({ command: 'set_color', value: next.color });
+		}}
 	/>
 {/if}

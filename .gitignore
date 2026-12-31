@@ -4,3 +4,4 @@ target/
 rusty-home.pem
 *.key
 *.cache/
+.esphome/

@@ -14,6 +14,7 @@ impl From<model::Capability> for types::Capability {
             C::Power => Self::Power,
             C::Brightness => Self::Brightness,
             C::ColorTemperature => Self::ColorTemperature,
+            C::Color => Self::Color,
             C::CoverPosition => Self::CoverPosition,
             C::TargetTemperature => Self::TargetTemperature,
             C::HeatingMode => Self::HeatingMode,
@@ -54,6 +55,20 @@ impl From<types::Heating> for model::HeatingMode {
     }
 }
 
+impl From<model::Color> for types::Color {
+    fn from(color: model::Color) -> Self {
+        Self { hue: color.hue.get(), saturation: color.saturation.get() }
+    }
+}
+
+impl TryFrom<types::Color> for model::Color {
+    type Error = OutOfRange;
+
+    fn try_from(types::Color { hue, saturation }: types::Color) -> Result<Self, OutOfRange> {
+        Ok(Self { hue: model::Hue::new(hue)?, saturation: model::Percent::new(saturation)? })
+    }
+}
+
 impl From<model::State> for types::State {
     fn from(state: model::State) -> Self {
         use model::State as S;
@@ -61,6 +76,7 @@ impl From<model::State> for types::State {
             S::Power(on) => Self::Power(on),
             S::Brightness(level) => Self::Brightness(level.get()),
             S::ColorTemperature(mired) => Self::ColorTemperature(mired.get()),
+            S::Color(color) => Self::Color(color.into()),
             S::CoverPosition(open) => Self::CoverPosition(open.get()),
             S::TargetTemperature(target) => Self::TargetTemperature(target.get()),
             S::HeatingMode(mode) => Self::HeatingMode(mode.into()),
@@ -91,6 +107,7 @@ impl TryFrom<types::Command> for model::Command {
             C::SetPower(on) => Self::SetPower(on),
             C::SetBrightness(level) => Self::SetBrightness(model::Percent::new(level)?),
             C::SetColorTemperature(mired) => Self::SetColorTemperature(model::Mired::new(mired)?),
+            C::SetColor(color) => Self::SetColor(color.try_into()?),
             C::SetCoverPosition(open) => Self::SetCoverPosition(model::Percent::new(open)?),
             C::SetTargetTemperature(target) => Self::SetTargetTemperature(model::Celsius::new(target)?),
             C::SetHeatingMode(mode) => Self::SetHeatingMode(mode.into()),
@@ -106,6 +123,7 @@ impl From<types::Capability> for model::Capability {
             C::Power => Self::Power,
             C::Brightness => Self::Brightness,
             C::ColorTemperature => Self::ColorTemperature,
+            C::Color => Self::Color,
             C::CoverPosition => Self::CoverPosition,
             C::TargetTemperature => Self::TargetTemperature,
             C::HeatingMode => Self::HeatingMode,
@@ -135,6 +153,7 @@ impl TryFrom<types::State> for model::State {
             S::Power(on) => Self::Power(on),
             S::Brightness(level) => Self::Brightness(model::Percent::new(level)?),
             S::ColorTemperature(mired) => Self::ColorTemperature(model::Mired::new(mired)?),
+            S::Color(color) => Self::Color(color.try_into()?),
             S::CoverPosition(open) => Self::CoverPosition(model::Percent::new(open)?),
             S::TargetTemperature(target) => Self::TargetTemperature(model::Celsius::new(target)?),
             S::HeatingMode(mode) => Self::HeatingMode(mode.into()),
@@ -162,6 +181,7 @@ impl From<model::Command> for types::Command {
             C::SetPower(on) => Self::SetPower(on),
             C::SetBrightness(level) => Self::SetBrightness(level.get()),
             C::SetColorTemperature(mired) => Self::SetColorTemperature(mired.get()),
+            C::SetColor(color) => Self::SetColor(color.into()),
             C::SetCoverPosition(open) => Self::SetCoverPosition(open.get()),
             C::SetTargetTemperature(target) => Self::SetTargetTemperature(target.get()),
             C::SetHeatingMode(mode) => Self::SetHeatingMode(mode.into()),
@@ -177,6 +197,9 @@ impl From<link::Request> for types::Wish {
             link::Request::Add(code) => Self::Add(code.as_str().to_owned()),
             link::Request::Rename { address, name } => Self::Rename(types::Renaming { address, name }),
             link::Request::Remove { address, force } => Self::Remove(types::Removal { address, force }),
+            link::Request::Link { address, name, device } => {
+                Self::Link(types::Linking { address, name, device: device.map(Into::into) })
+            }
         }
     }
 }
@@ -189,6 +212,7 @@ impl From<provider::Failure> for link::RequestError {
             provider::Failure::InvalidName => Self::InvalidName,
             provider::Failure::NameTaken => Self::NameTaken,
             provider::Failure::InvalidCode => Self::InvalidCode,
+            provider::Failure::UnknownDevice => Self::UnknownDevice,
             provider::Failure::Refused => Self::Refused,
             provider::Failure::NoAnswer => Self::NoAnswer,
         }

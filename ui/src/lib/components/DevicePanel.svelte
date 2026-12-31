@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { t } from '#lib/i18n/index.ts';
 	import type { Connection } from '#lib/connection.svelte.ts';
+	import { colorName } from '#lib/color.ts';
 	import { describe, MODES } from '#lib/format.ts';
-	import { heatingModeOf, isOn, numberOf, switchOf } from '#lib/live.ts';
+	import { colorOf, heatingModeOf, isOn, numberOf, switchOf } from '#lib/live.ts';
 	import type { Capability, Device } from '#lib/model.ts';
 	import { Setting } from '#lib/setting.svelte.ts';
 	import Button from './Button.svelte';
@@ -47,6 +48,28 @@
 			connection.send(device.id, {
 				command: 'set_color_temperature',
 				value: Math.round(1_000_000 / value)
+			}),
+		mode: 'live'
+	});
+	const color = $derived(colorOf(live, device.id) ?? { hue: 0, saturation: 0 });
+	const hue = new Setting({
+		reported: () => color.hue,
+		busy,
+		// Changer la teinte d'une lampe blanche doit se voir.
+		send: (value) =>
+			connection.send(device.id, {
+				command: 'set_color',
+				value: { hue: value, saturation: strength.value || 100 }
+			}),
+		mode: 'live'
+	});
+	const strength = new Setting({
+		reported: () => color.saturation,
+		busy,
+		send: (value) =>
+			connection.send(device.id, {
+				command: 'set_color',
+				value: { hue: hue.value, saturation: value }
 			}),
 		mode: 'live'
 	});
@@ -115,6 +138,27 @@
 			tint="white"
 			{disabled}
 			onchange={(value) => white.set(value)}
+		/>
+	{/if}
+
+	{#if has('color')}
+		<Slider
+			label={t('Couleur')}
+			value={hue.value}
+			max={359}
+			text={colorName({ hue: hue.value, saturation: strength.value })}
+			tint="lamp-hue"
+			{disabled}
+			onchange={(value) => hue.set(value)}
+		/>
+		<Slider
+			label={t('Intensité de la couleur')}
+			value={strength.value}
+			text={t('{value} %', { value: strength.value })}
+			tint="lamp-strength"
+			hue={hue.value}
+			{disabled}
+			onchange={(value) => strength.set(value)}
 		/>
 	{/if}
 

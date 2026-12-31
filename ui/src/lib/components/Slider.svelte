@@ -17,7 +17,9 @@
 		step?: number;
 		disabled?: boolean;
 		/** `level` remplit la barre. Les autres montrent les couleurs à choisir. */
-		tint?: 'level' | 'white' | 'hue' | 'light' | 'strength';
+		tint?: 'level' | 'white' | 'hue' | 'light' | 'strength' | 'lamp-hue' | 'lamp-strength';
+		/** La teinte que `lamp-strength` rend plus ou moins vive, en degrés. */
+		hue?: number;
 		onchange: (value: number) => void;
 	}
 
@@ -30,11 +32,12 @@
 		step = 1,
 		disabled = false,
 		tint = 'level',
+		hue = 0,
 		onchange
 	}: Props = $props();
 </script>
 
-<div class={['setting', tint]}>
+<div class={['setting', tint]} style:--lamp-hue={hue}>
 	<span class="label" aria-hidden="true">{label}</span>
 	<output aria-hidden="true">{text}</output>
 	<Slider
@@ -124,6 +127,14 @@
 
 	.strength :global(.track) {
 		background: var(--strengths);
+	}
+
+	.lamp-hue :global(.track) {
+		background: var(--lamp-hues);
+	}
+
+	.lamp-strength :global(.track) {
+		background: linear-gradient(to right, var(--lamp-white), hsl(var(--lamp-hue) 100% 50%));
 	}
 
 	.setting :global(.thumb) {

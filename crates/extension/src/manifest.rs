@@ -102,6 +102,8 @@ pub struct Permissions {
     history: bool,
     /// Absent des accords donnés avant l'interface 0.8.
     automation: bool,
+    /// Absent des accords donnés avant l'interface 0.9.
+    esphome: bool,
 }
 
 #[derive(Deserialize)]
@@ -125,13 +127,15 @@ struct RawPermissions {
     history: bool,
     #[serde(default)]
     automation: bool,
+    #[serde(default)]
+    esphome: bool,
 }
 
 impl TryFrom<RawPermissions> for Permissions {
     type Error = InvalidManifest;
 
     fn try_from(raw: RawPermissions) -> Result<Self, InvalidManifest> {
-        let RawPermissions { read, control, network, place, mqtt, provide, matter, history, automation } = raw;
+        let RawPermissions { read, control, network, place, mqtt, provide, matter, history, automation, esphome } = raw;
         if network.len() > MAX_ADDRESSES {
             return Err(InvalidManifest::TooManyAddresses);
         }
@@ -140,7 +144,7 @@ impl TryFrom<RawPermissions> for Permissions {
         }
         match control.iter().find(|capability| !controllable(**capability)) {
             Some(&capability) => Err(InvalidManifest::NotControllable(capability)),
-            None => Ok(Self { read, control, network, place, mqtt, provide, matter, history, automation }),
+            None => Ok(Self { read, control, network, place, mqtt, provide, matter, history, automation, esphome }),
         }
     }
 }
@@ -152,6 +156,7 @@ fn controllable(capability: Capability) -> bool {
         C::Power
         | C::Brightness
         | C::ColorTemperature
+        | C::Color
         | C::CoverPosition
         | C::TargetTemperature
         | C::HeatingMode
@@ -217,6 +222,11 @@ impl Permissions {
         self.automation
     }
 
+    /// Le droit de parler aux appareils ESPHome de la maison.
+    pub fn esphome(&self) -> bool {
+        self.esphome
+    }
+
     /// Tout ce qui est demandé ici est déjà permis par `other`.
     pub fn within(&self, other: &Self) -> bool {
         self.place <= other.place
@@ -224,6 +234,7 @@ impl Permissions {
             && self.matter <= other.matter
             && self.history <= other.history
             && self.automation <= other.automation
+            && self.esphome <= other.esphome
             && self.mqtt.is_subset(&other.mqtt)
             && self.read.is_subset(&other.read)
             && self.control.is_subset(&other.control)

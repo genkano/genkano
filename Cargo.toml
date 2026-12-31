@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/automation", "crates/extension", "crates/link", "crates/matter", "crates/model", "crates/server", "crates/sim", "crates/zigbee"]
+members = ["crates/automation", "crates/esphome", "crates/extension", "crates/link", "crates/matter", "crates/model", "crates/server", "crates/sim", "crates/zigbee"]
 # Compilées en WebAssembly, avec leurs propres outils.
 exclude = ["crates/extension/tests/guest", "extensions"]
 
@@ -13,6 +13,7 @@ publish = false
 
 [workspace.dependencies]
 argon2 = "0.6"
+base64 = "0.23"
 axum = { version = "0.8", default-features = false, features = ["http1", "query", "tokio", "ws"] }
 axum-server = { version = "0.9", features = ["tls-rustls-ring"] }
 chrono = { version = "0.4", default-features = false }
@@ -20,9 +21,11 @@ getrandom = "0.4"
 jiff = { version = "1.1", default-features = false, features = ["serde", "std", "tz-system", "tzdb-bundle-always", "tzdb-zoneinfo"] }
 ring = "0.17"
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
+mdns-sd = { version = "0.23", default-features = false, features = ["async"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 rusty-home-extension = { path = "crates/extension" }
 rusty-home-automation = { path = "crates/automation" }
+rusty-home-esphome = { path = "crates/esphome" }
 rusty-home-link = { path = "crates/link" }
 rusty-home-model = { path = "crates/model" }
 rusty-home-sim = { path = "crates/sim" }
@@ -33,6 +36,7 @@ rumqttc = { version = "0.25", default-features = false }
 rustls-pki-types = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+snow = { version = "0.10", default-features = false, features = ["std", "use-chacha20poly1305", "use-curve25519", "use-getrandom", "use-sha2"] }
 sha2 = "0.11"
 sunrise = "3"
 thiserror = "2"

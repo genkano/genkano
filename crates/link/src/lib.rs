@@ -13,7 +13,7 @@ use std::fmt;
 pub use code::Code;
 pub use commands::Commands;
 pub use network::{Network, Request};
-pub use node::{Health, Node, Progress};
+pub use node::{Call, Health, Node, Progress};
 use rusty_home_model::{Device, Event};
 
 /// Un changement venu d'une connexion.
@@ -42,6 +42,8 @@ pub enum RequestError {
     NameTaken,
     /// Ce n'est pas un code d'association.
     InvalidCode,
+    /// Aucun appareil de la maison ne porte cet identifiant.
+    UnknownDevice,
     /// La demande a été refusée.
     Refused,
     /// Aucune réponse n'est arrivée à temps.

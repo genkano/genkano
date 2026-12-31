@@ -8,6 +8,7 @@ mod cards;
 mod catalog;
 mod clock;
 mod convert;
+mod esphome;
 mod kept;
 mod manifest;
 mod matter;
@@ -26,6 +27,10 @@ mod interface {
 
 pub use cards::{Card, CardId};
 pub use catalog::{INTERFACE, InvalidOffer, Offer, Version, offers, publish};
+pub use esphome::{
+    ESPHOME_PORT, EsphomeBoard, EsphomeBoards, EsphomeError, EsphomeFound, EsphomeIdentity, EsphomeKey, InvalidKey,
+    MAX_BOARDS, esphome_found, esphome_identity,
+};
 pub use kept::{Kept, compile};
 pub use manifest::{Devices, ExtensionId, Grant, InvalidManifest, Manifest, Permissions, Screen, ScreenIcon};
 pub use matter::MatterServer;

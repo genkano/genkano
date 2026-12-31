@@ -6,7 +6,7 @@ use std::num::NonZeroU16;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use rusty_home_link::{Closed, Commands, Health, Network, Node, Request, RequestError, Update};
+use rusty_home_link::{Call, Closed, Commands, Health, Network, Node, Request, RequestError, Update};
 use rusty_home_model::{
     Celsius, Command, CommandId, Device, DeviceId, DeviceStates, Event, EventKind, Percent, State, Thermostat,
 };
@@ -19,6 +19,8 @@ use crate::supervisor::Incoming;
 
 const MAX_DEVICES: usize = 2_000;
 const MAX_ACTIONS: usize = 200;
+/// Les noms qu'un appareil physique peut appeler.
+const MAX_CALLS: usize = 200;
 const MAX_TEXT: usize = 200;
 /// Le temps laissé à l'extension pour envoyer une commande.
 const ORDER_MS: u64 = 10_000;
@@ -233,10 +235,17 @@ impl Provider {
         }
         let node = |node: provider::Node| {
             let texts = [&node.address, &node.name].into_iter().chain(&node.product);
-            if texts.into_iter().any(|text| text.len() > MAX_TEXT) || node.devices.len() > MAX_ACTIONS {
+            let texts = texts.chain(node.calls.iter().map(|call| &call.name));
+            let too_many = node.devices.len() > MAX_ACTIONS || node.calls.len() > MAX_CALLS;
+            if too_many || texts.into_iter().any(|text| text.len() > MAX_TEXT) {
                 return Err(Refusal::TooMany);
             }
             let devices: Option<_> = node.devices.iter().map(|device| self.id(device)).collect();
+            // L'appareil choisi peut venir d'une autre extension : son identifiant est entier.
+            let calls = node.calls.into_iter().map(|provider::Call { name, device }| {
+                let device = device.map(DeviceId::new).transpose().map_err(|_| Refusal::Invalid)?;
+                Ok(Call { name, device })
+            });
             let battery = node.health.battery.map(Percent::new).transpose().map_err(|_| Refusal::Invalid)?;
             Ok(Node {
                 address: node.address,
@@ -251,6 +260,7 @@ impl Provider {
                     weak_battery: node.health.weak_battery,
                     weak_link: node.health.weak_link,
                 },
+                calls: calls.collect::<Result<_, _>>()?,
             })
         };
         let nodes = network.nodes.into_iter().map(node).collect::<Result<_, _>>()?;

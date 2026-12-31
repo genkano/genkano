@@ -5,10 +5,11 @@ use std::num::NonZeroU16;
 
 use rusty_home_link::{Health, Node, Progress};
 use rusty_home_model::{
-    Capability, Celsius, Command, Device, DeviceId, HeatingMode, Lux, Mired, Percent, State, Thermostat, Watts,
+    Capability, Celsius, Color, Command, Device, DeviceId, HeatingMode, Hue, Lux, Mired, Percent, State, Thermostat,
+    Watts,
 };
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 /// Droits d'une propriété, en bits.
 const PUBLISHED: u8 = 0b001;
@@ -103,6 +104,7 @@ enum Format {
     Binary { on: Value, off: Value },
     Number { min: f64, max: f64, step: f64 },
     Choice(Vec<String>),
+    Color,
 }
 
 impl Announced {
@@ -124,6 +126,7 @@ impl Announced {
             },
             devices: units.iter().map(|unit| unit.device.id.clone()).collect(),
             health: Health::default(),
+            calls: Vec::new(),
         })
     }
 
@@ -223,6 +226,8 @@ fn channel(group: &str, expose: &Expose) -> Option<(Capability, Channel)> {
         ("light" | "switch", "state") => Capability::Power,
         ("light", "brightness") => Capability::Brightness,
         ("light", "color_temp") => Capability::ColorTemperature,
+        // Zigbee2MQTT convertit lui-même la teinte pour une lampe qui compte autrement.
+        ("light", "color_hs" | "color_xy") => Capability::Color,
         ("cover", "position") => Capability::CoverPosition,
         ("lock", "state") => Capability::Lock,
         ("lock", "lock_state") => Capability::LockJammed,
@@ -264,6 +269,7 @@ fn channel(group: &str, expose: &Expose) -> Option<(Capability, Channel)> {
             }
             Format::Choice(values)
         }
+        "composite" if capability == Capability::Color => Format::Color,
         _ => return None,
     };
     let readable = expose.access & READABLE != 0;
@@ -275,6 +281,7 @@ fn is_command(capability: Capability) -> bool {
         Capability::Power
         | Capability::Brightness
         | Capability::ColorTemperature
+        | Capability::Color
         | Capability::CoverPosition
         | Capability::TargetTemperature
         | Capability::HeatingMode
@@ -317,6 +324,7 @@ impl Channel {
                     _ => None,
                 };
             }
+            Format::Color => return color(value).map(State::Color),
             Format::Number { min, max, .. } => (*min, *max),
             Format::Choice(_) => {
                 let choice = value.as_str()?;
@@ -363,6 +371,9 @@ impl Channel {
                 let name = heating_mode_name(mode);
                 return values.iter().any(|value| value == name).then(|| name.into());
             }
+            (Format::Color, Command::SetColor(Color { hue, saturation })) => {
+                return Some(json!({"hue": hue.get(), "saturation": saturation.get()}));
+            }
             (Format::Number { max, .. }, Command::SetBrightness(level)) => {
                 return Some(rounded(f64::from(level.get()) / 100.0 * max).into());
             }
@@ -379,6 +390,29 @@ impl Channel {
     }
 }
 
+/// La couleur publiée. Une lampe qui ne donne que ses coordonnées dans l'espace
+/// CIE 1931 est convertie, avec les couleurs primaires de sRGB.
+fn color(value: &Value) -> Option<Color> {
+    let part = |name: &str| value.get(name)?.as_f64();
+    if let (Some(hue), Some(saturation)) = (part("hue"), part("saturation")) {
+        let hue = Hue::try_from(rounded(hue).rem_euclid(360)).ok()?;
+        return Some(Color { hue, saturation: Percent::try_from(rounded(saturation)).ok()? });
+    }
+    let (x, y) = (part("x")?, part("y")?);
+    if y <= 0.0 {
+        return None;
+    }
+    let (x, z) = (x / y, (1.0 - x - y) / y);
+    let linear =
+        [3.2406 * x - 1.5372 - 0.4986 * z, -0.9689 * x + 1.8758 + 0.0415 * z, 0.0557 * x - 0.2040 + 1.0570 * z]
+            .map(|part| part.max(0.0));
+    let most = linear.iter().copied().fold(0.0, f64::max);
+    Color::from_rgb(linear.map(|part| {
+        let part = part / most;
+        if part <= 0.003_130_8 { part * 12.92 } else { 1.055 * part.powf(1.0 / 2.4) - 0.055 }
+    }))
+}
+
 /// L'entier le plus proche.
 fn rounded(number: f64) -> i64 {
     // La conversion sature aux bornes de `i64`, elle ne déborde pas.
@@ -387,8 +421,6 @@ fn rounded(number: f64) -> i64 {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::*;
 
     fn units(name: &str) -> Vec<Unit> {
@@ -435,6 +467,32 @@ mod tests {
         assert_eq!(channel.decode(Capability::Contact, &json!(false)), Some(State::Contact(true)));
         assert_eq!(channel.decode(Capability::Contact, &json!(true)), Some(State::Contact(false)));
         assert_eq!(channel.decode(Capability::Contact, &Value::Null), None);
+    }
+
+    #[test]
+    fn colors_are_read_both_ways() {
+        let exposes = json!([{"type": "light", "features": [
+            {"type": "binary", "name": "state", "property": "state", "access": 7, "value_on": "ON", "value_off": "OFF"},
+            {"type": "composite", "name": "color_xy", "property": "color", "access": 7},
+        ]}]);
+        let device = json!({"ieee_address": "0x01", "friendly_name": "ruban", "type": "Router", "supported": true,
+            "interview_completed": true, "interview_state": "SUCCESSFUL",
+            "definition": {"vendor": "V", "model": "M", "exposes": exposes}});
+        let units = serde_json::from_value::<Announced>(device).unwrap().units();
+        let channel = &units[0].channels[&Capability::Color];
+        let color =
+            |hue, saturation| Color { hue: Hue::new(hue).unwrap(), saturation: Percent::new(saturation).unwrap() };
+        assert_eq!(channel.encode(Command::SetColor(color(240, 100))), Some(json!({"hue": 240, "saturation": 100})));
+        let read = |value| channel.decode(Capability::Color, &value);
+        assert_eq!(read(json!({"hue": 360, "saturation": 80, "x": 0.1})), Some(State::Color(color(0, 80))));
+        // Les coins de sRGB, comme une lampe les donne.
+        for (x, y, hue) in [(0.64, 0.33, 0), (0.30, 0.60, 120), (0.15, 0.06, 240)] {
+            let Some(State::Color(found)) = read(json!({"x": x, "y": y})) else { panic!() };
+            assert!(found.is_near(color(hue, 100)), "{found:?}");
+        }
+        for wrong in [json!({}), json!({"x": 0.3, "y": 0}), json!("rouge"), json!({"hue": 10, "saturation": 400})] {
+            assert_eq!(read(wrong), None);
+        }
     }
 
     #[test]

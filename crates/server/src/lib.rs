@@ -6,6 +6,7 @@ mod automations;
 mod backups;
 mod boards;
 mod energy;
+mod esphome;
 mod extensions;
 mod history;
 mod hub;

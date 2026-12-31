@@ -7,9 +7,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
 use rusty_home_extension::{
-    Author, Broker, Card, CardId, Courier, Devices, Extension, ExtensionId, Failure, Gathered, Grant, Health,
-    HistoryError, House, Kept, LoadError, Manifest, MatterServer, Measure, Offer, Permissions, Program, Refusal, Rules,
-    Runtime, Screen, SeenDevice, SeenRoom, Setup, Used, Version, Visitor,
+    Author, Broker, Card, CardId, Courier, Devices, EsphomeBoards, Extension, ExtensionId, Failure, Gathered, Grant,
+    Health, HistoryError, House, Kept, LoadError, Manifest, MatterServer, Measure, Offer, Permissions, Program,
+    Refusal, Rules, Runtime, Screen, SeenDevice, SeenRoom, Setup, Used, Version, Visitor,
 };
 use rusty_home_link::Update;
 use rusty_home_model::{Capability, Command, Device, DeviceId, DeviceStates, Event};
@@ -25,11 +25,12 @@ use crate::store::{Store, StoreError};
 
 const MAX_EXTENSIONS: usize = 30;
 /// Les extensions livrées, avec ce qu'elles relient. Aucune autre ne peut prendre leur nom.
-const SHIPPED: [(&str, Option<Source>); 5] = [
+const SHIPPED: [(&str, Option<Source>); 6] = [
     // En premier : elle doit voir arriver les appareils.
     ("automation", None),
     ("zigbee", Some(Source::Zigbee)),
     ("matter", Some(Source::Matter)),
+    ("esphome", Some(Source::Esphome)),
     ("energy", None),
     ("history", None),
 ];
@@ -235,16 +236,20 @@ pub(crate) struct Extensions {
     /// Annonce que des cartes ont changé.
     cards: watch::Sender<()>,
     site: Site,
+    /// Les appareils ESPHome, et où les joindre.
+    pub(crate) boards: watch::Sender<EsphomeBoards>,
     /// Les dernières offres lues dans le magasin.
     offers: Mutex<Option<Vec<Offer>>>,
 }
 
 impl Site {
     /// La maison utilise ce que cette extension livrée relie.
-    fn uses(&self, source: Option<&Source>) -> bool {
+    fn uses(&self, source: Option<&Source>, boards: &EsphomeBoards) -> bool {
         match source {
             Some(Source::Zigbee) => self.broker.is_some(),
             Some(Source::Matter) => self.matter.is_some(),
+            // Elle ne démarre qu'avec un premier appareil.
+            Some(Source::Esphome) => !boards.is_empty(),
             // Un essai sans dossier n'a pas d'extension livrée.
             Some(Source::Extension(_)) | None => !self.shipped.as_os_str().is_empty(),
         }
@@ -268,8 +273,8 @@ impl From<&ExtensionId> for Source {
 }
 
 impl Extensions {
-    pub(crate) fn new(site: Site) -> Self {
-        Self { site, ..Self::default() }
+    pub(crate) fn new(site: Site, boards: EsphomeBoards) -> Self {
+        Self { site, boards: watch::Sender::new(boards), ..Self::default() }
     }
 
     /// De quoi commander les appareils d'une extension en marche.
@@ -478,11 +483,40 @@ impl Hub {
         Ok(())
     }
 
+    /// Démarre l'extension ESPHome avec le premier appareil : une maison sans
+    /// ESPHome n'en paie rien.
+    pub(crate) async fn start_esphome(self: &Arc<Self>) -> Result<(), ExtensionRefused> {
+        const NAME: &str = "esphome";
+        let _changing = self.extensions.changing.lock().await;
+        if self.extensions.all().keys().any(|known| known.as_str() == NAME) {
+            return Ok(());
+        }
+        let stored = self.store().extensions().await?;
+        start_shipped(self, NAME, &stored).await.map_err(|reason| {
+            tracing::error!(extension = NAME, reason, "extension livrée absente");
+            ExtensionRefused::Missing
+        })
+    }
+
     /// Garde la mémoire d'une extension sur le disque, jusqu'à son retrait.
     fn remember(&self, id: &ExtensionId, data: Vec<u8>) -> Memory {
         let (memory, changed) = watch::channel(data);
         tokio::spawn(save_memory(Arc::clone(self.store()), id.clone(), changed));
         Arc::new(memory)
+    }
+
+    /// Écrit tout de suite la mémoire d'une extension : un choix confirmé à une
+    /// personne ne se perd pas dans une coupure.
+    pub(crate) async fn keep_memory(&self, source: &Source) -> Result<(), StoreError> {
+        let known = {
+            let all = self.extensions.all();
+            let found = all.iter().find(|(id, _)| Source::from(*id) == *source);
+            found.map(|(id, installed)| (id.clone(), installed.standing.memory.borrow().clone()))
+        };
+        match known {
+            Some((id, data)) => self.store().save_memory(&id, data).await,
+            None => Ok(()),
+        }
     }
 
     /// Arrête une extension, et l'oublie jusqu'à son prochain démarrage.
@@ -519,7 +553,14 @@ impl Hub {
             let prefix = if is_shipped(id.as_str()) { String::new() } else { format!("{}:", id.as_str()) };
             let Site { broker, matter, .. } = &self.extensions.site;
             let rules: Arc<dyn Rules> = Arc::new(Seat(Arc::downgrade(self)));
-            let setup = Setup { grant, broker: broker.clone(), matter: matter.clone(), rules: Some(rules), prefix };
+            let setup = Setup {
+                grant,
+                broker: broker.clone(),
+                matter: matter.clone(),
+                esphome: Some(self.extensions.boards.subscribe()),
+                rules: Some(rules),
+                prefix,
+            };
             Extension::spawn(runtime, program.clone(), setup, house)
         });
         let installed = Installed { program, standing, cards, running };
@@ -552,7 +593,8 @@ pub(crate) async fn start_extensions(hub: Weak<Hub>) {
         Ok(stored) => stored,
         Err(error) => return tracing::error!(%error, "extensions illisibles, aucune ne démarre"),
     };
-    for (name, _) in SHIPPED.iter().filter(|(_, source)| hub.extensions.site.uses(source.as_ref())) {
+    let boards = EsphomeBoards::clone(&hub.extensions.boards.borrow());
+    for (name, _) in SHIPPED.iter().filter(|(_, source)| hub.extensions.site.uses(source.as_ref(), &boards)) {
         if let Err(reason) = start_shipped(&hub, name, &stored).await {
             tracing::error!(extension = name, reason, "extension livrée absente");
         }
@@ -1066,7 +1108,7 @@ mod tests {
 
         // Une version du magasin illisible, après un retour en arrière, laisse celle livrée.
         let mut broken = next(&read("energy"));
-        let at = broken.windows(5).position(|part| part == b"0.8.0").unwrap();
+        let at = broken.windows(5).position(|part| part == b"0.9.0").unwrap();
         broken[at..at + 5].copy_from_slice(b"9.9.0");
         store.save_extension(&named("energy"), broken).await.unwrap();
         drop(hub);

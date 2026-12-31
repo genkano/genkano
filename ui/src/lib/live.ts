@@ -1,6 +1,8 @@
 import { t } from './i18n';
 import { said } from './i18n/phrases';
 import type {
+	Color,
+	EsphomeNetwork,
 	ExtensionCard,
 	ExtensionScreen,
 	HeatingMode,
@@ -32,6 +34,8 @@ export interface LiveHome extends Snapshot {
 	network: LiveNetwork | null;
 	/** Le réseau Matter, si la maison en a un. */
 	matter: MatterNetwork | null;
+	/** Les appareils ESPHome, si la maison peut en avoir. */
+	esphome: EsphomeNetwork | null;
 	/** L'apparence de la maison, inconnue avant la première réponse. */
 	theme: Theme | null;
 	/** Ce que montrent les extensions. */
@@ -69,6 +73,7 @@ export function emptyHome(): LiveHome {
 		pending: {},
 		network: null,
 		matter: null,
+		esphome: null,
 		theme: null,
 		cards: [],
 		screens: [],
@@ -85,6 +90,7 @@ export function apply(live: LiveHome, message: ServerMessage): void {
 			const { simulated, offline, revision, home, states, unavailable, actions, matter } = message;
 			Object.assign(live, { simulated, offline, revision, home, states, unavailable, actions });
 			live.matter = matter;
+			live.esphome = message.esphome;
 			live.theme = message.theme;
 			live.cards = message.cards;
 			live.screens = message.screens;
@@ -101,6 +107,9 @@ export function apply(live: LiveHome, message: ServerMessage): void {
 			return;
 		case 'matter':
 			live.matter = message.matter;
+			return;
+		case 'esphome':
+			live.esphome = message.esphome;
 			return;
 		case 'theme':
 			live.theme = message.theme;
@@ -168,19 +177,25 @@ export interface Member extends Node {
 }
 
 /** Les appareils physiques de tous les réseaux. */
-export function membersOf({ network, matter }: LiveHome): Member[] {
+export function membersOf({ network, matter, esphome }: LiveHome): Member[] {
 	const from = (source: Source, nodes: Node[] = []) =>
 		nodes.map((node) => ({ ...node, source, key: `${source}/${node.address}` }));
-	return [...from('zigbee', network?.nodes), ...from('matter', matter?.nodes)];
+	return [
+		...from('zigbee', network?.nodes),
+		...from('matter', matter?.nodes),
+		...from('esphome', esphome?.nodes)
+	];
 }
 
 /** Au moins une partie de la maison répond. */
-export function reachable({ simulated, offline, network, matter }: LiveHome): boolean {
+export function reachable({ simulated, offline, network, matter, esphome }: LiveHome): boolean {
+	// Toute maison peut avoir des appareils ESPHome : sans eux, rien n'est à joindre.
+	const networks = [network, matter, esphome?.nodes.length].filter(Boolean).length;
 	return (
 		simulated ||
 		// Sans réseau, les appareils peuvent venir d’extensions.
 		offline.length === 0 ||
-		(network ? 1 : 0) + (matter ? 1 : 0) > offline.length
+		networks > offline.length
 	);
 }
 
@@ -222,6 +237,14 @@ export function totalOf(live: LiveHome, capability: NumberCapability): number {
 export function heatingModeOf({ states }: Snapshot, device: string): HeatingMode | undefined {
 	for (const state of states[device] ?? []) {
 		if (state.capability === 'heating_mode') return state.value;
+	}
+	return undefined;
+}
+
+/** La couleur d'une lampe, ou `undefined` si elle ne l'a pas encore donnée. */
+export function colorOf({ states }: Snapshot, device: string): Color | undefined {
+	for (const state of states[device] ?? []) {
+		if (state.capability === 'color') return state.value;
 	}
 	return undefined;
 }

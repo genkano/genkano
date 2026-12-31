@@ -2,17 +2,19 @@
 	import { t } from '#lib/i18n/index.ts';
 	import Button from './Button.svelte';
 	import { getConnection } from '#lib/connection.svelte.ts';
+	import type { Source } from '#lib/model.ts';
 	import { dangersOf } from '#lib/room.ts';
 
 	const connection = getConnection();
 	const { live, status } = $derived(connection);
 
+	const ABSENT: Record<Source, string> = {
+		zigbee: t('Zigbee2MQTT ne répond pas'),
+		matter: t('Le serveur Matter ne répond pas'),
+		esphome: t('ESPHome ne répond pas')
+	};
 	const absent = $derived(
-		live.offline.length > 1
-			? t('Aucun réseau ne répond')
-			: live.offline[0] === 'matter'
-				? t('Le serveur Matter ne répond pas')
-				: t('Zigbee2MQTT ne répond pas')
+		live.offline.length > 1 ? t('Aucun réseau ne répond') : ABSENT[live.offline[0]]
 	);
 
 	const notice = $derived(

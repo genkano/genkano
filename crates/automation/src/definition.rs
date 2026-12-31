@@ -160,6 +160,7 @@ fn number(state: State) -> Option<i64> {
         State::Illuminance(value) => Some(value.get().into()),
         State::Consumption(value) => Some(value.get().into()),
         State::Power(_)
+        | State::Color(_)
         | State::HeatingMode(_)
         | State::Lock(_)
         | State::Heating(_)

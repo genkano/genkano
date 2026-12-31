@@ -2,7 +2,7 @@
 ///
 /// Encore expérimental : cette interface peut changer tant que la version
 /// commence par 0. Une extension compilée pour une autre version est refusée.
-package rusty-home:extension@0.8.0;
+package rusty-home:extension@0.9.0;
 
 interface types {
     /// Ce qu'un appareil sait faire ou mesurer.
@@ -10,6 +10,7 @@ interface types {
         power,
         brightness,
         color-temperature,
+        color,
         cover-position,
         target-temperature,
         heating-mode,
@@ -36,6 +37,14 @@ interface types {
         heat,
     }
 
+    /// Une couleur, sans sa luminosité.
+    record color {
+        /// En degrés, de 0 à 359 : 0 est rouge, 120 vert, 240 bleu.
+        hue: u16,
+        /// De 0, blanc, à 100, une couleur pure.
+        saturation: u8,
+    }
+
     /// La valeur d'une capacité.
     variant state {
         power(bool),
@@ -43,6 +52,7 @@ interface types {
         brightness(u8),
         /// En mireds, de 153 (froid) à 500 (chaud).
         color-temperature(u16),
+        color(color),
         /// 0 est fermé, 100 est ouvert.
         cover-position(u8),
         /// En dixièmes de degré Celsius : 214 vaut 21,4 °C.
@@ -76,6 +86,7 @@ interface types {
         set-power(bool),
         set-brightness(u8),
         set-color-temperature(u16),
+        set-color(color),
         set-cover-position(u8),
         set-target-temperature(s16),
         set-heating-mode(heating),
@@ -161,6 +172,15 @@ interface types {
         force: bool,
     }
 
+    /// L'appareil de la maison qu'un appareil physique peut voir et commander
+    /// sous ce nom.
+    record linking {
+        address: string,
+        name: string,
+        /// Vide pour ne plus rien lui donner.
+        device: option<string>,
+    }
+
     /// Un changement du réseau demandé par un administrateur.
     variant wish {
         /// Accueillir de nouveaux appareils, ou ne plus en accueillir.
@@ -170,6 +190,7 @@ interface types {
         add(string),
         rename(renaming),
         remove(removal),
+        link(linking),
     }
 
     record ask {
@@ -184,6 +205,22 @@ interface types {
         payload: list<u8>,
         /// Le courtier l'avait gardé : il peut être ancien.
         retained: bool,
+    }
+
+    /// Un appareil ESPHome est joint, ou perdu.
+    record esphome-link {
+        /// Son adresse matérielle, comme `7c:9e:bd:00:11:22`.
+        board: string,
+        online: bool,
+    }
+
+    /// Un message de l'API native d'ESPHome.
+    record esphome-message {
+        board: string,
+        /// Le numéro du message dans `api.proto`.
+        kind: u32,
+        /// Son contenu, en protobuf.
+        payload: list<u8>,
     }
 
     /// Un réglage de l'écran, choisi par la personne qui le regarde.
@@ -225,6 +262,11 @@ interface types {
         matter(bool),
         /// Un message du serveur Matter, en JSON.
         matter-message(string),
+        /// Tous les appareils ESPHome de la maison, au départ puis à chaque
+        /// ajout ou retrait. Aucun n'est encore joint au départ.
+        esphome-boards(list<string>),
+        esphome(esphome-link),
+        esphome-message(esphome-message),
         ordered(order),
         asked(ask),
         visited(visit),
@@ -287,6 +329,14 @@ interface provider {
         weak-link: bool,
     }
 
+    /// Un nom que l'appareil physique appelle, comme `light.salon` pour un écran
+    /// prévu pour Home Assistant, et l'appareil de la maison qui y répond.
+    record call {
+        name: string,
+        /// Vide tant qu'un administrateur n'a rien choisi.
+        device: option<string>,
+    }
+
     /// Un appareil physique, qui donne un ou plusieurs appareils.
     record node {
         address: string,
@@ -296,6 +346,8 @@ interface provider {
         progress: progress,
         devices: list<string>,
         health: health,
+        /// 200 au plus.
+        calls: list<call>,
     }
 
     record network {
@@ -325,6 +377,8 @@ interface provider {
         invalid-name,
         name-taken,
         invalid-code,
+        /// Aucun appareil de la maison ne porte cet identifiant.
+        unknown-device,
         refused,
         no-answer,
     }
@@ -335,8 +389,8 @@ interface provider {
     reachable: func(online: bool);
     /// Ce qu'ils annoncent. Une valeur impossible est ignorée.
     tell: func(reports: list<report>);
-    /// Décrit le réseau. Rusty Home ne montre pour l'instant que ceux de Zigbee
-    /// et de Matter.
+    /// Décrit le réseau. Rusty Home ne montre pour l'instant que ceux de Zigbee,
+    /// de Matter et d'ESPHome.
     describe: func(network: network) -> result<_, refusal>;
     /// La commande est partie, et l'appareil devrait annoncer cette valeur.
     sent: func(order: u64, expected: state);
@@ -379,6 +433,24 @@ interface matter {
 
     /// Envoie un message JSON. La réponse arrive dans l'évènement `matter-message`.
     send: func(message: string) -> result<_, refusal>;
+}
+
+/// Les appareils ESPHome de la maison. Rusty Home garde leurs adresses et leurs
+/// clés, chiffre la connexion, la rétablit et répond aux messages qui la gardent
+/// ouverte.
+interface esphome {
+    enum refusal {
+        /// La permission n'a pas été acceptée.
+        not-allowed,
+        /// Cet appareil n'est pas joint.
+        offline,
+        /// Trop de messages en une minute, ou un message de plus de 32 Ko.
+        too-many,
+    }
+
+    /// Envoie un message de l'API native. Les réponses arrivent dans
+    /// l'évènement `esphome-message`.
+    send: func(board: string, kind: u32, payload: list<u8>) -> result<_, refusal>;
 }
 
 /// Les automatisations de la maison, avec la permission `automation`. Rusty Home
@@ -767,6 +839,7 @@ world extension {
     import automation;
     import cards;
     import clock;
+    import esphome;
     import history;
     import home;
     import host;

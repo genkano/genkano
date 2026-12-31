@@ -370,6 +370,7 @@ export const en = {
 		'Press “{label}” on the “{title}” card of the {name} extension.',
 	'ce qui est allumé': 'what is on',
 	'la luminosité des lampes': 'the brightness of lights',
+	'le blanc des lampes': 'the white of lights',
 	'la couleur des lampes': 'the color of lights',
 	'l’ouverture des volets': 'the opening of shutters',
 	'les consignes de chauffage': 'target temperatures',
@@ -389,6 +390,7 @@ export const en = {
 	'le niveau des piles': 'battery levels',
 	'allumer et éteindre': 'turn on and off',
 	'régler la luminosité': 'set the brightness',
+	'régler le blanc des lampes': 'set the white of lights',
 	'changer la couleur des lampes': 'change the color of lights',
 	'ouvrir et fermer les volets': 'open and close shutters',
 	'régler le chauffage': 'set the heating',
@@ -857,8 +859,8 @@ export const en = {
 	'Nouvelle copie': 'New backup',
 	'Rusty Home copie la maison chaque nuit : plan, comptes, scènes, automatisations, extensions et historique. Il garde les sept dernières nuits, puis une copie par semaine pendant un mois.':
 		'Rusty Home backs up the home every night: floor plan, accounts, scenes, automations, extensions and history. It keeps the last seven nights, then one backup a week for a month.',
-	'Ces copies sont sur la même machine : télécharges-en une de temps en temps pour la ranger ailleurs. Les réseaux Zigbee et Matter n’y sont pas.':
-		'These backups are on the same machine: download one from time to time and keep it somewhere else. They do not include the Zigbee and Matter networks.',
+	'Ces copies sont sur la même machine : télécharges-en une de temps en temps pour la ranger ailleurs. Les réseaux Zigbee et Matter n’y sont pas ; les clés des appareils ESPHome y sont.':
+		'These backups are on the same machine: download one from time to time and keep it somewhere else. They do not include the Zigbee and Matter networks; they do include the keys of ESPHome devices.',
 	'La dernière copie de la nuit a échoué. {problem}': 'The last nightly backup failed. {problem}',
 	'Copie en cours': 'Backing up',
 	'Copier maintenant': 'Back up now',
@@ -946,5 +948,43 @@ export const en = {
 		'It cannot read the current data: the home will go back to what it was before the update. The current state stays backed up on the machine.',
 	'Revenir à Rusty Home {version} et redémarrer.': 'Go back to Rusty Home {version} and restart.',
 	'Revenir et redémarrer': 'Go back and restart',
-	'Revenir à la version {version}': 'Go back to version {version}'
+	'Revenir à la version {version}': 'Go back to version {version}',
+
+	// Couleurs et appareils ESPHome
+	Couleur: 'Color',
+	'Couleur : {name}': 'Color: {name}',
+	'Intensité de la couleur': 'Color strength',
+	'{name}, réglage actuel': '{name}, current setting',
+	'change de couleur': 'changes color',
+	'régler la couleur de': 'set the color of',
+	'Relier par le réseau de la maison': 'Connect over the home network',
+	'les appareils ESPHome, dont les écrans commandent ce que tu choisis':
+		'ESPHome devices, whose screens control what you choose',
+	'ESPHome ne répond pas': 'ESPHome is not responding',
+	'Ajouter un appareil ESPHome': 'Add an ESPHome device',
+	'Ajoute un appareil ESPHome': 'Add an ESPHome device',
+	'Il doit être allumé et sur le réseau de la maison. Sa clé de chiffrement est dans son fichier ESPHome, sous « api », puis « encryption ».':
+		'It must be powered on and on the home network. Its encryption key is in its ESPHome file, under “api”, then “encryption”.',
+	'Chercher sur le réseau': 'Search the network',
+	'La recherche n’a pas abouti. Écris l’adresse à la main.':
+		'The search failed. Type the address yourself.',
+	'Aucun nouvel appareil ne s’est présenté. Écris son adresse à la main.':
+		'No new device showed up. Type its address yourself.',
+	'Choisir {name}': 'Choose {name}',
+	Adresse: 'Address',
+	'Par exemple 192.168.1.40 ou ecran-salon.local':
+		'For example 192.168.1.40 or living-room-screen.local',
+	'Clé de chiffrement': 'Encryption key',
+	'Cet appareil en demande une : 44 caractères, avec le signe = à la fin':
+		'This device requires one: 44 characters, with the = sign at the end',
+	'44 caractères, avec le signe = à la fin. Vide si l’appareil n’en a pas.':
+		'44 characters, with the = sign at the end. Leave empty if the device has none.',
+	'{problem} {name} quittera la maison, avec sa clé et ce que son écran commande. Pour le reprendre, il faudra l’ajouter de nouveau.':
+		'{problem} {name} will leave the home, along with its key and what its screen controls. To take it back, you will have to add it again.',
+	'Ce que {name} commande': 'What {name} controls',
+	'Cet appareil a un écran ou des boutons qui demandent ces noms. Choisis ce que chacun montre et commande dans la maison.':
+		'This device has a screen or buttons that ask for these names. Choose what each one shows and controls in the home.',
+	'{name} sur {screen}': '{name} on {screen}',
+	'Pas encore placés': 'Not placed yet',
+	rien: 'nothing'
 } as const;

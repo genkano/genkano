@@ -1,10 +1,12 @@
+import { COLORS, colorKey, colorName } from './color';
 import { several, t } from './i18n';
 import { gesture, MODES } from './format';
-import { numberOf, switchOf, type LiveHome } from './live';
+import { colorOf, numberOf, switchOf, type LiveHome } from './live';
 import type {
 	Action,
 	Automation,
 	Capability,
+	Color,
 	Command,
 	Condition,
 	Day,
@@ -103,6 +105,8 @@ function testWords(test: Test, tense: Tense): string {
 			? t('passe en mode {mode}', { mode })
 			: t('est en mode {mode}', { mode });
 	}
+	// Le serveur refuse un test sur une couleur.
+	if (test.capability === 'color') return t('change de couleur');
 	if (!isNumber(test)) {
 		return SWITCHES[test.capability][test.value ? 'true' : 'false'][tense === 'happens' ? 0 : 1];
 	}
@@ -136,6 +140,8 @@ export function testsOf(device: Device, tense: Tense): Choice<Test>[] {
 		if (isSwitch(capability)) {
 			return [true, false].map((value) => ({ comparison: 'equal', capability, value }));
 		}
+		// Aucun seuil n'a de sens pour une couleur.
+		if (capability === 'color') return [];
 		const { read, usual } = QUANTITIES[capability];
 		const comparisons = ['above', 'below'] as const;
 		return comparisons.map((comparison) => ({ comparison, capability, value: read(usual) }));
@@ -192,6 +198,7 @@ export function triggersOf(device: Device): Choice<DeviceTrigger>[] {
 const VERBS = {
 	set_brightness: t('régler la luminosité de'),
 	set_color_temperature: t('régler le blanc de'),
+	set_color: t('régler la couleur de'),
 	set_cover_position: t('régler l’ouverture de'),
 	set_target_temperature: t('régler la consigne de')
 };
@@ -221,7 +228,7 @@ export function commandNumber(
 }
 
 export function commandKey(command: Command): string {
-	return typeof command.value === 'number'
+	return typeof command.value === 'number' || typeof command.value === 'object'
 		? command.command
 		: `${command.command}:${command.value}`;
 }
@@ -239,6 +246,8 @@ export function commandsOf(device: Device): Choice<Command>[] {
 					command: 'set_heating_mode',
 					value
 				}));
+			case 'color':
+				return [{ command: 'set_color', value: COLORS[0].color }];
 			case 'brightness':
 			case 'color_temperature':
 			case 'cover_position':
@@ -395,9 +404,10 @@ export function conditionText(condition: Condition, names: Names): string {
 
 export function orderText({ device, ...command }: Order, home: Home): string {
 	const number = commandNumber(command);
-	const value = number
-		? t(' à {written}', { written: written(number.capability, number.value) })
-		: '';
+	const reached = number
+		? written(number.capability, number.value)
+		: command.command === 'set_color' && colorName(command.value).toLowerCase();
+	const value = reached ? t(' à {written}', { written: reached }) : '';
 	return `${commandWords(command)} ${deviceName(home, device)}${value}`;
 }
 
@@ -567,17 +577,30 @@ export function ordersOf(live: Pick<LiveHome, 'home' | 'states'>, room: string):
 		const on = switchOf(live, device, 'power');
 		const brightness = number('brightness');
 		const white = number('color_temperature');
+		const color = capabilities.includes('color') ? colorOf(live, device) : undefined;
 		const cover = number('cover_position');
 		const target = number('target_temperature');
 		if (on === false) return [{ device, command: 'set_power', value: false }];
 		// Régler la luminosité allume aussi la lampe.
 		if (on && brightness) orders.push({ device, command: 'set_brightness', value: brightness });
 		else if (on) orders.push({ device, command: 'set_power', value: true });
-		if (on && white) orders.push({ device, command: 'set_color_temperature', value: white });
+		// Une lampe colorée garde en mémoire son dernier blanc.
+		if (on && color && (color.saturation > 0 || !white)) {
+			orders.push({ device, command: 'set_color', value: color });
+		} else if (on && white) orders.push({ device, command: 'set_color_temperature', value: white });
 		if (cover !== undefined) orders.push({ device, command: 'set_cover_position', value: cover });
 		if (target !== undefined) {
 			orders.push({ device, command: 'set_target_temperature', value: target });
 		}
 		return orders;
 	});
+}
+
+/** Les couleurs à choisir pour cette commande, avec la sienne si elle n'a pas de nom. */
+export function colorsFor(color: Color): { value: string; label: string; color: Color }[] {
+	const named = COLORS.map(({ name, color }) => ({ value: colorKey(color), label: name, color }));
+	const own = colorKey(color);
+	if (named.some(({ value }) => value === own)) return named;
+	const label = t('{name}, réglage actuel', { name: colorName(color) });
+	return [{ value: own, label, color }, ...named];
 }

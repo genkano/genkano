@@ -6,13 +6,17 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep, sleep_until, timeout};
 
+use crate::esphome::Connection as EsphomeConnection;
 use crate::matter::Connection as MatterConnection;
 use crate::mqtt::Connection;
 use crate::provider::Provider;
 use crate::runtime::bindings::rusty_home::extension::types;
 use crate::runtime::{Connections, Instance, VISIT_TIME};
 use crate::screens::Visit;
-use crate::{Broker, CardId, Courier, Failure, Grant, House, MatterServer, Page, Program, Rules, Runtime, Settings};
+use crate::{
+    Broker, CardId, Courier, EsphomeBoards, Failure, Grant, House, MatterServer, Page, Program, Rules, Runtime,
+    Settings,
+};
 
 /// Évènements gardés pour une extension lente. Au-delà, elle en perd.
 const BACKLOG: usize = 256;
@@ -60,6 +64,8 @@ pub struct Setup {
     pub broker: Option<Broker>,
     /// Le serveur Matter, si la maison en a un.
     pub matter: Option<MatterServer>,
+    /// Les appareils ESPHome de la maison, dont la liste peut changer.
+    pub esphome: Option<watch::Receiver<EsphomeBoards>>,
     /// Les automatisations, données seulement à qui peut les exécuter.
     pub rules: Option<Arc<dyn Rules>>,
     /// Le début des identifiants de ses propres appareils.
@@ -80,7 +86,7 @@ impl Extension {
     ///
     /// Rend `None` si elle demande plus que ce qui a été accepté.
     pub fn spawn(runtime: Runtime, program: Program, setup: Setup, house: Arc<dyn House>) -> Option<Self> {
-        let Setup { grant, broker, matter, rules, prefix } = setup;
+        let Setup { grant, broker, matter, esphome, rules, prefix } = setup;
         let manifest = program.manifest();
         if !manifest.permissions().within(&grant.permissions) {
             return None;
@@ -91,6 +97,7 @@ impl Extension {
         let provider = Arc::new(Provider::new(Arc::clone(&house), prefix));
         let broker = broker.filter(|_| !grant.permissions.mqtt().is_empty());
         let matter = matter.filter(|_| grant.permissions.matter());
+        let esphome = esphome.filter(|_| grant.permissions.esphome());
         let rules = rules.filter(|_| grant.permissions.automation());
         let (events, received) = mpsc::channel(BACKLOG);
         let (report, health) = watch::channel(Health::Starting);
@@ -104,6 +111,7 @@ impl Extension {
             provider,
             broker,
             matter,
+            esphome,
             rules: rules.clone(),
             report,
         };
@@ -176,6 +184,7 @@ struct Life {
     provider: Arc<Provider>,
     broker: Option<Broker>,
     matter: Option<MatterServer>,
+    esphome: Option<watch::Receiver<EsphomeBoards>>,
     rules: Option<Arc<dyn Rules>>,
     report: watch::Sender<Health>,
 }
@@ -217,8 +226,9 @@ impl Life {
         // Sans connexion, l'expéditeur disparaît et rien n'est attendu.
         let (sender, mut messages) = mpsc::channel(BACKLOG);
         let broker = self.broker.clone().map(|broker| Connection::open(broker, name, sender.clone()));
-        let matter = self.matter.clone().map(|server| MatterConnection::open(server, sender));
-        let connections = Connections { broker, matter, rules: self.rules.clone() };
+        let matter = self.matter.clone().map(|server| MatterConnection::open(server, sender.clone()));
+        let esphome = self.esphome.clone().map(|boards| EsphomeConnection::open(boards, sender));
+        let connections = Connections { broker, matter, esphome, rules: self.rules.clone() };
         let provider = Arc::clone(&self.provider);
         let mut instance: Instance =
             self.runtime.launch(&self.program, label, grant, house, provider, connections).await?;

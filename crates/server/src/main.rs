@@ -23,7 +23,9 @@ const USAGE: &str = "Usage : rusty-home [options]
 
   --zigbee2mqtt COURTIER   relie les appareils de ce courtier MQTT, « hôte » ou « hôte:port »
   --matter SERVEUR         relie les appareils de ce serveur Matter, « hôte » ou « hôte:port »
-                           (sans ces deux options, la maison est simulée)
+  --esphome                relie seulement des appareils ESPHome, ajoutés dans l'interface
+                           (toujours possible avec l'une des deux options précédentes ;
+                           sans aucune des trois, la maison est simulée)
   --address IP:PORT        adresse d'écoute (127.0.0.1:8420 par défaut)
   --data FICHIER           sauvegarde du plan et des comptes (rusty-home.db par défaut, inutilisée si la maison est simulée)
   --backups DOSSIER        copies de cette sauvegarde, une par nuit (rusty-home.backups à côté d'elle par défaut)
@@ -44,6 +46,7 @@ Si le courtier demande un compte : variables MQTT_USERNAME et MQTT_PASSWORD.";
 struct Options {
     broker: Option<(String, u16)>,
     matter: Option<(String, u16)>,
+    esphome: bool,
     address: SocketAddr,
     data: PathBuf,
     backups: Option<PathBuf>,
@@ -108,6 +111,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
     let mut options = Options {
         broker: None,
         matter: None,
+        esphome: false,
         address: SocketAddr::from(([127, 0, 0, 1], 8420)),
         data: "rusty-home.db".into(),
         backups: None,
@@ -126,6 +130,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
         match name.as_str() {
             "--zigbee2mqtt" => options.broker = Some(host(value()?, 1883)?),
             "--matter" => options.matter = Some(host(value()?, 5580)?),
+            "--esphome" => options.esphome = true,
             "--address" => {
                 let text = value()?;
                 options.address = text.parse().map_err(|_| format!("adresse invalide : {text}"))?;
@@ -216,7 +221,7 @@ async fn run(options: Options) -> Result<End, Box<dyn Error>> {
     });
     let matter = options.matter.clone().map(|(host, port)| MatterServer { host, port });
     let store = Some(options.store.clone());
-    let (hub, accounts, backups) = if broker.is_none() && matter.is_none() {
+    let (hub, accounts, backups) = if broker.is_none() && matter.is_none() && !options.esphome {
         (simulate(Site { shipped: options.extensions.clone(), store, ..Site::default() })?, None, None)
     } else {
         if finish_restore(&options.data)? {
@@ -349,6 +354,7 @@ mod tests {
         assert_eq!(parsed(&["--zigbee2mqtt", "pi"]).unwrap().broker, Some(("pi".into(), 1883)));
         assert_eq!(parsed(&["--zigbee2mqtt", "pi:1884"]).unwrap().broker, Some(("pi".into(), 1884)));
         assert_eq!(parsed(&["--matter", "pi"]).unwrap().matter, Some(("pi".into(), 5580)));
+        assert!(parsed(&["--esphome"]).unwrap().esphome);
         assert_eq!(parsed(&["--store", "http://pi.local:80/a/"]).unwrap().store, "http://pi.local:80/a");
         assert!(parsed(&["--store", "https://a.example/b/c"]).is_ok());
         assert!(parsed(&["--store", "http://a.example/b"]).is_err());

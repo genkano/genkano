@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::{Celsius, Lux, Mired, Percent, Watts};
+use crate::{Celsius, Color, Lux, Mired, Percent, Watts};
 
 /// Ce qu'un appareil sait faire ou mesurer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -15,6 +15,8 @@ pub enum Capability {
     Brightness,
     /// Régler la température de couleur.
     ColorTemperature,
+    /// Régler la couleur.
+    Color,
     /// Ouvrir et fermer un volet.
     CoverPosition,
     /// Régler une consigne de chauffage.
@@ -71,6 +73,8 @@ pub enum State {
     Brightness(Percent),
     /// Température de couleur.
     ColorTemperature(Mired),
+    /// Couleur. Elle reste connue pendant que la lampe éclaire en blanc.
+    Color(Color),
     /// Ouverture du volet : 0 est fermé, 100 est ouvert.
     CoverPosition(Percent),
     /// Consigne de chauffage.
@@ -112,6 +116,7 @@ impl State {
             Self::Power(_) => Capability::Power,
             Self::Brightness(_) => Capability::Brightness,
             Self::ColorTemperature(_) => Capability::ColorTemperature,
+            Self::Color(_) => Capability::Color,
             Self::CoverPosition(_) => Capability::CoverPosition,
             Self::TargetTemperature(_) => Capability::TargetTemperature,
             Self::HeatingMode(_) => Capability::HeatingMode,

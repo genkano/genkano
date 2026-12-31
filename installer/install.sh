@@ -49,6 +49,8 @@ Options de « install » :
   --matter-server HÔTE   utilise un matterjs-server déjà en marche, « hôte » ou « hôte:port »
   --no-matter            retire le serveur Matter ; son réseau reste dans les données
   --no-zigbee            Matter seulement, sans clé ni courtier
+  --esphome              ESPHome seulement, sans Zigbee ni Matter
+                         (les autres maisons, sauf la simulée, l'ont aussi)
   --simulation           maison simulée, sans Zigbee ni Matter
   --archive FICHIER      installe cette archive au lieu de télécharger ou de compiler
   --yes                  ne pose aucune question"
@@ -456,10 +458,11 @@ parse_options() {
                 shift
                 ;;
             --simulation) MODE=simulation; MATTER= ;;
-            --matter) MATTER=local; [ "$MODE" != simulation ] || MODE=matter ;;
-            --matter-server) MATTER=$2; [ "$MODE" != simulation ] || MODE=matter; shift ;;
+            --esphome) MODE=esphome; MATTER= ;;
+            --matter) MATTER=local; case $MODE in simulation | esphome) MODE=matter ;; esac ;;
+            --matter-server) MATTER=$2; case $MODE in simulation | esphome) MODE=matter ;; esac; shift ;;
             --no-matter) MATTER= ;;
-            --no-zigbee) MODE=matter ;;
+            --no-zigbee) [ "$MODE" = esphome ] || MODE=matter ;;
             --archive) ARCHIVE=$2; shift ;;
             # Options internes : la mise à jour confie la suite à la nouvelle version.
             # Leurs noms français viennent de la première version de rusty-homectl.
@@ -473,7 +476,7 @@ parse_options() {
         shift
     done
     [ "$MODE" != matter ] || [ -n "$MATTER" ] ||
-        die "il ne reste rien à relier : ajouter --matter, --coordinator, --broker ou --simulation"
+        die "il ne reste rien à relier : ajouter --matter, --coordinator, --broker, --esphome ou --simulation"
     case $MATTER in
         *[!A-Za-z0-9.:_-]* | :* | *: | *:*:* | -*) die "serveur Matter invalide : $MATTER (par exemple pi.local:5580)" ;;
     esac
@@ -733,6 +736,7 @@ describe_plan() {
     case $MODE in
         simulation) ok "maison simulée, sans Zigbee ni Matter" ;;
         matter) ok "sans Zigbee" ;;
+        esphome) ok "appareils ESPHome seulement, à ajouter dans l'interface" ;;
         courtier) ok "Zigbee2MQTT existant, par le courtier $BROKER" ;;
         zigbee)
             check_coordinator
@@ -1015,6 +1019,7 @@ write_server_script() {
             password=$BROKER_PASSWORD
             set -- "$@" --zigbee2mqtt "$BROKER"
             ;;
+        esphome) set -- "$@" --esphome ;;
     esac
     case $MATTER in
         '') ;;
@@ -1538,6 +1543,9 @@ cmd_rollback() {
     kept=$BACKUPS/avant-mise-a-jour
     if [ "$MODE" = matter ] && ! grep -q write_matter "$older/install.sh"; then
         die "la version précédente ne sait pas relier Matter, et cette maison n'a que lui"
+    fi
+    if [ "$MODE" = esphome ] && ! grep -q -- '--esphome' "$older/install.sh"; then
+        die "la version précédente ne sait pas relier ESPHome, et cette maison n'a que lui"
     fi
     question="Revenir à Rusty Home $(cat "$older/VERSION") ?"
     restores=

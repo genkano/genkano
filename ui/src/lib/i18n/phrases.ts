@@ -60,6 +60,32 @@ const PHRASES: Record<string, string> = {
 	"Cette maison n'a pas de réseau Zigbee.": 'This home has no Zigbee network.',
 	"Cette maison n'a pas de réseau Matter.": 'This home has no Matter network.',
 
+	// Appareils ESPHome
+	"La maison simulée n'a pas d'appareil ESPHome.": 'The simulated home has no ESPHome devices.',
+	"Écris l'adresse de l'appareil, comme 192.168.1.40 ou ecran-salon.local.":
+		'Type the address of the device, such as 192.168.1.40 or living-room-screen.local.',
+	'Cette clé est incomplète. Copie-la en entier : 44 caractères, avec le signe = à la fin.':
+		'This key is incomplete. Copy all of it: 44 characters, with the = sign at the end.',
+	"Il y a déjà {count} appareils ESPHome. Retires-en un d'abord.":
+		'There are already {count} ESPHome devices. Remove one first.',
+	"Cet appareil n'est plus dans la maison.": 'This device is no longer in the home.',
+	"Aucun appareil ESPHome ne répond à cette adresse. Vérifie qu'il est allumé et sur le même réseau.":
+		'No ESPHome device answers at this address. Check that it is powered on and on the same network.',
+	'Cet appareil demande sa clé de chiffrement. Elle est dans son fichier ESPHome.':
+		'This device requires its encryption key. It is in its ESPHome file.',
+	"Cette clé n'est pas celle de l'appareil.": 'This key is not the one of the device.',
+	'Cet appareil ne chiffre pas sa connexion. Laisse la clé vide.':
+		'This device does not encrypt its connection. Leave the key empty.',
+	"Cet appareil demande un mot de passe, ce qu'ESPHome a abandonné. Mets-le à jour avec une clé de chiffrement.":
+		'This device asks for a password, which ESPHome has dropped. Update it with an encryption key.',
+	"Ce qui répond à cette adresse n'est pas un appareil ESPHome.":
+		'What answers at this address is not an ESPHome device.',
+	"L'extension ESPHome est arrêtée.": 'The ESPHome extension is stopped.',
+	"L'appareil n'a jamais demandé ce nom.": 'The device never asked for this name.',
+	"Cet appareil n'existe plus dans la maison.": 'This device no longer exists in the home.',
+	'Demande illisible.': 'Unreadable request.',
+	"l'appareil ESPHome n'est pas joignable": 'the ESPHome device cannot be reached',
+
 	// Extensions, écrans et historique
 	'Ce fichier est trop gros pour une extension.': 'This file is too big for an extension.',
 	"L'extension de cet écran est arrêtée ou retirée.":
@@ -244,6 +270,9 @@ const PHRASES: Record<string, string> = {
 	'Relie les appareils Matter par matterjs-server.':
 		'Connects Matter devices through matterjs-server.',
 	'Relie les appareils Zigbee par Zigbee2MQTT.': 'Connects Zigbee devices through Zigbee2MQTT.',
+	'Relie les appareils ESPHome, et laisse leurs écrans commander les appareils choisis.':
+		'Connects ESPHome devices, and lets their screens control the devices you choose.',
+	ESPHome: 'ESPHome',
 	Matter: 'Matter',
 	Zigbee: 'Zigbee'
 };

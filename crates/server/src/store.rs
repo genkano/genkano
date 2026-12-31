@@ -8,7 +8,7 @@ use rusqlite::{Connection, ErrorCode, OptionalExtension};
 use rusty_home_model::{Plan, Theme};
 use thiserror::Error;
 
-pub(crate) const VERSION: i64 = 11;
+pub(crate) const VERSION: i64 = 12;
 
 /// La sauvegarde ne peut pas être lue ou écrite.
 #[derive(Debug, Error)]
@@ -222,6 +222,20 @@ impl Store {
             )?;
             change.commit()?;
         }
+        if version < 12 {
+            let change = connection.transaction()?;
+            // Sans clé, l'appareil ne chiffre pas sa connexion.
+            change.execute_batch(
+                "CREATE TABLE esphome (
+                    board TEXT PRIMARY KEY,
+                    host TEXT NOT NULL,
+                    port INTEGER NOT NULL,
+                    key TEXT
+                ) STRICT;
+                PRAGMA user_version = 12;",
+            )?;
+            change.commit()?;
+        }
         Ok(Self(Mutex::new(connection)))
     }
 
@@ -349,6 +363,7 @@ mod tests {
             .connection()
             .execute_batch(
                 "DROP TABLE energy;
+                DROP TABLE esphome;
                 INSERT INTO series VALUES (1, 'prise', 'consumption'), (2, 'climat', 'temperature');
                 INSERT INTO measure VALUES (7200, 1, 0, 9, 5), (7500, 1, 0, 9, 7), (10800, 1, 0, 9, 1), (7200, 2, 0, 9, 200);
                 PRAGMA user_version = 10;",

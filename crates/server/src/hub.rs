@@ -28,9 +28,10 @@ const BACKLOG: usize = 1024;
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Source {
-    /// Les deux extensions livrées.
+    /// Les trois extensions livrées.
     Zigbee,
     Matter,
+    Esphome,
     Extension(ExtensionId),
 }
 
@@ -55,6 +56,8 @@ enum Message<'a> {
         network: Option<NetworkView<'a>>,
         /// Absent si la maison n'utilise pas Matter.
         matter: Option<MatterView<'a>>,
+        /// Absent si la maison ne peut pas utiliser ESPHome.
+        esphome: Option<EsphomeView<'a>>,
         theme: Theme,
         cards: &'a [Carried],
         screens: &'a [CarriedScreen],
@@ -68,6 +71,9 @@ enum Message<'a> {
     },
     Matter {
         matter: Option<MatterView<'a>>,
+    },
+    Esphome {
+        esphome: Option<EsphomeView<'a>>,
     },
     Offline {
         offline: &'a BTreeSet<Source>,
@@ -111,6 +117,18 @@ struct MatterView<'a> {
     nodes: &'a [Node],
 }
 
+/// Les appareils ESPHome pour l'interface.
+#[derive(Serialize)]
+struct EsphomeView<'a> {
+    nodes: &'a [Node],
+}
+
+impl<'a> From<&'a Network> for EsphomeView<'a> {
+    fn from(network: &'a Network) -> Self {
+        Self { nodes: &network.nodes }
+    }
+}
+
 impl<'a> From<&'a Network> for MatterView<'a> {
     fn from(network: &'a Network) -> Self {
         Self { bluetooth: network.bluetooth, nodes: &network.nodes }
@@ -145,6 +163,7 @@ pub(crate) struct World {
     sources: BTreeMap<DeviceId, Source>,
     network: Option<Network>,
     matter: Option<Network>,
+    esphome: Option<Network>,
     pub(crate) scenes: BTreeMap<SceneId, Scene>,
     pub(crate) place: Option<Place>,
     theme: Theme,
@@ -216,6 +235,7 @@ impl Hub {
             sources: BTreeMap::new(),
             network: None,
             matter: None,
+            esphome: None,
             scenes: BTreeMap::new(),
             place: None,
             theme: Theme::default(),
@@ -235,7 +255,8 @@ impl Hub {
     pub(crate) fn real(store: Arc<Store>, site: Site) -> Result<(Self, Orders), StoreError> {
         let (revision, plan) = store.plan()?.unwrap_or_default();
         let (zigbee, matter) = (site.broker.is_some(), site.matter.is_some());
-        let used = [(Source::Zigbee, zigbee), (Source::Matter, matter)];
+        let esphome = !store.esphome()?.is_empty();
+        let used = [(Source::Zigbee, zigbee), (Source::Matter, matter), (Source::Esphome, esphome)];
         let mut world = World {
             simulated: false,
             offline: used.into_iter().filter_map(|(source, used)| used.then_some(source)).collect(),
@@ -248,6 +269,8 @@ impl Hub {
             sources: BTreeMap::new(),
             network: zigbee.then(Default::default),
             matter: matter.then(Default::default),
+            // Vide tant qu'aucun appareil n'est ajouté.
+            esphome: Some(Network::default()),
             scenes: BTreeMap::new(),
             place: None,
             theme: Theme::default(),
@@ -275,6 +298,7 @@ impl Hub {
             .map(|(id, automation)| (AutomationId(id), automation))
             .collect();
         world.pending = store.pending()?;
+        let boards = store.esphome()?;
         let messages = broadcast::channel(BACKLOG).0;
         let saving = tokio::sync::Mutex::new(());
         Ok((
@@ -284,7 +308,7 @@ impl Hub {
                 links,
                 store,
                 automations,
-                extensions: Extensions::new(site),
+                extensions: Extensions::new(site, boards),
                 saving,
             },
             orders,
@@ -380,6 +404,10 @@ impl Hub {
                     let network = world.matter.insert(network);
                     encode(&Message::Matter { matter: Some((&*network).into()) })
                 }
+                Source::Esphome => {
+                    let network = world.esphome.insert(network);
+                    encode(&Message::Esphome { esphome: Some((&*network).into()) })
+                }
                 // L'interface n'en montre pas d'autre.
                 Source::Extension(_) => return,
             },
@@ -432,6 +460,7 @@ impl Hub {
         match source {
             Source::Zigbee => world.network = network,
             Source::Matter => world.matter = network,
+            Source::Esphome => world.esphome = network,
             Source::Extension(_) => {}
         }
         if running {
@@ -534,6 +563,10 @@ impl World {
         }
     }
 
+    pub(crate) fn is_simulated(&self) -> bool {
+        self.simulated
+    }
+
     pub(crate) fn home(&self) -> &Home {
         &self.home
     }
@@ -553,6 +586,7 @@ impl World {
             actions: &self.actions,
             network: self.network.as_ref().map(NetworkView::from),
             matter: self.matter.as_ref().map(MatterView::from),
+            esphome: self.esphome.as_ref().map(EsphomeView::from),
             theme: self.theme,
             cards: &self.cards,
             screens: &self.screens,

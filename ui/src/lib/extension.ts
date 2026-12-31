@@ -6,7 +6,8 @@ import type { Capability, Device, Extension, Permissions } from './model';
 const SEEN: Record<Capability, string> = {
 	power: t('ce qui est allumé'),
 	brightness: t('la luminosité des lampes'),
-	color_temperature: t('la couleur des lampes'),
+	color_temperature: t('le blanc des lampes'),
+	color: t('la couleur des lampes'),
 	cover_position: t('l’ouverture des volets'),
 	target_temperature: t('les consignes de chauffage'),
 	heating_mode: t('le mode du chauffage'),
@@ -29,7 +30,8 @@ const SEEN: Record<Capability, string> = {
 const DONE: Partial<Record<Capability, string>> = {
 	power: t('allumer et éteindre'),
 	brightness: t('régler la luminosité'),
-	color_temperature: t('changer la couleur des lampes'),
+	color_temperature: t('régler le blanc des lampes'),
+	color: t('changer la couleur des lampes'),
 	cover_position: t('ouvrir et fermer les volets'),
 	target_temperature: t('régler le chauffage'),
 	heating_mode: t('changer le mode du chauffage'),
@@ -128,6 +130,20 @@ export function rightsOf({
 				: []
 		},
 		{
+			title: t('Relier par le réseau de la maison'),
+			rights: permissions.esphome
+				? [
+						{
+							key: 'esphome',
+							text: t('les appareils ESPHome, dont les écrans commandent ce que tu choisis'),
+							// Un accord donné par une version plus ancienne n'en dit rien.
+							fresh: known !== undefined && !known.esphome,
+							serious: true
+						}
+					]
+				: []
+		},
+		{
 			title: t('Exécuter'),
 			rights: permissions.automation
 				? [
@@ -161,8 +177,8 @@ export function rightsOf({
 
 /** Ce qu'elle voit peut sortir de la maison. */
 export function leaks(permissions: Permissions): boolean {
-	const { read, network, mqtt, matter, place, automation } = permissions;
-	const knows = read.length > 0 || mqtt.length > 0 || matter || place || automation;
+	const { read, network, mqtt, matter, esphome, place, automation } = permissions;
+	const knows = read.length > 0 || mqtt.length > 0 || matter || esphome || place || automation;
 	return knows && network.length > 0;
 }
 

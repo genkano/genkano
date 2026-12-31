@@ -1,0 +1,18 @@
+{
+  "id": "esphome",
+  "name": "ESPHome",
+  "version": "0.1.0",
+  "description": "Relie les appareils ESPHome, et laisse leurs écrans commander les appareils choisis.",
+  "permissions": {
+    "provide": true,
+    "esphome": true,
+    "read": [
+      "power", "brightness", "color_temperature", "color", "cover_position", "target_temperature", "heating_mode",
+      "lock", "temperature", "humidity", "occupancy", "contact", "smoke", "carbon_monoxide", "water_leak",
+      "illuminance", "consumption", "battery"
+    ],
+    "control": [
+      "power", "brightness", "color_temperature", "color", "cover_position", "target_temperature", "heating_mode"
+    ]
+  }
+}

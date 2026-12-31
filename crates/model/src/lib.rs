@@ -3,6 +3,7 @@
 //! Une valeur qui existe est valide : les constructeurs et la désérialisation
 //! refusent un pourcentage de 140 ou deux pièces qui se chevauchent.
 
+mod color;
 mod command;
 mod device;
 mod event;
@@ -13,6 +14,7 @@ mod state;
 mod theme;
 mod value;
 
+pub use color::Color;
 pub use command::{Command, CommandRecord, CommandStatus, InvalidTransition};
 pub use device::{Device, InvalidThermostat, Placement, Thermostat};
 pub use event::{Event, EventKind};

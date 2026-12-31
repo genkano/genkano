@@ -1,0 +1,150 @@
+# Un écran virtuel, compilé pour cette machine : les mêmes échanges que l'ESP32-2432S028R.
+esphome:
+  name: ecran-salon
+  friendly_name: Écran salon
+
+host:
+  mac_address: "02:00:00:00:00:01"
+
+logger:
+  level: INFO
+
+api:
+  port: 16053
+  encryption:
+    key: "cnVzdHktaG9tZS1lc3NhaS1lY3Jhbi1jbGUtMzJvY3Q="
+  homeassistant_services: true
+  homeassistant_states: true
+
+globals:
+  - id: red
+    type: float
+    initial_value: "0"
+
+output:
+  - { platform: template, id: out_r, type: float, write_action: [] }
+  - { platform: template, id: out_g, type: float, write_action: [] }
+  - { platform: template, id: out_b, type: float, write_action: [] }
+  - { platform: template, id: out_c, type: float, write_action: [] }
+  - { platform: template, id: out_w, type: float, write_action: [] }
+
+light:
+  - platform: rgb
+    name: Bandeau
+    red: out_r
+    green: out_g
+    blue: out_b
+  - platform: cwww
+    name: Plafonnier
+    cold_white: out_c
+    warm_white: out_w
+    cold_white_color_temperature: 6500 K
+    warm_white_color_temperature: 2700 K
+
+switch:
+  - platform: template
+    name: Prise
+    device_class: outlet
+    optimistic: true
+  - platform: template
+    name: Redémarrer
+    entity_category: config
+    optimistic: true
+
+number:
+  - platform: template
+    name: Geste
+    id: geste
+    min_value: 0
+    max_value: 10
+    step: 1
+    optimistic: true
+
+sensor:
+  - { platform: template, id: temp_radiateur, lambda: "return 19.0;", update_interval: 1s }
+  - platform: template
+    name: Température
+    device_class: temperature
+    unit_of_measurement: °C
+    lambda: "return 21.46;"
+    update_interval: 1s
+  - platform: template
+    name: Humidité
+    device_class: humidity
+    unit_of_measurement: "%"
+    lambda: "return 48.4;"
+    update_interval: 1s
+  - platform: homeassistant
+    name: Luminosité reçue
+    entity_id: light.salon
+    attribute: brightness
+    device_class: battery
+
+text_sensor:
+  - platform: homeassistant
+    id: lampe
+    entity_id: light.salon
+    on_value:
+      - logger.log: { level: INFO, format: "REÇU light.salon = %s", args: ["x.c_str()"] }
+  - platform: homeassistant
+    id: couleur
+    entity_id: light.salon
+    attribute: rgb_color
+    on_value:
+      - logger.log: { level: INFO, format: "REÇU light.salon rgb_color = %s", args: ["x.c_str()"] }
+
+binary_sensor:
+  - platform: template
+    name: Présence
+    device_class: occupancy
+    lambda: "return true;"
+  - platform: homeassistant
+    id: prise_maison
+    entity_id: switch.bureau
+    on_state:
+      - logger.log: { level: INFO, format: "REÇU switch.bureau = %d", args: ["x"] }
+
+cover:
+  - platform: template
+    name: Volet
+    optimistic: true
+    has_position: true
+
+climate:
+  - platform: thermostat
+    name: Radiateur
+    sensor: temp_radiateur
+    min_heating_off_time: 1s
+    min_heating_run_time: 1s
+    min_idle_time: 1s
+    heat_action: []
+    idle_action: []
+    default_preset: Jour
+    preset:
+      - name: Jour
+        default_target_temperature_low: 20 °C
+        mode: heat
+
+interval:
+  - interval: 3s
+    then:
+      - if:
+          condition:
+            api.connected:
+          then:
+            - homeassistant.action:
+                action: light.toggle
+                data:
+                  entity_id: light.salon
+            - homeassistant.action:
+                action: light.turn_on
+                data:
+                  entity_id: light.salon
+                data_template:
+                  rgb_color: "[{{ red }}, 128, 0]"
+                variables:
+                  red: "return 255;"
+            - homeassistant.action:
+                action: switch.toggle
+                data:
+                  entity_id: switch.bureau

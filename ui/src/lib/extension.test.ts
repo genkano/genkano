@@ -11,6 +11,7 @@ const permissions: Permissions = {
 	automation: false,
 	mqtt: [],
 	matter: false,
+	esphome: false,
 	provide: false
 };
 
@@ -115,6 +116,7 @@ describe('permissions d’une extension', () => {
 		expect(leaks({ ...permissions, read: [], place: true })).toBe(true);
 		expect(leaks({ ...permissions, read: [], mqtt: ['z/#'] })).toBe(true);
 		expect(leaks({ ...permissions, read: [], matter: true })).toBe(true);
+		expect(leaks({ ...permissions, read: [], esphome: true })).toBe(true);
 	});
 
 	it('ne concernent que certains appareils', () => {
