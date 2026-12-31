@@ -74,6 +74,7 @@ for program in zigbee2mqtt matter-server; do
     cp -R "installer/$program" "$package/$program"
     rm -rf "$package/$program/node_modules"
 done
+cp LICENSE-MIT LICENSE-APACHE "$package/"
 cp installer/install.sh "$package/install.sh"
 chmod 755 "$package/install.sh" "$package/rusty-home"
 echo "$version" >"$package/VERSION"

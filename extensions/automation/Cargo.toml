@@ -3,6 +3,7 @@ name = "automation"
 description = "Les automatisations de Rusty Home"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [lib]

@@ -32,3 +32,7 @@ Sur Linux 64 bits, Raspberry Pi compris, ou sur macOS avec Homebrew. Ajouter `-s
 | [Écrire une extension](extensions/README.md) | Kit Rust, permissions, cartes, écrans et signature |
 
 Le [plan du projet](https://claude.ai/artifact/HbXZ3NfP6H2QoCuydKLMow) dit ce qui est fait et ce qui reste.
+
+## Licence
+
+Au choix, [MIT](LICENSE-MIT) ou [Apache 2.0](LICENSE-APACHE). Sauf mention contraire, une contribution proposée à ce projet est offerte sous ces deux licences, sans autre condition.

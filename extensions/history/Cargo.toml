@@ -3,6 +3,7 @@ name = "history"
 description = "L'écran Historique de Rusty Home"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [lib]

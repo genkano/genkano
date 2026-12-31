@@ -3,6 +3,7 @@ name = "energy"
 description = "L'écran Énergie de Rusty Home"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [lib]
