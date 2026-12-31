@@ -56,6 +56,8 @@ enum Message<'a> {
         matter: Option<MatterView<'a>>,
         /// Absent si la maison ne peut pas utiliser ESPHome.
         esphome: Option<EsphomeView<'a>>,
+        /// Les extensions qui relient des appareils du réseau de la maison.
+        linked: Vec<LinkedView<'a>>,
         theme: Theme,
         cards: &'a [Carried],
         screens: &'a [CarriedScreen],
@@ -72,6 +74,9 @@ enum Message<'a> {
     },
     Esphome {
         esphome: Option<EsphomeView<'a>>,
+    },
+    Linked {
+        linked: Vec<LinkedView<'a>>,
     },
     Offline {
         offline: &'a BTreeSet<Source>,
@@ -121,6 +126,24 @@ struct EsphomeView<'a> {
     nodes: &'a [Node],
 }
 
+/// Une extension qui relie des appareils du réseau, et ces appareils.
+struct Linked {
+    name: String,
+    nodes: Vec<Node>,
+}
+
+/// Une extension et ses appareils pour l'interface.
+#[derive(Serialize)]
+struct LinkedView<'a> {
+    extension: &'a ExtensionId,
+    name: &'a str,
+    nodes: &'a [Node],
+}
+
+fn linked_views(linked: &BTreeMap<ExtensionId, Linked>) -> Vec<LinkedView<'_>> {
+    linked.iter().map(|(extension, Linked { name, nodes })| LinkedView { extension, name, nodes }).collect()
+}
+
 impl<'a> From<&'a Network> for EsphomeView<'a> {
     fn from(network: &'a Network) -> Self {
         Self { nodes: &network.nodes }
@@ -162,6 +185,7 @@ pub(crate) struct World {
     network: Option<Network>,
     matter: Option<Network>,
     esphome: Option<Network>,
+    linked: BTreeMap<ExtensionId, Linked>,
     pub(crate) scenes: BTreeMap<SceneId, Scene>,
     pub(crate) place: Option<Place>,
     theme: Theme,
@@ -234,6 +258,7 @@ impl Hub {
             network: None,
             matter: None,
             esphome: None,
+            linked: BTreeMap::new(),
             scenes: BTreeMap::new(),
             place: None,
             theme: Theme::default(),
@@ -269,6 +294,7 @@ impl Hub {
             matter: matter.then(Default::default),
             // Vide tant qu'aucun appareil n'est ajouté.
             esphome: Some(Network::default()),
+            linked: BTreeMap::new(),
             scenes: BTreeMap::new(),
             place: None,
             theme: Theme::default(),
@@ -406,8 +432,12 @@ impl Hub {
                     let network = world.esphome.insert(network);
                     encode(&Message::Esphome { esphome: Some((&*network).into()) })
                 }
-                // L'interface n'en montre pas d'autre.
-                Source::Extension(_) => return,
+                Source::Extension(id) => {
+                    // L'interface ne montre que celui des appareils ajoutés un par un.
+                    let Some(linked) = world.linked.get_mut(id) else { return };
+                    linked.nodes = network.nodes;
+                    encode(&Message::Linked { linked: linked_views(&world.linked) })
+                }
             },
             Update::Event(event) => {
                 match &event.kind {
@@ -444,6 +474,17 @@ impl Hub {
         };
         // Une erreur veut dire qu'aucune interface n'est ouverte.
         let _ = self.messages.send(message);
+    }
+
+    /// Une extension commence à relier des appareils du réseau, ou s'arrête.
+    pub(crate) fn link(&self, id: &ExtensionId, name: Option<String>) {
+        let mut world = self.world();
+        match name {
+            Some(name) => drop(world.linked.insert(id.clone(), Linked { name, nodes: Vec::new() })),
+            None if world.linked.remove(id).is_none() => return,
+            None => {}
+        }
+        let _ = self.messages.send(encode(&Message::Linked { linked: linked_views(&world.linked) }));
     }
 
     /// Une extension commence ou cesse d'apporter des appareils.
@@ -585,6 +626,7 @@ impl World {
             network: self.network.as_ref().map(NetworkView::from),
             matter: self.matter.as_ref().map(MatterView::from),
             esphome: self.esphome.as_ref().map(EsphomeView::from),
+            linked: linked_views(&self.linked),
             theme: self.theme,
             cards: &self.cards,
             screens: &self.screens,

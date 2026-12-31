@@ -14,6 +14,7 @@ mod manifest;
 mod matter;
 mod mqtt;
 mod network;
+mod peers;
 mod provider;
 mod runtime;
 mod screens;
@@ -32,10 +33,11 @@ pub use esphome::{
     MAX_BOARDS, esphome_found, esphome_identity,
 };
 pub use kept::{Kept, compile};
-pub use manifest::{Devices, ExtensionId, Grant, InvalidManifest, Manifest, Permissions, Screen, ScreenIcon};
+pub use manifest::{Devices, ExtensionId, Grant, InvalidManifest, Local, Manifest, Permissions, Screen, ScreenIcon};
 pub use matter::MatterServer;
 pub use mqtt::{Broker, Filter, InvalidFilter};
 pub use network::{Address, InvalidAddress, download};
+pub use peers::{MAX_PEERS, Peer, PeerFound, PeerIdentity, Peers, PeersSetup, peer_answers, peers_found};
 pub use provider::Courier;
 pub use runtime::{
     Failure, Gathered, HistoryError, House, LoadError, MAX_PROGRAM, Measure, Program, Refusal, Rules, Runtime,

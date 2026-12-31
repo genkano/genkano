@@ -12,7 +12,7 @@ const NAME_MAX: usize = 100;
 pub(crate) fn message(request: &Request, transaction: &str) -> Option<(&'static str, Value)> {
     Some(match request {
         // Un appareil Zigbee entre sans code, quand le réseau est ouvert.
-        Request::Add(_) | Request::Link { .. } => return None,
+        Request::Add(_) | Request::Pair { .. } | Request::Link { .. } => return None,
         Request::Open(open) => {
             ("permit_join", json!({"time": if *open { OPEN_S } else { 0 }, "transaction": transaction}))
         }

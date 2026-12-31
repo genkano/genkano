@@ -1,6 +1,18 @@
 [workspace]
 resolver = "3"
-members = ["crates/automation", "crates/esphome", "crates/extension", "crates/link", "crates/matter", "crates/model", "crates/server", "crates/sim", "crates/zigbee"]
+members = [
+    "crates/android-tv",
+    "crates/automation",
+    "crates/cast",
+    "crates/esphome",
+    "crates/extension",
+    "crates/link",
+    "crates/matter",
+    "crates/model",
+    "crates/server",
+    "crates/sim",
+    "crates/zigbee",
+]
 # Compilées en WebAssembly, avec leurs propres outils.
 exclude = ["crates/extension/tests/guest", "extensions"]
 
@@ -18,7 +30,7 @@ base64 = "0.23"
 axum = { version = "0.8", default-features = false, features = ["http1", "query", "tokio", "ws"] }
 axum-server = { version = "0.9", features = ["tls-rustls-ring"] }
 chrono = { version = "0.4", default-features = false }
-getrandom = "0.4"
+getrandom = { version = "0.4", features = ["sys_rng"] }
 jiff = { version = "1.1", default-features = false, features = ["serde", "std", "tz-system", "tzdb-bundle-always", "tzdb-zoneinfo"] }
 ring = "0.17"
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
@@ -30,6 +42,7 @@ genkano-esphome = { path = "crates/esphome" }
 genkano-link = { path = "crates/link" }
 genkano-model = { path = "crates/model" }
 genkano-sim = { path = "crates/sim" }
+rsa = { version = "0.10", default-features = false, features = ["encoding", "getrandom", "std"] }
 rusqlite = { version = "0.44", features = ["backup", "bundled"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
@@ -42,6 +55,7 @@ sha2 = "0.11"
 sunrise = "3"
 thiserror = "2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+tokio-rustls = { version = "0.26", default-features = false }
 tokio-tungstenite = "0.30"
 tower-http = { version = "0.7", features = ["fs"] }
 tracing = "0.1"
@@ -53,6 +67,13 @@ webpki-roots = "1"
 
 [profile.release]
 strip = true
+
+# Sans cela, trouver une clé RSA pendant les essais prend une minute.
+[profile.dev.package.crypto-bigint]
+opt-level = 3
+
+[profile.dev.package.crypto-primes]
+opt-level = 3
 
 # Sans cela, compiler une extension pendant les essais prend vingt secondes.
 [profile.dev.package.cranelift-codegen]

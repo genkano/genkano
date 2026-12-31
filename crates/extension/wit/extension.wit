@@ -2,7 +2,7 @@
 ///
 /// Encore expérimental : cette interface peut changer tant que la version
 /// commence par 0. Une extension compilée pour une autre version est refusée.
-package genkano:extension@0.9.0;
+package genkano:extension@0.10.0;
 
 interface types {
     /// Ce qu'un appareil sait faire ou mesurer.
@@ -15,6 +15,9 @@ interface types {
         target-temperature,
         heating-mode,
         lock,
+        /// Lancer la lecture et la mettre en pause.
+        playing,
+        volume,
         heating,
         lock-jammed,
         temperature,
@@ -60,6 +63,10 @@ interface types {
         heating-mode(heating),
         /// Vrai si la serrure est verrouillée.
         lock(bool),
+        /// Faux en pause ou à l'arrêt.
+        playing(bool),
+        /// De 0 à 100.
+        volume(u8),
         /// Vrai si le radiateur chauffe en ce moment.
         heating(bool),
         lock-jammed(bool),
@@ -92,6 +99,9 @@ interface types {
         set-heating-mode(heating),
         /// Verrouille avec vrai, déverrouille avec faux.
         set-lock(bool),
+        /// Lance la lecture avec vrai, la met en pause avec faux.
+        set-playing(bool),
+        set-volume(u8),
     }
 
     /// Deux pièces peuvent porter le même nom, à deux étages.
@@ -181,6 +191,13 @@ interface types {
         device: option<string>,
     }
 
+    record pairing {
+        address: string,
+        /// Des lettres et des chiffres, sans espace : ne jamais l'écrire dans le journal.
+        /// Absent pour demander à l'appareil d'afficher un nouveau code.
+        code: option<string>,
+    }
+
     /// Un changement du réseau demandé par un administrateur.
     variant wish {
         /// Accueillir de nouveaux appareils, ou ne plus en accueillir.
@@ -191,6 +208,8 @@ interface types {
         rename(renaming),
         remove(removal),
         link(linking),
+        /// Le code qu'affiche un appareil qui en attend un (`needs-code`).
+        pair(pairing),
     }
 
     record ask {
@@ -221,6 +240,34 @@ interface types {
         kind: u32,
         /// Son contenu, en protobuf.
         payload: list<u8>,
+    }
+
+    /// Un appareil du réseau de la maison, ajouté pour cette extension par un
+    /// administrateur.
+    record peer {
+        /// Il ne change jamais, même si l'appareil change d'adresse.
+        id: string,
+        name: string,
+    }
+
+    /// Une connexion à un appareil.
+    record peer-line {
+        peer: string,
+        port: u16,
+    }
+
+    record peer-opened {
+        line: peer-line,
+        /// Le certificat de l'appareil, en DER. Il prouve que c'est le même
+        /// appareil qu'avant, si l'extension l'a gardé. Vide si l'appareil ne
+        /// le prouve pas.
+        certificate: list<u8>,
+    }
+
+    record peer-data {
+        line: peer-line,
+        /// Un bout de ce que l'appareil envoie, coupé n'importe où.
+        data: list<u8>,
     }
 
     /// Un réglage de l'écran, choisi par la personne qui le regarde.
@@ -267,6 +314,14 @@ interface types {
         esphome-boards(list<string>),
         esphome(esphome-link),
         esphome-message(esphome-message),
+        /// Tous les appareils ajoutés pour l'extension, au départ puis à chaque
+        /// changement. Les connexions d'un appareil retiré sont fermées.
+        peers(list<peer>),
+        peer-opened(peer-opened),
+        /// La connexion n'a pas pu s'ouvrir, ou s'est coupée. Elle ne se rouvre
+        /// pas d'elle-même.
+        peer-closed(peer-line),
+        peer-data(peer-data),
         ordered(order),
         asked(ask),
         visited(visit),
@@ -315,6 +370,8 @@ interface provider {
 
     enum progress {
         joining,
+        /// L'appareil affiche un code. Un administrateur le donne avec `pair`.
+        needs-code,
         ready,
         failed,
         unsupported,
@@ -389,8 +446,9 @@ interface provider {
     reachable: func(online: bool);
     /// Ce qu'ils annoncent. Une valeur impossible est ignorée.
     tell: func(reports: list<report>);
-    /// Décrit le réseau. Genkano ne montre pour l'instant que ceux de Zigbee,
-    /// de Matter et d'ESPHome.
+    /// Décrit le réseau. Genkano ne montre que ceux de Zigbee, de Matter,
+    /// d'ESPHome et des extensions qui ont la permission `local`. L'adresse d'un
+    /// appareil est alors l'identifiant de `peer`.
     describe: func(network: network) -> result<_, refusal>;
     /// La commande est partie, et l'appareil devrait annoncer cette valeur.
     sent: func(order: u64, expected: state);
@@ -451,6 +509,35 @@ interface esphome {
     /// Envoie un message de l'API native. Les réponses arrivent dans
     /// l'évènement `esphome-message`.
     send: func(board: string, kind: u32, payload: list<u8>) -> result<_, refusal>;
+}
+
+/// Les appareils du réseau de la maison, avec la permission `local`. Un
+/// administrateur les ajoute un par un. Genkano garde leurs adresses, et ouvre
+/// des connexions chiffrées (TLS) vers les seuls ports acceptés. Il ne vérifie pas
+/// qui répond : ces appareils signent eux-mêmes leur certificat.
+interface peers {
+    use types.{peer-line};
+
+    enum refusal {
+        /// La permission n'a pas été acceptée, ou pas pour ce port.
+        not-allowed,
+        /// Cet appareil n'est pas ou plus ajouté.
+        unknown,
+        /// La connexion n'est pas ouverte.
+        offline,
+        /// Trop de messages en une minute, ou un message de plus de 64 Ko.
+        too-many,
+    }
+
+    /// Ouvre une connexion, et ferme celle qui existait. L'évènement
+    /// `peer-opened` ou `peer-closed` suit.
+    open: func(line: peer-line) -> result<_, refusal>;
+    send: func(line: peer-line, data: list<u8>) -> result<_, refusal>;
+    /// Ferme une connexion. Aucun évènement ne suit.
+    close: func(line: peer-line);
+    /// Le certificat que l'extension montre aux appareils, en DER. Genkano garde
+    /// sa clé. Vide si la fiche n'en demande pas.
+    identity: func() -> list<u8>;
 }
 
 /// Les automatisations de la maison, avec la permission `automation`. Genkano
@@ -846,6 +933,7 @@ world extension {
     import matter;
     import mqtt;
     import network;
+    import peers;
     import provider;
     import screens;
 

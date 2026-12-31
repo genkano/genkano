@@ -9,6 +9,6 @@ mod controller;
 mod entity;
 mod protocol;
 pub mod session;
-pub mod wire;
 
 pub use controller::{Controller, House, Output};
+pub use genkano_link::wire;

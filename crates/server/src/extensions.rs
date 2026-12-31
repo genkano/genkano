@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use genkano_extension::{
     Author, Broker, Card, CardId, Courier, Devices, EsphomeBoards, Extension, ExtensionId, Failure, Gathered, Grant,
-    Health, HistoryError, House, Kept, LoadError, Manifest, MatterServer, Measure, Offer, Permissions, Program,
+    Health, HistoryError, House, Kept, LoadError, Local, Manifest, MatterServer, Measure, Offer, Permissions, Program,
     Refusal, Rules, Runtime, Screen, SeenDevice, SeenRoom, Setup, Used, Version, Visitor,
 };
 use genkano_link::Update;
@@ -21,6 +21,7 @@ use crate::Hub;
 use crate::automations::Seat;
 use crate::history::recorded;
 use crate::hub::{Source, World};
+use crate::peers::Lists;
 use crate::store::{Store, StoreError};
 
 const MAX_EXTENSIONS: usize = 30;
@@ -238,6 +239,8 @@ pub(crate) struct Extensions {
     site: Site,
     /// Les appareils ESPHome, et où les joindre.
     pub(crate) boards: watch::Sender<EsphomeBoards>,
+    /// Les appareils du réseau confiés à chaque extension.
+    pub(crate) peers: Lists,
     /// Les dernières offres lues dans le magasin.
     offers: Mutex<Option<Vec<Offer>>>,
 }
@@ -282,6 +285,13 @@ impl Extensions {
         let all = self.all();
         let (_, installed) = all.iter().find(|(id, _)| Source::from(*id) == *source)?;
         installed.running.as_ref()?.courier()
+    }
+
+    /// Les appareils du réseau qu'une extension en marche sait relier.
+    pub(crate) fn local(&self, id: &ExtensionId) -> Option<Local> {
+        let all = self.all();
+        let installed = all.get(id).filter(|installed| installed.running.is_some())?;
+        installed.program.manifest().permissions().local().cloned()
     }
 
     /// Transmet un évènement à qui peut le connaître, sans attendre.
@@ -429,7 +439,7 @@ impl Hub {
         if let Some(granted) = standing.granted.as_ref().filter(|_| shipped) {
             self.store().save_choice(&id, granted, standing.enabled).await?;
         }
-        self.settle(id, program, standing).map_err(Into::into)
+        self.settle(id, program, standing).await
     }
 
     /// Accepte les permissions d'une extension, choisit ses appareils et la
@@ -453,7 +463,7 @@ impl Hub {
             }
         }
         self.store().save_choice(id, &grant, enabled).await?;
-        self.settle(id.clone(), program, Standing { granted: Some(grant), enabled, ..known }).map_err(Into::into)
+        self.settle(id.clone(), program, Standing { granted: Some(grant), enabled, ..known }).await
     }
 
     /// Retire une extension. Une extension livrée reste : seule la version du
@@ -470,7 +480,7 @@ impl Hub {
             let program = self.extensions.runtime()?.load(written).await?;
             self.store().save_extension(id, Vec::new()).await?;
             let granted = Some(whole_house(&program));
-            self.settle(id.clone(), program, Standing { granted, replaced: false, ..known })?;
+            self.settle(id.clone(), program, Standing { granted, replaced: false, ..known }).await?;
             return Ok(());
         }
         if !self.extensions.all().contains_key(id) {
@@ -478,7 +488,9 @@ impl Hub {
         }
         self.store().remove_extension(id).await?;
         self.stop(id);
+        self.forget_peers(id);
         self.supplied(&id.into(), false);
+        self.link(id, None);
         self.extensions.cards.send_replace(());
         Ok(())
     }
@@ -528,15 +540,25 @@ impl Hub {
     }
 
     /// Met une extension à sa place, en marche si elle peut l'être.
-    fn settle(self: &Arc<Self>, id: ExtensionId, program: Program, standing: Standing) -> Result<Shown, LoadError> {
+    async fn settle(
+        self: &Arc<Self>,
+        id: ExtensionId,
+        program: Program,
+        standing: Standing,
+    ) -> Result<Shown, ExtensionRefused> {
         let Standing { granted, enabled, memory, .. } = &standing;
         let runtime = self.extensions.runtime()?;
         let source = Source::from(&id);
+        let manifest = program.manifest();
+        let accepted = granted.as_ref().filter(|granted| manifest.permissions().within(&granted.permissions));
+        let links = *enabled && accepted.is_some() && manifest.permissions().local().is_some();
+        let peers = if links { self.acquaint(manifest).await? } else { None };
         // L'ancienne s'arrête avant que la nouvelle démarre.
         self.stop(&id);
         let provides = |grant: &Grant| grant.permissions.provide() && program.manifest().permissions().provide();
         let starts = *enabled && granted.as_ref().is_some_and(provides);
         self.supplied(&source, starts);
+        self.link(&id, peers.as_ref().map(|_| manifest.name().to_owned()));
         let mut all = self.extensions.all();
         // Un ancien programme qui finit son dernier geste garde ses propres cartes, que personne ne montre.
         let cards = Shelf::default();
@@ -558,6 +580,7 @@ impl Hub {
                 broker: broker.clone(),
                 matter: matter.clone(),
                 esphome: Some(self.extensions.boards.subscribe()),
+                peers,
                 rules: Some(rules),
                 prefix,
             };
@@ -606,7 +629,7 @@ pub(crate) async fn start_extensions(hub: Weak<Hub>) {
             let id = program.manifest().id().clone();
             let memory = hub.remember(&id, data);
             let standing = Standing { granted, enabled, memory, replaced: false };
-            hub.settle(id, program, standing).map_err(ExtensionRefused::from)
+            hub.settle(id, program, standing).await
         };
         if let Err(error) = restored.await {
             tracing::error!(extension = id, %error, "extension ignorée");
@@ -636,7 +659,7 @@ async fn start_shipped(hub: &Arc<Hub>, name: &str, stored: &[String]) -> Result<
                     let id = program.manifest().id().clone();
                     let memory = hub.remember(&id, data);
                     let standing = Standing { granted, enabled, memory, replaced: true };
-                    return hub.settle(id, program, standing).map_err(ExtensionRefused::from);
+                    return hub.settle(id, program, standing).await;
                 }
                 // Après un retour à une version de Genkano qui ne la connaît pas.
                 Err(error) => tracing::warn!(extension = name, %error, "version du magasin ignorée"),
@@ -654,7 +677,7 @@ async fn start_shipped(hub: &Arc<Hub>, name: &str, stored: &[String]) -> Result<
             }
         };
         let standing = Standing { granted: Some(grant), enabled, memory: hub.remember(&id, data), replaced: false };
-        hub.settle(id, program, standing).map_err(ExtensionRefused::from)
+        hub.settle(id, program, standing).await
     };
     started.await.map(drop).map_err(|error| error.to_string())
 }
@@ -845,10 +868,17 @@ impl Store {
         Ok(())
     }
 
-    async fn remove_extension(self: &Arc<Self>, id: &ExtensionId) -> Result<(), StoreError> {
+    pub(crate) async fn remove_extension(self: &Arc<Self>, id: &ExtensionId) -> Result<(), StoreError> {
         let id = id.as_str().to_owned();
-        self.run(move |connection| Ok(connection.execute("DELETE FROM extension WHERE id = ?1", [id])?)).await?;
-        Ok(())
+        self.run(move |connection| {
+            let change = connection.transaction()?;
+            // Ses appareils et sa clé partent avec elle.
+            for table in ["extension WHERE id", "peer WHERE extension", "identity WHERE extension"] {
+                change.execute(&format!("DELETE FROM {table} = ?1"), [&id])?;
+            }
+            Ok(change.commit()?)
+        })
+        .await
     }
 }
 
@@ -1108,8 +1138,8 @@ mod tests {
 
         // Une version du magasin illisible, après un retour en arrière, laisse celle livrée.
         let mut broken = next(&read("energy"));
-        let at = broken.windows(5).position(|part| part == b"0.9.0").unwrap();
-        broken[at..at + 5].copy_from_slice(b"9.9.0");
+        let at = broken.windows(6).position(|part| part == b"0.10.0").unwrap();
+        broken[at..at + 6].copy_from_slice(b"9.10.0");
         store.save_extension(&named("energy"), broken).await.unwrap();
         drop(hub);
         let (hub, _sent) = house_with(&store, site());

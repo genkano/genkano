@@ -11,11 +11,15 @@ publish.workspace = true
 [dependencies]
 base64.workspace = true
 futures-util.workspace = true
+getrandom.workspace = true
 jiff.workspace = true
 mdns-sd.workspace = true
 reqwest.workspace = true
+rcgen.workspace = true
 ring.workspace = true
+rsa.workspace = true
 rustls.workspace = true
+rustls-pki-types.workspace = true
 rumqttc.workspace = true
 genkano-esphome.workspace = true
 genkano-link.workspace = true
@@ -25,6 +29,7 @@ serde_json.workspace = true
 snow.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["io-util", "net"] }
+tokio-rustls.workspace = true
 tokio-tungstenite.workspace = true
 tracing.workspace = true
 wasmparser.workspace = true
@@ -33,10 +38,7 @@ wasmtime-wasi.workspace = true
 webpki-roots.workspace = true
 
 [dev-dependencies]
-rcgen.workspace = true
-rustls-pki-types.workspace = true
 tokio = { workspace = true, features = ["io-util", "net", "test-util"] }
-tokio-rustls = { version = "0.26", default-features = false }
 
 [lints]
 workspace = true

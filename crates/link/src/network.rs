@@ -1,6 +1,6 @@
 use genkano_model::DeviceId;
 
-use crate::{Code, Node};
+use crate::{Code, Node, ShownCode};
 
 /// Le réseau d'une connexion : ses appareils physiques et son ouverture.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -24,6 +24,13 @@ pub enum Request {
     Open(bool),
     /// Ajoute un appareil avec son code d'association.
     Add(Code),
+    /// Donne le code que l'appareil affiche, ou lui en demande un nouveau.
+    Pair {
+        /// L'adresse de l'appareil.
+        address: String,
+        /// Le code affiché, ou rien pour en afficher un nouveau.
+        code: Option<ShownCode>,
+    },
     /// Change le nom d'un appareil.
     Rename {
         /// L'adresse de l'appareil.

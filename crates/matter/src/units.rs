@@ -448,6 +448,7 @@ impl Unit {
                 // Matter exige un délai court pour une serrure : un ordre rejoué plus tard est refusé.
                 timed: true,
             },
+            Command::SetPlaying(_) | Command::SetVolume(_) => return None,
         };
         Some((action, command.target_state()))
     }
@@ -507,6 +508,8 @@ fn state(capability: Capability, (endpoint, cluster): (u16, u32), attributes: &A
             State::Consumption(Watts::try_from((number(8)? as f64 / 1000.0).round().max(0.0) as i64).ok()?)
         }
         Capability::Battery => State::Battery(attributes.battery_level(endpoint)?),
+        // Les téléviseurs Matter ne sont pas encore reliés.
+        Capability::Playing | Capability::Volume => return None,
     })
 }
 

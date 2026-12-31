@@ -150,6 +150,8 @@ pub(crate) fn initial_state(capability: Capability, rng: &mut Rng) -> Result<Sta
         Capability::TargetTemperature => State::TargetTemperature(Celsius::new(200)?),
         Capability::HeatingMode => State::HeatingMode(HeatingMode::Heat),
         Capability::Lock => State::Lock(true),
+        Capability::Playing => State::Playing(false),
+        Capability::Volume => State::Volume(Percent::try_from(rng.between(10, 50))?),
         // Corrigé dès que la consigne et la température sont connues.
         Capability::Heating => State::Heating(false),
         Capability::LockJammed => State::LockJammed(false),

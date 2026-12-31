@@ -5,7 +5,7 @@
 #[path = "../../../extension/tests/support/mod.rs"]
 mod extensions;
 
-pub use extensions::shipped;
+pub use extensions::{built, shipped};
 
 use std::io::{BufRead, BufReader};
 use std::net::TcpListener;
@@ -112,16 +112,15 @@ pub async fn start_broker(port: u16, folder: &Folder) -> Running {
 }
 
 /// Envoie une requête HTTP simple et rend toute la réponse.
-async fn exchange(url: &str, method: &str, path: &str, cookie: &str, body: &Value) -> String {
+async fn exchange(url: &str, method: &str, path: &str, cookie: &str, body: &[u8]) -> String {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let host = url.trim_start_matches("ws://").split('/').next().unwrap();
-    let body = body.to_string();
     let mut stream = TcpStream::connect(host).await.unwrap();
     let request = format!(
-        "{method} /api/v1/{path} HTTP/1.1\r\nhost: {host}\r\ncookie: {cookie}\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{body}",
+        "{method} /api/v1/{path} HTTP/1.1\r\nhost: {host}\r\ncookie: {cookie}\r\nconnection: close\r\ncontent-length: {}\r\n\r\n",
         body.len()
     );
-    stream.write_all(request.as_bytes()).await.unwrap();
+    stream.write_all(&[request.as_bytes(), body].concat()).await.unwrap();
     let mut response = String::new();
     stream.read_to_string(&mut response).await.unwrap();
     response
@@ -129,7 +128,7 @@ async fn exchange(url: &str, method: &str, path: &str, cookie: &str, body: &Valu
 
 /// Envoie une requête HTTP simple et rend l'état et le cookie reçus.
 pub async fn http(url: &str, method: &str, path: &str, cookie: &str, body: &Value) -> (u16, String) {
-    let response = exchange(url, method, path, cookie, body).await;
+    let response = exchange(url, method, path, cookie, body.to_string().as_bytes()).await;
     let status = response.split(' ').nth(1).unwrap().parse().unwrap();
     let cookie = response.lines().find_map(|line| line.strip_prefix("set-cookie: ")).unwrap_or_default();
     (status, cookie.split(';').next().unwrap().to_owned())
@@ -137,13 +136,23 @@ pub async fn http(url: &str, method: &str, path: &str, cookie: &str, body: &Valu
 
 /// Envoie une requête et lit sa réponse JSON.
 pub async fn post(url: &str, path: &str, body: &Value) -> Value {
-    let response = exchange(url, "POST", path, "", body).await;
+    let response = exchange(url, "POST", path, "", body.to_string().as_bytes()).await;
     serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap()
+}
+
+/// Installe une extension et l'accepte pour toute la maison.
+pub async fn install(url: &str, cookie: &str, program: &[u8]) {
+    let response = exchange(url, "POST", "extensions", cookie, program).await;
+    let shown = response.split_once("\r\n\r\n").unwrap().1;
+    let shown: Value = serde_json::from_str(shown).unwrap_or_else(|_| panic!("{response}"));
+    let choice = serde_json::json!({"permissions": shown["permissions"], "devices": "all", "enabled": true});
+    let path = format!("extensions/{}", shown["id"].as_str().unwrap());
+    assert_eq!(http(url, "PUT", &path, cookie, &choice).await.0, 200, "{shown}");
 }
 
 /// Lit une réponse JSON.
 pub async fn read(url: &str, path: &str, cookie: &str) -> Value {
-    let response = exchange(url, "GET", path, cookie, &Value::Null).await;
+    let response = exchange(url, "GET", path, cookie, b"null").await;
     serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap()
 }
 

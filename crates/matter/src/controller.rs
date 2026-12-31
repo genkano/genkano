@@ -233,7 +233,9 @@ impl Controller {
         let node = |address: &str| address.parse().ok().filter(|node: &u64| self.nodes.contains_key(node));
         let (command, args) = match request {
             // Matter ajoute un appareil à la fois, avec son code.
-            Request::Open(_) | Request::Link { .. } => return refused(RequestError::Refused),
+            Request::Open(_) | Request::Pair { .. } | Request::Link { .. } => {
+                return refused(RequestError::Refused);
+            }
             Request::Add(code) => {
                 ("commission_with_code", json!({"code": code.as_str(), "network_only": !self.bluetooth}))
             }

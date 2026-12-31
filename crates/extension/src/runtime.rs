@@ -17,12 +17,13 @@ use crate::kept::{self, Kept};
 use crate::matter::Connection as MatterConnection;
 use crate::mqtt::{Connection, Filter};
 use crate::network::{Prepared, client, public_roots};
+use crate::peers::Connection as PeersConnection;
 use crate::provider::Provider;
 use crate::screens::{Visit, Visits};
 use crate::signature::{self, Author};
 use crate::{Card, CardId, Grant, Manifest};
 use bindings::genkano::extension::{
-    automation, cards, clock, esphome, history, home, host, matter, mqtt, network, provider, screens, types,
+    automation, cards, clock, esphome, history, home, host, matter, mqtt, network, peers, provider, screens, types,
 };
 
 pub(crate) mod bindings {
@@ -60,7 +61,7 @@ const MAX_SCREEN_COMMANDS: u32 = 1_200;
 /// Demandes au réseau permises en une minute, et à la fois.
 const MAX_REQUESTS: u32 = 60;
 const MAX_WAITING: usize = 4;
-/// Messages MQTT, Matter et ESPHome permis en une minute : un par appareil à la connexion, et plus.
+/// Messages MQTT, Matter, ESPHome et locaux permis en une minute : un par appareil à la connexion, et plus.
 const MAX_PUBLISHED: u32 = 6_000;
 const MAX_PAYLOAD: usize = 64 * 1024;
 /// Commandes et réponses d'un moteur d'automatisations permises en une minute :
@@ -363,13 +364,20 @@ impl Instance {
         self.store.data().wake
     }
 
-    /// Attend la réponse d'une demande au réseau. Peut être abandonné sans rien perdre.
-    pub(crate) async fn answer(&mut self) -> Option<types::Answer> {
-        self.store.data_mut().waiting.join_next().await?.ok()
-    }
-
-    pub(crate) async fn answered(&mut self, answer: types::Answer) -> Result<(), Failure> {
-        self.handle(types::Event::Answered(answer)).await
+    /// Attend la réponse d'une demande au réseau, ou une nouvelle d'un appareil
+    /// local. Peut être abandonné sans rien perdre.
+    pub(crate) async fn heard(&mut self) -> Option<types::Event> {
+        let Guest { waiting, connections, .. } = self.store.data_mut();
+        let peers = async {
+            match &mut connections.peers {
+                Some(peers) => peers.next().await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            Some(answer) = waiting.join_next() => answer.ok().map(types::Event::Answered),
+            event = peers => Some(event),
+        }
     }
 
     pub(crate) async fn timer(&mut self) -> Result<(), Failure> {
@@ -458,6 +466,7 @@ pub(crate) struct Connections {
     pub(crate) broker: Option<Connection>,
     pub(crate) matter: Option<MatterConnection>,
     pub(crate) esphome: Option<EsphomeConnection>,
+    pub(crate) peers: Option<PeersConnection>,
     pub(crate) rules: Option<Arc<dyn Rules>>,
 }
 
@@ -640,6 +649,49 @@ impl esphome::Host for Guest {
         }
         let fits = payload.len() <= MAX_SENT && self.published.spend();
         if fits && boards.send(&board, (kind, payload)) { Ok(()) } else { Err(esphome::Refusal::TooMany) }
+    }
+}
+
+impl Guest {
+    /// Les appareils locaux, si ce port est permis.
+    fn peers(&mut self, port: u16) -> Result<&mut PeersConnection, peers::Refusal> {
+        let permitted = self.grant.permissions.local().is_some_and(|local| local.ports().contains(&port));
+        self.connections.peers.as_mut().filter(|_| permitted).ok_or(peers::Refusal::NotAllowed)
+    }
+}
+
+impl peers::Host for Guest {
+    fn open(&mut self, line: types::PeerLine) -> Result<(), peers::Refusal> {
+        let peers = self.peers(line.port)?;
+        if !peers.knows(&line.peer) {
+            return Err(peers::Refusal::Unknown);
+        }
+        if !self.published.spend() {
+            return Err(peers::Refusal::TooMany);
+        }
+        if self.peers(line.port)?.open(line) { Ok(()) } else { Err(peers::Refusal::Unknown) }
+    }
+
+    fn send(&mut self, line: types::PeerLine, data: Vec<u8>) -> Result<(), peers::Refusal> {
+        let peers = self.peers(line.port)?;
+        if !peers.knows(&line.peer) {
+            return Err(peers::Refusal::Unknown);
+        }
+        if !peers.is_open(&line) {
+            return Err(peers::Refusal::Offline);
+        }
+        let fits = data.len() <= MAX_PAYLOAD && self.published.spend();
+        if fits && self.peers(line.port)?.send(line, data) { Ok(()) } else { Err(peers::Refusal::TooMany) }
+    }
+
+    fn close(&mut self, line: types::PeerLine) {
+        if let Ok(peers) = self.peers(line.port) {
+            peers.close(line);
+        }
+    }
+
+    fn identity(&mut self) -> Vec<u8> {
+        self.connections.peers.as_ref().map(PeersConnection::certificate).unwrap_or_default()
     }
 }
 

@@ -8,6 +8,8 @@ const CONFIRM_MS: u64 = 10_000;
 const COVER_CONFIRM_MS: u64 = 120_000;
 /// Un volet s'arrête rarement au pour cent près.
 const COVER_TOLERANCE: u8 = 2;
+/// Un appareil range le volume dans ses propres crans.
+const VOLUME_TOLERANCE: u8 = 3;
 
 /// Suit les commandes jusqu'à leur confirmation ou leur échec.
 #[derive(Debug, Default)]
@@ -96,6 +98,9 @@ fn matches(expected: State, reported: State) -> bool {
     match (expected, reported) {
         (State::CoverPosition(expected), State::CoverPosition(reported)) => {
             expected.get().abs_diff(reported.get()) <= COVER_TOLERANCE
+        }
+        (State::Volume(expected), State::Volume(reported)) => {
+            expected.get().abs_diff(reported.get()) <= VOLUME_TOLERANCE
         }
         // Un appareil arrondit la couleur à sa façon.
         (State::Color(expected), State::Color(reported)) => expected.is_near(reported),

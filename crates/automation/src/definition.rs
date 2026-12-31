@@ -152,9 +152,11 @@ impl Test {
 /// La valeur brute d'une capacité qui se mesure.
 fn number(state: State) -> Option<i64> {
     match state {
-        State::Brightness(value) | State::CoverPosition(value) | State::Humidity(value) | State::Battery(value) => {
-            Some(value.get().into())
-        }
+        State::Brightness(value)
+        | State::CoverPosition(value)
+        | State::Volume(value)
+        | State::Humidity(value)
+        | State::Battery(value) => Some(value.get().into()),
         State::ColorTemperature(value) => Some(value.get().into()),
         State::TargetTemperature(value) | State::Temperature(value) => Some(value.get().into()),
         State::Illuminance(value) => Some(value.get().into()),
@@ -163,6 +165,7 @@ fn number(state: State) -> Option<i64> {
         | State::Color(_)
         | State::HeatingMode(_)
         | State::Lock(_)
+        | State::Playing(_)
         | State::Heating(_)
         | State::LockJammed(_)
         | State::Occupancy(_)

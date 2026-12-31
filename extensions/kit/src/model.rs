@@ -37,6 +37,7 @@ impl From<link::Network> for provider::Network {
             product: node.product,
             progress: match node.progress {
                 link::Progress::Joining => provider::Progress::Joining,
+                link::Progress::NeedsCode => provider::Progress::NeedsCode,
                 link::Progress::Ready => provider::Progress::Ready,
                 link::Progress::Failed => provider::Progress::Failed,
                 link::Progress::Unsupported => provider::Progress::Unsupported,
@@ -62,6 +63,9 @@ impl TryFrom<types::Wish> for link::Request {
         Ok(match wish {
             types::Wish::Add(code) => Self::Add(link::Code::new(&code)?),
             types::Wish::Open(open) => Self::Open(open),
+            types::Wish::Pair(types::Pairing { address, code }) => {
+                Self::Pair { address, code: code.as_deref().map(link::ShownCode::new).transpose()? }
+            }
             types::Wish::Rename(types::Renaming { address, name }) => Self::Rename { address, name },
             types::Wish::Remove(types::Removal { address, force }) => Self::Remove { address, force },
             types::Wish::Link(types::Linking { address, name, device }) => {

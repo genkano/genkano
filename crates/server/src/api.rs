@@ -31,6 +31,7 @@ use crate::esphome::BoardRefused as EsphomeRefused;
 use crate::extensions::ExtensionRefused;
 use crate::history::{Period, now_s, recorded};
 use crate::hub::{Hub, PlanRefused, Source, alive, rejected};
+use crate::peers::PeerRefused;
 use crate::store::{Store, StoreError};
 use crate::updates::{UpdateError, Updates, Wanted as WantedVersion};
 
@@ -107,6 +108,10 @@ pub fn router(api: Api, interface: &Path) -> Router {
         .route("/boards/{id}", put(change_board).delete(remove_board))
         .route("/extensions", get(list_extensions).post(install_extension))
         .route("/extensions/{id}", put(choose_extension).delete(remove_extension))
+        .route("/extensions/{id}/peers", post(add_peer))
+        .route("/extensions/{id}/peers/found", get(find_peers))
+        .route("/extensions/{id}/peers/{peer}", delete(remove_peer))
+        .route("/extensions/{id}/peers/{peer}/code", put(pair_peer))
         .route("/store", get(known_offers))
         .route("/store/published", get(published_offers))
         .route("/store/{id}", post(install_offer))
@@ -265,6 +270,27 @@ impl From<EsphomeRefused> for Refused {
             EsphomeRefused::Unlinked(_) => StatusCode::BAD_GATEWAY,
             EsphomeRefused::Store(_) => {
                 tracing::error!(?error, "appareil ESPHome non enregistré");
+                StatusCode::INTERNAL_SERVER_ERROR
+            }
+        };
+        Self(status, error.to_string())
+    }
+}
+
+impl From<PeerRefused> for Refused {
+    fn from(error: PeerRefused) -> Self {
+        let status = match &error {
+            PeerRefused::Simulated
+            | PeerRefused::Stopped
+            | PeerRefused::Unknown
+            | PeerRefused::Unpaired(RequestError::UnknownNode) => StatusCode::NOT_FOUND,
+            PeerRefused::InvalidHost | PeerRefused::InvalidName | PeerRefused::Unpaired(RequestError::InvalidCode) => {
+                StatusCode::UNPROCESSABLE_ENTITY
+            }
+            PeerRefused::TooMany => StatusCode::CONFLICT,
+            PeerRefused::Unreachable | PeerRefused::Unpaired(_) => StatusCode::BAD_GATEWAY,
+            PeerRefused::Store(_) => {
+                tracing::error!(?error, "appareil non enregistré");
                 StatusCode::INTERNAL_SERVER_ERROR
             }
         };
@@ -764,6 +790,55 @@ async fn remove_extension(
 ) -> Result<StatusCode, Refused> {
     api.visitor(&headers).await?.admin()?;
     api.hub.uninstall(&extension(id)?).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn add_peer(
+    State(api): State<Api>,
+    UrlPath(id): UrlPath<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, Refused> {
+    api.visitor(&headers).await?.admin()?;
+    Ok((StatusCode::CREATED, json(&api.hub.add_peer(&extension(id)?, read(&body)?).await?)).into_response())
+}
+
+async fn find_peers(
+    State(api): State<Api>,
+    UrlPath(id): UrlPath<String>,
+    headers: HeaderMap,
+) -> Result<Response, Refused> {
+    api.visitor(&headers).await?.admin()?;
+    Ok(json(&api.hub.find_peers(&extension(id)?).await?))
+}
+
+async fn remove_peer(
+    State(api): State<Api>,
+    UrlPath((id, peer)): UrlPath<(String, String)>,
+    headers: HeaderMap,
+) -> Result<StatusCode, Refused> {
+    api.visitor(&headers).await?.admin()?;
+    api.hub.remove_peer(&extension(id)?, &peer).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Le code qu'un appareil affiche, ou rien pour qu'il en affiche un nouveau.
+#[derive(Deserialize)]
+struct ShownOnScreen {
+    code: Option<String>,
+}
+
+async fn pair_peer(
+    State(api): State<Api>,
+    UrlPath((id, peer)): UrlPath<(String, String)>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<StatusCode, Refused> {
+    api.visitor(&headers).await?.admin()?;
+    // Le détail d'une erreur de lecture pourrait reprendre un bout du code.
+    let ShownOnScreen { code } = serde_json::from_slice(&body)
+        .map_err(|_| Refused(StatusCode::UNPROCESSABLE_ENTITY, "Demande illisible.".into()))?;
+    api.hub.pair_peer(&extension(id)?, peer, code).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
