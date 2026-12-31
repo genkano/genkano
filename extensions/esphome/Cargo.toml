@@ -3,6 +3,7 @@ name = "esphome"
 description = "Les appareils ESPHome, joints directement par leur API"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [lib]
