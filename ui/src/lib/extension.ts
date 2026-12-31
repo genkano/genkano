@@ -259,6 +259,8 @@ export function stateOf(extension: Extension): string {
 				: t('Attend ton accord');
 		case 'stopped':
 			return t('Arrêtée');
+		case 'outdated':
+			return t('Arrêtée : cette version ne convient plus à Genkano');
 		case 'starting':
 			return t('Démarre');
 		case 'running':

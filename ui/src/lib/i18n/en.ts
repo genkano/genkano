@@ -414,6 +414,8 @@ export const en = {
 		'Stopped: this version asks for new permissions',
 	'Attend ton accord': 'Waiting for your permission',
 	Arrêtée: 'Stopped',
+	'Arrêtée : cette version ne convient plus à Genkano':
+		'Stopped: this version no longer works with Genkano',
 	Démarre: 'Starting',
 	'En marche': 'Running',
 	'En panne : {reason}. Nouvel essai après {wait}.': 'Failed: {reason}. Trying again after {wait}.',
@@ -446,6 +448,10 @@ export const en = {
 		'The store withdrew this version, which is now stopped. A newer version replaces it.',
 	'Le magasin a retiré cette version, qui est arrêtée. Il vaut mieux la retirer aussi.':
 		'The store withdrew this version, which is now stopped. It is best to remove it too.',
+	'Mets-la à jour pour la remettre en marche. Son accord et ses réglages sont gardés.':
+		'Update it to start it again. Its permission and settings are kept.',
+	'Aucune version qui convient n’est connue pour l’instant. Son accord et ses réglages sont gardés.':
+		'No version that works is known for now. Its permission and settings are kept.',
 	'Voir ses extensions': 'See your extensions',
 	'Version {version}, {size} Ko.': 'Version {version}, {size} KB.',
 	'Ce qu’elle demande': 'What it asks for',

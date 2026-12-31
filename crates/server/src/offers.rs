@@ -29,7 +29,7 @@ pub(crate) struct Offered {
     shipped: bool,
     /// La version en place, ou rien.
     installed: Option<String>,
-    /// Une version plus récente que celle en place.
+    /// Une version plus récente que celle en place, ou la seule qui démarre.
     newer: bool,
 }
 
@@ -39,13 +39,13 @@ impl Hub {
         let known = self.extensions.shelves().as_ref()?.offers.clone();
         let compared = known.into_iter().map(|offer| {
             let id = offer.manifest().id();
-            let installed = self.extensions.version(id);
+            let (installed, newer) = self.extensions.compared(&offer).unzip();
             Offered {
                 manifest: offer.manifest().clone(),
                 badge: offer.badge(),
                 size: offer.size(),
                 shipped: is_shipped(id.as_str()),
-                newer: installed.as_deref().is_some_and(|version| offer.newer_than(version)),
+                newer: newer.unwrap_or(false),
                 installed,
             }
         });

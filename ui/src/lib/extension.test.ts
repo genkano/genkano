@@ -183,6 +183,7 @@ describe('état d’une extension', () => {
 		expect(stateOf(extension({ granted: { permissions, devices: 'all' } }))).toMatch(
 			/nouvelles permissions/
 		);
+		expect(stateOf(extension({ status: 'outdated' }))).toMatch(/ne convient plus/);
 		const fallen = { status: 'fallen', reason: 'elle n’a pas répondu à temps', retry_s: 128 };
 		expect(stateOf(extension(fallen))).toBe(
 			'En panne : elle n’a pas répondu à temps. Nouvel essai après 2\u00a0min.'

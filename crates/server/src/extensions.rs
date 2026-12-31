@@ -148,6 +148,8 @@ enum Status {
     ToAccept,
     /// Un administrateur l'a arrêtée.
     Stopped,
+    /// Elle est faite pour une autre version de Genkano : une mise à jour la relance.
+    Outdated,
     Starting,
     Running,
     /// Elle est tombée, et sera relancée après ce délai.
@@ -210,6 +212,7 @@ impl Installed {
                     Status::Fallen { reason, retry_s: delay.as_secs() }
                 }
             },
+            None if !self.program.is_compatible() => Status::Outdated,
             None if self.accepted() => Status::Stopped,
             None => Status::ToAccept,
         };
@@ -223,6 +226,11 @@ impl Installed {
             withdrawn,
             status,
         }
+    }
+
+    /// Une offre plus récente, ou la seule qui démarre avec cette version de Genkano.
+    fn improved_by(&self, offer: &Offer) -> bool {
+        !self.program.is_compatible() || offer.newer_than(self.program.manifest().version())
     }
 
     fn automates(&self) -> bool {
@@ -397,9 +405,11 @@ impl Extensions {
         self.shelves().as_ref().is_some_and(|known| known.withdrawn.contains(program.fingerprint()))
     }
 
-    /// La version installée d'une extension.
-    pub(crate) fn version(&self, id: &ExtensionId) -> Option<String> {
-        self.all().get(id).map(|installed| installed.program.manifest().version().to_owned())
+    /// La version installée d'une extension, et si cette offre la remplace.
+    pub(crate) fn compared(&self, offer: &Offer) -> Option<(String, bool)> {
+        let all = self.all();
+        let installed = all.get(offer.manifest().id())?;
+        Some((installed.program.manifest().version().to_owned(), installed.improved_by(offer)))
     }
 
     fn runtime(&self) -> Result<Runtime, LoadError> {
@@ -447,7 +457,7 @@ impl Hub {
                 Some(known) if known.program.author().is_some() && known.program.author() != program.author() => {
                     return Err(ExtensionRefused::OtherAuthor);
                 }
-                Some(known) if offer.is_some_and(|offer| !offer.newer_than(known.program.manifest().version())) => {
+                Some(known) if offer.is_some_and(|offer| !known.improved_by(offer)) => {
                     return Err(ExtensionRefused::UpToDate);
                 }
                 Some(known) => Some(known.standing.clone()),
@@ -623,13 +633,14 @@ impl Hub {
         let source = Source::from(&id);
         let manifest = program.manifest();
         let accepted = granted.as_ref().filter(|granted| manifest.permissions().within(&granted.permissions));
-        let links = *enabled && accepted.is_some() && manifest.permissions().local().is_some();
+        // Le choix de la personne reste écrit, pour le jour où une version convient.
+        let starts = *enabled && program.is_compatible();
+        let links = starts && accepted.is_some() && manifest.permissions().local().is_some();
         let peers = if links { self.acquaint(manifest).await? } else { None };
         // L'ancienne s'arrête avant que la nouvelle démarre.
         self.stop(&id);
         let provides = |grant: &Grant| grant.permissions.provide() && program.manifest().permissions().provide();
-        let starts = *enabled && granted.as_ref().is_some_and(provides);
-        self.supplied(&source, starts);
+        self.supplied(&source, starts && granted.as_ref().is_some_and(provides));
         self.link(
             &id,
             peers.as_ref().and_then(|_| {
@@ -640,7 +651,7 @@ impl Hub {
         let mut all = self.extensions.all();
         // Un ancien programme qui finit son dernier geste garde ses propres cartes, que personne ne montre.
         let cards = Shelf::default();
-        let running = granted.clone().filter(|_| *enabled).and_then(|grant| {
+        let running = granted.clone().filter(|_| starts).and_then(|grant| {
             let (orders, received) = mpsc::channel(QUEUE);
             tokio::spawn(follow_orders(Arc::downgrade(self), id.clone(), received));
             let house = Arc::new(Residence {
@@ -710,7 +721,13 @@ pub(crate) async fn start_extensions(hub: Weak<Hub>) {
     for id in stored.into_iter().filter(|id| !is_shipped(id)) {
         let restored = async {
             let (written, granted, enabled, data) = hub.store().extension(id.clone()).await?;
-            let program = hub.extensions.runtime()?.load(written).await?;
+            let program = match hub.extensions.runtime()?.load(written.clone()).await {
+                Err(LoadError::Incompatible(reason)) => {
+                    tracing::warn!(extension = id, reason, "extension faite pour une autre version de Genkano");
+                    Program::outdated(&written)?
+                }
+                loaded => loaded?,
+            };
             let id = program.manifest().id().clone();
             let memory = hub.remember(&id, data);
             let standing = Standing { granted, enabled, memory, replaced: false };
@@ -1138,6 +1155,45 @@ mod tests {
         assert!(store.extensions().await.unwrap().is_empty());
     }
 
+    #[tokio::test]
+    #[ignore = "demande la cible wasm32-wasip2"]
+    async fn an_outdated_extension_waits_for_its_next_version() {
+        use genkano_extension::{INTERFACE, publish};
+        let store = Arc::new(Store::open(":memory:".as_ref()).unwrap());
+        let guest = support::guest();
+        // Faite pour une interface qui n'existe plus.
+        let old = support::replaced(&guest, &format!("cards@{INTERFACE}.0"), "cards@0.10.0");
+        let id = Manifest::within(&old).unwrap().id().clone();
+        let grant = Grant { permissions: Manifest::within(&old).unwrap().permissions().clone(), devices: Devices::All };
+        store.save_extension(&id, old.clone()).await.unwrap();
+        store.save_choice(&id, &grant, true).await.unwrap();
+        store.save_memory(&id, b"souvenir".to_vec()).await.unwrap();
+
+        let (address, files) = shop().await;
+        let offer = Offer::of(&guest).unwrap();
+        files.lock().unwrap().insert(offer.file(), guest.clone());
+        let catalog = publish(br#"{"extensions":[]}"#, vec![offer]).unwrap().0;
+        files.lock().unwrap().insert("catalog.json".into(), catalog);
+        let (hub, _sent) = house_with(&store, Site { store: Some(address), ..Site::default() });
+        start_extensions(Arc::downgrade(&hub)).await;
+        let shown = || hub.extensions.list().pop().unwrap();
+        assert_eq!((shown().status, shown().enabled), (Status::Outdated, true));
+        assert!(matches!(hub.install(old).await, Err(ExtensionRefused::Load(LoadError::Incompatible(_)))));
+
+        // Une personne peut l'arrêter et la remettre en marche : elle attend toujours.
+        for enabled in [false, true] {
+            let choice = Choice { grant: grant.clone(), enabled };
+            assert_eq!(hub.choose(&id, choice).await.unwrap().status, Status::Outdated);
+        }
+        // La version qui convient reprend l'accord et la mémoire, même sous le même numéro.
+        hub.look_in_store().await.unwrap();
+        assert_eq!(json!(hub.offered().unwrap())[0]["newer"], json!(true));
+        hub.install_offer(&id).await.unwrap();
+        reaches(&hub, "running").await;
+        assert_eq!(json!(hub.offered().unwrap())[0]["newer"], json!(false));
+        assert_eq!(*hub.extensions.all().get(&id).unwrap().standing.memory.borrow(), b"souvenir");
+    }
+
     /// Un magasin dont les fichiers peuvent changer pendant l'essai.
     async fn shop() -> (String, Arc<Mutex<BTreeMap<String, Vec<u8>>>>) {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -1178,7 +1234,10 @@ mod tests {
         let store = Arc::new(Store::open(":memory:".as_ref()).unwrap());
         let (hub, _sent) = house_with(&store, site());
         start_extensions(Arc::downgrade(&hub)).await;
-        let version = |hub: &Hub, id: &str| hub.extensions.version(&named(id));
+        let version = |hub: &Hub, id: &str| {
+            let all = hub.extensions.all();
+            all.get(&named(id)).map(|installed| installed.program.manifest().version().to_owned())
+        };
         let shown =
             |hub: &Hub, id: &str| hub.extensions.list().into_iter().find(|e| *e.manifest.id() == named(id)).unwrap();
 

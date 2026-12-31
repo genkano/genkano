@@ -116,14 +116,25 @@
 						})
 					: t('Changer l’état de l’extension {name}.', { name })}
 				checked={extension.enabled}
-				disabled={busy || (extension.withdrawn && !extension.enabled)}
+				disabled={busy ||
+					extension.status === 'outdated' ||
+					(extension.withdrawn && !extension.enabled)}
 				onchange={(enabled) => choose(given, enabled)}
 			/>
 		{/if}
 	</div>
 	{#if extension.description}<p>{shippedText(extension.description)}</p>{/if}
-	{#if extension.permissions.provide && extension.status === 'stopped'}
+	{#if extension.permissions.provide && ['stopped', 'outdated'].includes(extension.status)}
 		<p>{t('Ses appareils ne sont plus dans la maison. Leur place sur le plan est gardée.')}</p>
+	{/if}
+	{#if extension.status === 'outdated'}
+		<p>
+			{update
+				? t('Mets-la à jour pour la remettre en marche. Son accord et ses réglages sont gardés.')
+				: t(
+						'Aucune version qui convient n’est connue pour l’instant. Son accord et ses réglages sont gardés.'
+					)}
+		</p>
 	{/if}
 	{#if extension.withdrawn}
 		<p class="leak">

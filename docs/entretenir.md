@@ -17,6 +17,8 @@ Avec Docker ou le paquet Debian, une copie est faite avant chaque changement de 
 
 Les extensions se mettent à jour à part, depuis l'écran « Extensions ». Genkano lit une fois par jour le catalogue du magasin sur GitHub, sans rien envoyer sur la maison. Rien ne s'installe sans qu'un administrateur le demande.
 
+Une nouvelle version de Genkano peut ne plus savoir lancer une extension déjà installée. Elle reste alors dans la liste, arrêtée, avec son accord, ses réglages et ses appareils, et « Mettre à jour » la remet en marche dès que le magasin a une version qui convient.
+
 ## Sauvegardes
 
 Chaque nuit à partir de 3 h, la maison est copiée, puis la copie est relue en entier avant d'être gardée : les sept dernières nuits, puis la première copie de chaque semaine pendant cinq semaines. L'écran « Sauvegardes » en fait une à la demande, en télécharge, en ajoute et en restaure. Restaurer copie d'abord l'état actuel, puis redémarre : il faut se reconnecter.

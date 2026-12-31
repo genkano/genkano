@@ -231,16 +231,30 @@ pub struct Runtime {
     client: reqwest::Client,
 }
 
-/// Une extension compilée, prête à être lancée.
+/// Une extension compilée, prête à être lancée si elle convient encore.
 #[derive(Clone)]
 pub struct Program {
     fingerprint: Arc<str>,
     manifest: Manifest,
     author: Option<Author>,
-    ready: bindings::ExtensionPre<Guest>,
+    /// Absent d'un programme fait pour une autre version de Genkano.
+    ready: Option<bindings::ExtensionPre<Guest>>,
 }
 
 impl Program {
+    /// Reprend un programme que [`Runtime::load`] a trouvé incompatible. Il se
+    /// montre et se remplace, mais ne démarre pas.
+    pub fn outdated(program: &[u8]) -> Result<Self, LoadError> {
+        let manifest = Manifest::within(program).map_err(|error| LoadError::Manifest(shortened(&error)))?;
+        let author = signature::author(program).map_err(|_| LoadError::Altered)?;
+        Ok(Self { fingerprint: fingerprint(program).into(), manifest, author, ready: None })
+    }
+
+    /// Cette version de Genkano sait la lancer.
+    pub fn is_compatible(&self) -> bool {
+        self.ready.is_some()
+    }
+
     /// Qui a signé le programme, ou rien sans signature.
     pub fn author(&self) -> Option<Author> {
         self.author
@@ -286,7 +300,7 @@ impl Runtime {
             let component = Component::from_binary(&engine, &program).map_err(incompatible)?;
             let ready = linker.instantiate_pre(&component).and_then(bindings::ExtensionPre::new);
             let fingerprint = fingerprint(&program).into();
-            Ok(Program { fingerprint, manifest, author, ready: ready.map_err(incompatible)? })
+            Ok(Program { fingerprint, manifest, author, ready: Some(ready.map_err(incompatible)?) })
         });
         compiled.await.map_err(|error| LoadError::Incompatible(error.to_string()))?
     }
@@ -301,6 +315,9 @@ impl Runtime {
         provider: Arc<Provider>,
         connections: Connections,
     ) -> Result<Instance, Failure> {
+        let Some(prepared) = &program.ready else {
+            return Err(Failure::NotStarted("elle est faite pour une autre version de Genkano".into()));
+        };
         let limits = StoreLimitsBuilder::new()
             .memory_size(MAX_MEMORY)
             .memories(MAX_MEMORIES)
@@ -341,7 +358,7 @@ impl Runtime {
         store.epoch_deadline_callback(|_| Ok(UpdateDeadline::YieldCustom(1, Box::pin(sleep(BEAT)))));
         let _beating = self.pulse.beat();
         let ready = timeout(START_TIME, async {
-            let extension = program.ready.instantiate_async(&mut store).await?;
+            let extension = prepared.instantiate_async(&mut store).await?;
             let started = extension.call_start(&mut store).await?;
             Ok((extension, started))
         });
