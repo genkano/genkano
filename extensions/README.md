@@ -68,7 +68,7 @@ Copier `window-heating`, l'ajouter aux `members` de `Cargo.toml`, puis changer t
 | `matter` | Avec `true`, elle peut parler au serveur Matter de la maison, donc à tous ses appareils |
 | `esphome` | Avec `true`, elle peut parler aux appareils ESPHome ajoutés par un administrateur |
 | `local` | Un genre d'appareils du réseau de la maison, ajoutés un par un par un administrateur : `{"service": "_googlecast._tcp", "ports": [8009]}`, 4 ports au plus. Avec `"identity": true`, l'extension leur montre toujours le même certificat |
-| `tunnel` | Avec `true`, elle prépare l'accès à la maison depuis Internet. Elle reçoit le jeton donné par un administrateur |
+| `tunnel` | Avec `true`, elle prépare l'accès à la maison depuis Internet. Genkano ne confie cette tâche qu'à l'extension livrée `cloudflare` |
 | `provide` | Avec `true`, elle peut apporter ses propres appareils |
 | `automation` | Avec `true`, elle exécute les automatisations, donc elle voit et commande toute la maison, serrures comprises. Une seule extension en marche à la fois |
 

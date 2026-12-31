@@ -56,8 +56,11 @@ else
 fi
 
 echo "Compilation des extensions livrées"
+# Une extension ajoutée ici s'ajoute aussi à SHIPPED dans notices.mjs.
+extensions="zigbee matter esphome automation energy history cloudflare"
 [ -d "$(rustc --print sysroot)/lib/rustlib/wasm32-wasip2" ] || rustup target add wasm32-wasip2
-cargo build --release --locked -p zigbee -p matter -p esphome -p automation -p energy -p history -p cloudflare --target wasm32-wasip2 --manifest-path extensions/Cargo.toml
+# shellcheck disable=SC2046,SC2086 # Un argument par extension.
+cargo build --release --locked $(printf -- '-p %s ' $extensions) --target wasm32-wasip2 --manifest-path extensions/Cargo.toml
 
 mkdir -p "$out"
 work=$(mktemp -d)
@@ -67,7 +70,7 @@ mkdir "$package"
 cp "target/${target:+$target/}release/genkano" "$package/genkano"
 cp -R ui/build "$package/ui"
 mkdir "$package/extensions"
-for extension in zigbee matter esphome automation energy history cloudflare; do
+for extension in $extensions; do
     cp "extensions/target/wasm32-wasip2/release/$extension.wasm" "$package/extensions/"
 done
 for program in zigbee2mqtt matter-server; do

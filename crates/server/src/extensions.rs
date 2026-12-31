@@ -342,13 +342,16 @@ impl Extensions {
         screens.collect()
     }
 
-    /// Une extension en marche a le droit d'ouvrir la maison à Internet.
+    /// L'extension qui ouvre la maison à Internet est en marche.
     pub(crate) fn exposes(&self) -> bool {
         self.exposer().is_some()
     }
 
+    /// Seule l'extension livrée reçoit le jeton d'un administrateur : son nom est réservé.
     fn exposer(&self) -> Option<Exposer> {
-        self.all().values().find_map(|installed| installed.running.as_ref()?.exposer())
+        let all = self.all();
+        let (_, installed) = all.iter().find(|(id, _)| id.as_str() == CLOUDFLARE)?;
+        installed.running.as_ref()?.exposer()
     }
 
     /// Annonce chaque extension mise en marche ou arrêtée, entre autres.

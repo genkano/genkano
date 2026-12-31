@@ -9,8 +9,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use genkano_extension::{
-    Card, CardId, Devices, Extension, Failure, Gathered, Grant, Health, HistoryError, House, LoadError, Measure,
-    Refusal, Rules, Runtime, SeenDevice, SeenRoom, Settings, Setup, Unreadable, Used,
+    Card, CardId, Devices, Exposure, ExposureError, Extension, Failure, Gathered, Grant, Health, HistoryError,
+    Hostname, House, LoadError, Measure, Refusal, Route, Rules, Runtime, SeenDevice, SeenRoom, Settings, Setup,
+    TunnelSecret, Unreadable, Used,
 };
 use genkano_link::Update;
 use genkano_model::{Capability, Celsius, Command, DeviceId, DeviceStates, Event, EventKind, Percent, RoomId, State};
@@ -378,6 +379,22 @@ async fn other_programs_are_refused() {
     // Un composant vide n'a pas de fiche.
     assert!(matches!(runtime.load(b"\0asm\x0d\0\x01\0".to_vec()).await, Err(LoadError::Manifest(_))));
     assert!(matches!(runtime.load(vec![0; 17 * 1024 * 1024]).await, Err(LoadError::TooBig)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "demande la cible wasm32-wasip2"]
+async fn a_tunnel_is_checked_before_it_is_held() {
+    let trial = Trial::start(&Runtime::new(None).unwrap(), false).await;
+    let (account, tunnel) = ("0123456789abcdef.0123456789abcdef", "6ff42ae2-765d-4adf-8112-31c55c1551ef");
+    let expose = async |token: &str| {
+        let hostname = Hostname::try_from(account.to_owned()).unwrap();
+        let secret = TunnelSecret::known(tunnel.to_owned());
+        trial.extension.exposer().unwrap().expose(Exposure { hostname, token: token.to_owned(), secret }).await
+    };
+    let route = Route { account: account.replace('.', ""), tunnel: tunnel.to_owned() };
+    assert_eq!(expose("bon").await, Ok(route));
+    assert_eq!(expose("refus").await, Err(ExposureError::NameTaken));
+    assert_eq!(expose("faux").await, Err(ExposureError::Refused));
 }
 
 #[tokio::test(flavor = "multi_thread")]

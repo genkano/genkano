@@ -15,6 +15,7 @@ use genkano::extension::network::{Method, Refusal, Request, fetch};
 use genkano::extension::peers;
 use genkano::extension::provider;
 use genkano::extension::screens::{self, Arrangement, Content, Figure, Page, Section};
+use genkano::extension::tunnel;
 use genkano::extension::types::{Capability, Command, Header, PeerLine, RequestFailure, State, Visit};
 
 wit_bindgen::generate!({ path: "../../wit" });
@@ -186,6 +187,15 @@ impl Guest for Trial {
                     answer(doors.into_iter().filter(|open| *open).count());
                 }
                 _ => {}
+            },
+            // Le jeton dit quoi répondre.
+            Event::Exposing(asked) => match asked.token.as_str() {
+                "refus" => tunnel::failed(asked.id, tunnel::Failure::NameTaken),
+                "faux" => tunnel::opened(asked.id, &tunnel::Route { account: "../etc".into(), tunnel: "x".into() }),
+                _ => tunnel::opened(
+                    asked.id,
+                    &tunnel::Route { account: asked.hostname.replace('.', ""), tunnel: asked.secret },
+                ),
             },
             Event::Broker(_)
             | Event::Message(_)
