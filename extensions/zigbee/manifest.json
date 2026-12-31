@@ -1,7 +1,7 @@
 {
   "id": "zigbee",
   "name": "Zigbee",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Relie les appareils Zigbee par Zigbee2MQTT.",
   "permissions": { "provide": true, "mqtt": ["zigbee2mqtt/#"] }
 }
