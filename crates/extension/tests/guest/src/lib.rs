@@ -11,11 +11,11 @@ use genkano::extension::home::{devices, place, send, states};
 use genkano::extension::host::{Level, log, save, saved, wake_in};
 use genkano::extension::matter;
 use genkano::extension::mqtt;
-use genkano::extension::peers;
 use genkano::extension::network::{Method, Refusal, Request, fetch};
+use genkano::extension::peers;
 use genkano::extension::provider;
 use genkano::extension::screens::{self, Arrangement, Content, Figure, Page, Section};
-use genkano::extension::types::{PeerLine, Capability, Command, Header, RequestFailure, State, Visit};
+use genkano::extension::types::{Capability, Command, Header, PeerLine, RequestFailure, State, Visit};
 
 wit_bindgen::generate!({ path: "../../wit" });
 
