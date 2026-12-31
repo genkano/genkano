@@ -73,6 +73,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "cloudflare"
+version = "0.1.0"
+dependencies = [
+ "genkano-cloudflare",
+ "genkano-kit",
+]
+
+[[package]]
 name = "const-oid"
 version = "0.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -165,6 +173,14 @@ version = "0.3.0"
 dependencies = [
  "genkano-link",
  "genkano-model",
+ "serde_json",
+]
+
+[[package]]
+name = "genkano-cloudflare"
+version = "0.3.0"
+dependencies = [
+ "serde",
  "serde_json",
 ]
 

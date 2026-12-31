@@ -1,0 +1,10 @@
+{
+  "id": "cloudflare",
+  "name": "Cloudflare Tunnel",
+  "version": "0.1.0",
+  "description": "Ouvre la maison à Internet sous ton propre nom de domaine, sans ouvrir de port dans la box.",
+  "permissions": {
+    "network": ["https://api.cloudflare.com"],
+    "tunnel": true
+  }
+}

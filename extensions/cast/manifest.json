@@ -1,7 +1,7 @@
 {
   "id": "cast",
   "name": "Google Cast",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Règle le volume et la lecture des Chromecast, des téléviseurs et des enceintes Google Cast.",
   "permissions": {
     "provide": true,

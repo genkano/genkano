@@ -22,9 +22,11 @@ use crate::peers::Connection as PeersConnection;
 use crate::provider::Provider;
 use crate::screens::{Visit, Visits};
 use crate::signature::{self, Author};
+use crate::tunnel::{Exposing, Exposings};
 use crate::{Card, CardId, Grant, Manifest};
 use bindings::genkano::extension::{
-    automation, cards, clock, esphome, history, home, host, matter, mqtt, network, peers, provider, screens, types,
+    automation, cards, clock, esphome, history, home, host, matter, mqtt, network, peers, provider, screens, tunnel,
+    types,
 };
 
 pub(crate) mod bindings {
@@ -326,6 +328,7 @@ impl Runtime {
             connections,
             published: Budget::new(MAX_PUBLISHED),
             visits: Visits::default(),
+            exposings: Exposings::default(),
             told: Budget::new(MAX_TOLD),
         };
         let mut store = Store::new(&self.engine, guest);
@@ -428,6 +431,12 @@ impl Instance {
         }
     }
 
+    /// Demande un tunnel. La réponse part d'elle-même vers la personne.
+    pub(crate) async fn exposing(&mut self, exposing: Exposing) -> Result<(), Failure> {
+        let exposure = self.store.data_mut().exposings.open(exposing);
+        self.handle(types::Event::Exposing(exposure)).await
+    }
+
     /// Transmet une nouvelle au moteur d'automatisations. La première contient
     /// toute la maison : elle peut prendre plus de temps.
     pub(crate) async fn news(&mut self, news: String) -> Result<(), Failure> {
@@ -498,6 +507,7 @@ pub(crate) struct Guest {
     connections: Connections,
     published: Budget,
     visits: Visits,
+    exposings: Exposings,
     told: Budget,
 }
 
@@ -700,6 +710,16 @@ impl peers::Host for Guest {
 
     fn identity(&mut self) -> Vec<u8> {
         self.connections.peers.as_ref().map(PeersConnection::certificate).unwrap_or_default()
+    }
+}
+
+impl tunnel::Host for Guest {
+    fn opened(&mut self, exposure: u64, route: tunnel::Route) {
+        self.exposings.answer(exposure, route.try_into());
+    }
+
+    fn failed(&mut self, exposure: u64, reason: tunnel::Failure) {
+        self.exposings.answer(exposure, Err(reason.into()));
     }
 }
 

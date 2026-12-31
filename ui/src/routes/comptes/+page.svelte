@@ -4,6 +4,7 @@
 	import Button from '#lib/components/Button.svelte';
 	import Field from '#lib/components/Field.svelte';
 	import Form from '#lib/components/Form.svelte';
+	import SecondFactor from '#lib/components/SecondFactor.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import type { Account, Role } from '#lib/model.ts';
@@ -90,14 +91,14 @@
 			<section>
 				<h2>{t('Personnes de la maison')}</h2>
 				<ul>
-					{#each accounts as { id, name, role } (id)}
+					{#each accounts as { id, name, role, second_factor } (id)}
 						<li>
 							<div>
 								<strong>{name}</strong>
 								<span>
 									{ROLES.find((known) => known.role === role)?.name}{id === account.id
 										? t(', c’est toi')
-										: ''}
+										: ''}{second_factor ? t(', double authentification') : ''}
 								</span>
 							</div>
 							{#if leaving === id}
@@ -165,6 +166,8 @@
 			<p class="done" role="status">{changed ? t('Mot de passe changé.') : ''}</p>
 		</section>
 
+		<section class="factor"><SecondFactor /></section>
+
 		<section>
 			<h2>{account.name}</h2>
 			<Button variant="outlined" onclick={signOut}>{t('Me déconnecter')}</Button>
@@ -181,6 +184,11 @@
 		max-width: 36rem;
 		margin-inline: auto;
 		padding: var(--space-5);
+	}
+
+	.factor {
+		display: grid;
+		gap: var(--space-3);
 	}
 
 	h2 {

@@ -1,21 +1,38 @@
 import { t } from './i18n';
 import { said } from './i18n/phrases';
+
+/** L'état d'une connexion à laquelle il manque le code du téléphone. */
+const CODE_NEEDED = 428;
+
+type Method = 'POST' | 'PUT' | 'DELETE';
+
 /** Envoie une demande au serveur. Rend le problème à montrer, ou `null`. */
-export async function request(
-	method: 'POST' | 'PUT' | 'DELETE',
+export const request = async (method: Method, path: string, body?: unknown) =>
+	(await send(method, path, body)).problem;
+
+/** Ouvre une session. Hors de la maison, le serveur demande aussi un code. */
+export async function signIn(name: string, password: string, code?: string) {
+	const { problem, status } = await send('POST', 'session', { name, password, code });
+	return { problem, needsCode: status === CODE_NEEDED };
+}
+
+async function send(
+	method: Method,
 	path: string,
-	body?: unknown
-): Promise<string | null> {
+	body: unknown
+): Promise<{ problem: string | null; status?: number }> {
 	try {
 		const response = await fetch(`/api/v1/${path}`, {
 			method,
 			headers: { 'content-type': 'application/json' },
 			body: body === undefined ? undefined : JSON.stringify(body)
 		});
-		if (response.ok) return null;
-		return said(await response.text()) || t('Le serveur a refusé la demande.');
+		const { ok, status } = response;
+		if (ok) return { problem: null, status };
+		const problem = said(await response.text()) || t('Le serveur a refusé la demande.');
+		return { problem, status };
 	} catch {
-		return t('Le serveur ne répond pas. Rien n’est enregistré.');
+		return { problem: t('Le serveur ne répond pas. Rien n’est enregistré.') };
 	}
 }
 

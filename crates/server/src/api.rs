@@ -1,11 +1,10 @@
 //! L'interface web et sa connexion en direct, version 1.
 
-use std::net::SocketAddr;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::Router;
 use axum::body::{Body, Bytes, to_bytes};
 use axum::extract::ws::{Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, Path as UrlPath, Query, Request as HttpRequest, State};
@@ -13,9 +12,11 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, delete, get, post, put};
-use genkano_extension::{CardId, ExtensionId, MAX_PROGRAM, Settings};
+use axum::{Extension as Known, Router};
+use genkano_extension::{CardId, ExposureError, ExtensionId, MAX_PROGRAM, Settings, at_home};
 use genkano_link::{Code, Request, RequestError};
 use genkano_model::{Capability, Command, DeviceId, Plan};
+use qrcodegen::{QrCode, QrCodeEcc};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast::error::RecvError;
@@ -23,7 +24,7 @@ use tokio::sync::watch;
 use tokio::time::{Instant, interval, timeout};
 use tower_http::services::{ServeDir, ServeFile};
 
-use crate::accounts::{Account, AccountError, Accounts, NewAccount, Role, Token};
+use crate::accounts::{Account, AccountError, Accounts, NewAccount, Place, Role, Token};
 use crate::automations::ChangeRefused;
 use crate::backups::{BackupError, BackupId, Backups, Kind};
 use crate::boards::{Asker, BoardRefused};
@@ -33,6 +34,7 @@ use crate::history::{Period, now_s, recorded};
 use crate::hub::{Hub, PlanRefused, Source, alive, rejected};
 use crate::peers::PeerRefused;
 use crate::store::{Store, StoreError};
+use crate::tunnel::{Remote, RemoteRefused, Wanted as WantedName};
 use crate::updates::{UpdateError, Updates, Wanted as WantedVersion};
 
 const COOKIE: &str = "genkano_session";
@@ -76,8 +78,55 @@ pub struct Api {
     pub backups: Option<Arc<Backups>>,
     /// Les mises à jour de Genkano.
     pub updates: Arc<Updates>,
+    /// L'accès depuis Internet. Une maison simulée n'en a pas.
+    pub remote: Option<Arc<Remote>>,
     /// La connexion est chiffrée.
     pub encrypted: bool,
+}
+
+/// Dit d'où vient une demande, selon la porte où elle arrive.
+type Recognize = fn(&HttpRequest) -> Caller;
+
+/// D'où vient une demande.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Caller {
+    /// À qui compter les essais ratés.
+    address: IpAddr,
+    /// Hors de la maison, il faut un second facteur.
+    outside: bool,
+}
+
+impl Caller {
+    /// Ce qui change les accès se fait de la maison : une session volée au loin
+    /// ne peut pas s'ouvrir une autre porte.
+    fn home(self) -> Result<Self, Refused> {
+        if self.outside {
+            return Err(Refused(
+                StatusCode::FORBIDDEN,
+                "Cela se change seulement depuis le réseau de la maison.".into(),
+            ));
+        }
+        Ok(self)
+    }
+
+    /// Un visiteur arrivé par le port du serveur. Un relais placé devant annonce
+    /// le vrai visiteur : cela ne peut que l'éloigner de la maison.
+    fn direct(peer: IpAddr, headers: &HeaderMap) -> Self {
+        let relayed = ["cf-connecting-ip", "cf-ray"].iter().any(|name| headers.contains_key(*name));
+        let forwarded = headers.get_all("x-forwarded-for").iter().next_back().is_some_and(|value| {
+            let last = value.to_str().ok().and_then(|text| text.rsplit(',').next()?.trim().parse().ok());
+            !last.is_some_and(at_home)
+        });
+        // La forme normalisée, que peu de relais écrivent, n'est pas lue : le doute éloigne.
+        let outside = relayed || forwarded || headers.contains_key(header::FORWARDED) || !at_home(peer);
+        Self { address: peer, outside }
+    }
+
+    /// Un visiteur arrivé par le tunnel : Cloudflare écrit son adresse.
+    fn tunnelled(headers: &HeaderMap) -> Self {
+        let address = headers.get("cf-connecting-ip").and_then(|value| value.to_str().ok()?.trim().parse().ok());
+        Self { address: address.unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED)), outside: true }
+    }
 }
 
 /// Les adresses du serveur. `interface` est le dossier de l'interface compilée.
@@ -85,6 +134,22 @@ pub struct Api {
 /// Le service doit connaître l'adresse des visiteurs, avec
 /// `into_make_service_with_connect_info::<SocketAddr>()`.
 pub fn router(api: Api, interface: &Path) -> Router {
+    let from = |request: &HttpRequest| {
+        // Sans adresse connue, le doute éloigne.
+        let peer = request.extensions().get().map(|ConnectInfo::<SocketAddr>(peer)| peer.ip());
+        Caller::direct(peer.unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED)), request.headers())
+    };
+    served(api, interface, from)
+}
+
+/// Les mêmes adresses, pour les visiteurs venus d'Internet par le tunnel.
+/// Cloudflare chiffre leur connexion.
+pub fn outside_router(api: Api, interface: &Path) -> Router {
+    let api = Api { encrypted: true, ..api };
+    served(api, interface, |request| Caller::tunnelled(request.headers())).layer(middleware::from_fn(encrypted_only))
+}
+
+fn served(api: Api, interface: &Path, from: Recognize) -> Router {
     let routes = Router::new()
         .route("/live", get(live))
         .route("/plan", put(save_plan))
@@ -129,9 +194,12 @@ pub fn router(api: Api, interface: &Path) -> Router {
         .route("/session", get(session).post(log_in).delete(log_out))
         .route("/setup", post(set_up))
         .route("/password", put(change_password))
+        .route("/second-factor", post(begin_pairing).put(finish_pairing).delete(remove_factor))
+        .route("/remote", get(remote).put(open_remote).delete(close_remote))
         .route("/accounts", get(list_accounts).post(create_account))
         .route("/accounts/{id}", delete(delete_account))
         .route("/{*path}", any(StatusCode::NOT_FOUND))
+        .layer(middleware::from_fn_with_state((api.clone(), from), recognize))
         .layer(middleware::from_fn(same_origin_only))
         .with_state(api);
     Router::new()
@@ -169,8 +237,14 @@ impl IntoResponse for Refused {
 impl From<AccountError> for Refused {
     fn from(error: AccountError) -> Self {
         let status = match &error {
-            AccountError::WrongPassword | AccountError::WrongCode => StatusCode::FORBIDDEN,
-            AccountError::TooManyAttempts => StatusCode::TOO_MANY_REQUESTS,
+            AccountError::WrongPassword
+            | AccountError::WrongCode
+            | AccountError::WrongFactor
+            | AccountError::FactorMissing => StatusCode::FORBIDDEN,
+            // L'interface montre alors le champ du code.
+            AccountError::FactorNeeded => StatusCode::PRECONDITION_REQUIRED,
+            AccountError::PairingGone => StatusCode::NOT_FOUND,
+            AccountError::TooManyAttempts | AccountError::TooManyFactors => StatusCode::TOO_MANY_REQUESTS,
             AccountError::AlreadySetUp | AccountError::NameTaken | AccountError::OwnAccount => StatusCode::CONFLICT,
             AccountError::InvalidName | AccountError::InvalidPassword => StatusCode::UNPROCESSABLE_ENTITY,
             AccountError::Store(_) | AccountError::Crypto => {
@@ -308,6 +382,27 @@ impl From<BackupError> for Refused {
             BackupError::Incomplete => StatusCode::BAD_REQUEST,
             BackupError::File(_) | BackupError::Store(_) | BackupError::Interrupted => {
                 tracing::error!(?error, "copie impossible");
+                StatusCode::INTERNAL_SERVER_ERROR
+            }
+        };
+        Self(status, error.to_string())
+    }
+}
+
+impl From<RemoteRefused> for Refused {
+    fn from(error: RemoteRefused) -> Self {
+        let status = match &error {
+            RemoteRefused::Hostname(_) => StatusCode::UNPROCESSABLE_ENTITY,
+            RemoteRefused::Exposure(error) => match error {
+                ExposureError::Denied | ExposureError::UnknownDomain | ExposureError::TooDeep => {
+                    StatusCode::UNPROCESSABLE_ENTITY
+                }
+                ExposureError::NameTaken | ExposureError::Stopped => StatusCode::CONFLICT,
+                ExposureError::Unreachable | ExposureError::Refused => StatusCode::BAD_GATEWAY,
+            },
+            RemoteRefused::Extension(_) => StatusCode::INTERNAL_SERVER_ERROR,
+            RemoteRefused::Store(_) => {
+                tracing::error!(?error, "domaine non enregistré");
                 StatusCode::INTERNAL_SERVER_ERROR
             }
         };
@@ -1089,13 +1184,9 @@ struct Setup {
     password: String,
 }
 
-async fn set_up(
-    State(api): State<Api>,
-    ConnectInfo(address): ConnectInfo<SocketAddr>,
-    body: Bytes,
-) -> Result<Response, Refused> {
+async fn set_up(State(api): State<Api>, Known(caller): Known<Caller>, body: Bytes) -> Result<Response, Refused> {
     let Setup { code, name, password } = read(&body)?;
-    let token = api.accounts()?.set_up(address.ip(), &code, &name, password).await?;
+    let token = api.accounts()?.set_up(caller.home()?.address, &code, &name, password).await?;
     api.follow_presence().await?;
     Ok(api.cookie(token.as_str(), COOKIE_AGE))
 }
@@ -1104,15 +1195,19 @@ async fn set_up(
 struct Login {
     name: String,
     password: String,
+    /// Demandé hors de la maison.
+    #[serde(default)]
+    code: Option<String>,
 }
 
 async fn log_in(
     State(api): State<Api>,
-    ConnectInfo(address): ConnectInfo<SocketAddr>,
+    Known(Caller { address, outside }): Known<Caller>,
     body: Bytes,
 ) -> Result<Response, Refused> {
-    let Login { name, password } = read(&body)?;
-    let token = api.accounts()?.log_in(address.ip(), &name, password).await?;
+    let Login { name, password, code } = read(&body)?;
+    let place = if outside { Place::Outside { code: code.as_deref() } } else { Place::Home };
+    let token = api.accounts()?.log_in(address, &name, password, place).await?;
     Ok(api.cookie(token.as_str(), COOKIE_AGE))
 }
 
@@ -1131,13 +1226,13 @@ struct NewPassword {
 
 async fn change_password(
     State(api): State<Api>,
-    ConnectInfo(address): ConnectInfo<SocketAddr>,
+    Known(caller): Known<Caller>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<StatusCode, Refused> {
     let Visitor::Known(accounts, token, account) = api.visitor(&headers).await? else { return Err(no_accounts()) };
     let NewPassword { current, new } = read(&body)?;
-    accounts.change_password(address.ip(), &account, &token, current, new).await?;
+    accounts.change_password(caller.address, &account, &token, current, new).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1172,6 +1267,135 @@ fn json(value: &impl Serialize) -> Response {
         }
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
+}
+
+/// Le code QR d'un secret : un carré de `size` cases, et le tracé SVG des noires.
+#[derive(Serialize)]
+struct Drawing {
+    secret: String,
+    size: i32,
+    path: String,
+}
+
+#[derive(Deserialize)]
+struct Confirmation {
+    password: String,
+}
+
+async fn begin_pairing(
+    State(api): State<Api>,
+    Known(caller): Known<Caller>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, Refused> {
+    let Visitor::Known(accounts, _, account) = api.visitor(&headers).await? else { return Err(no_accounts()) };
+    let Confirmation { password } = read(&body)?;
+    let secret = accounts.begin_pairing(caller.home()?.address, &account, password).await?;
+    let code = QrCode::encode_text(&secret.uri(&account.name), QrCodeEcc::Medium)
+        .map_err(|_| Refused(StatusCode::INTERNAL_SERVER_ERROR, "Le code QR n'a pas pu être dessiné.".into()))?;
+    let size = code.size();
+    let squares = (0..size).flat_map(|y| (0..size).map(move |x| (x, y))).filter(|(x, y)| code.get_module(*x, *y));
+    let path = squares.map(|(x, y)| format!("M{x} {y}h1v1h-1z")).collect();
+    Ok(json(&Drawing { secret: secret.text(), size, path }))
+}
+
+#[derive(Deserialize)]
+struct FirstCode {
+    code: String,
+}
+
+async fn finish_pairing(
+    State(api): State<Api>,
+    Known(caller): Known<Caller>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<StatusCode, Refused> {
+    let Visitor::Known(accounts, token, account) = api.visitor(&headers).await? else { return Err(no_accounts()) };
+    caller.home()?;
+    let FirstCode { code } = read(&body)?;
+    accounts.finish_pairing(&account, &token, &code).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn remove_factor(
+    State(api): State<Api>,
+    Known(caller): Known<Caller>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<StatusCode, Refused> {
+    let Visitor::Known(accounts, token, account) = api.visitor(&headers).await? else { return Err(no_accounts()) };
+    let Confirmation { password } = read(&body)?;
+    accounts.remove_factor(caller.home()?.address, &account, &token, password).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+impl Api {
+    /// L'accès depuis Internet, pour un administrateur seulement.
+    async fn remote(&self, headers: &HeaderMap) -> Result<&Arc<Remote>, Refused> {
+        self.visitor(headers).await?.admin()?;
+        let simulated = || Refused(StatusCode::NOT_FOUND, "La maison simulée n'a pas d'accès depuis Internet.".into());
+        self.remote.as_ref().ok_or_else(simulated)
+    }
+}
+
+async fn remote(State(api): State<Api>, headers: HeaderMap) -> Result<Response, Refused> {
+    Ok(json(&api.remote(&headers).await?.shown()))
+}
+
+async fn open_remote(
+    State(api): State<Api>,
+    Known(caller): Known<Caller>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, Refused> {
+    let remote = api.remote(&headers).await?;
+    caller.home()?;
+    remote.open(&api.hub, read::<WantedName>(&body)?).await?;
+    Ok(json(&remote.shown()))
+}
+
+async fn close_remote(
+    State(api): State<Api>,
+    Known(caller): Known<Caller>,
+    headers: HeaderMap,
+) -> Result<StatusCode, Refused> {
+    let remote = api.remote(&headers).await?;
+    caller.home()?;
+    remote.close().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Note d'où vient chaque demande. Hors de la maison, une session ouverte sans
+/// second facteur ne compte pas : son cookie disparaît avant d'être lu.
+async fn recognize(State((api, from)): State<(Api, Recognize)>, mut request: HttpRequest, next: Next) -> Response {
+    let caller = from(&request);
+    if caller.outside
+        && let Some(accounts) = &api.accounts
+        && let Some(token) = token(request.headers())
+    {
+        match accounts.verified(&token).await {
+            Ok(true) => {}
+            Ok(false) => drop(request.headers_mut().remove(header::COOKIE)),
+            Err(error) => return Refused::from(error).into_response(),
+        }
+    }
+    request.extensions_mut().insert(caller);
+    next.run(request).await
+}
+
+/// Cloudflare accepte aussi les visites en clair : elles repartent chiffrées,
+/// avant qu'un mot de passe ne circule.
+async fn encrypted_only(request: HttpRequest, next: Next) -> Response {
+    let headers = request.headers();
+    if headers.get("x-forwarded-proto").is_some_and(|scheme| scheme == "http") {
+        let host = headers.get(header::HOST).and_then(|host| host.to_str().ok()).unwrap_or_default();
+        let place = format!("https://{host}{}", request.uri().path_and_query().map_or("/", |path| path.as_str()));
+        return (StatusCode::PERMANENT_REDIRECT, [(header::LOCATION, place)]).into_response();
+    }
+    let mut response = next.run(request).await;
+    let always = HeaderValue::from_static("max-age=31536000");
+    response.headers_mut().insert(header::STRICT_TRANSPORT_SECURITY, always);
+    response
 }
 
 /// Refuse les autres sites ouverts dans le même navigateur, qui peuvent joindre
@@ -1320,6 +1544,26 @@ mod tests {
         let response = protect(StatusCode::OK.into_response()).await;
         assert_eq!(response.headers()[header::CONTENT_SECURITY_POLICY], "frame-ancestors 'none'");
         assert_eq!(response.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+    }
+
+    #[test]
+    fn a_visitor_is_at_home_or_not() {
+        let from = |peer: &str, names: &[(&'static str, &'static str)]| {
+            let mut headers = HeaderMap::new();
+            for (name, value) in names {
+                headers.append(*name, HeaderValue::from_static(value));
+            }
+            Caller::direct(peer.parse().unwrap(), &headers).outside
+        };
+        assert!(!from("192.168.1.4", &[]));
+        assert!(from("203.0.113.4", &[]));
+        // Un relais de la maison annonce ses visiteurs. Seul le dernier maillon est le sien.
+        assert!(!from("127.0.0.1", &[("x-forwarded-for", "203.0.113.4, 192.168.1.4")]));
+        assert!(from("127.0.0.1", &[("x-forwarded-for", "192.168.1.4, 203.0.113.4")]));
+        assert!(from("127.0.0.1", &[("x-forwarded-for", "192.168.1.4"), ("x-forwarded-for", "203.0.113.4")]));
+        assert!(from("127.0.0.1", &[("x-forwarded-for", "unknown")]));
+        assert!(from("127.0.0.1", &[("cf-connecting-ip", "192.168.1.4")]));
+        assert!(from("127.0.0.1", &[("forwarded", "for=192.168.1.4")]));
     }
 
     #[test]

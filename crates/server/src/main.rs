@@ -11,9 +11,9 @@ use axum::serve::ListenerExt;
 use axum_server::accept::NoDelayAcceptor;
 use axum_server::tls_rustls::{RustlsAcceptor, RustlsConfig};
 use genkano_server::{
-    Accounts, Address, Api, Backups, Broker, Certificate, Kept, MatterServer, STORE, Site, Store, Updates,
-    back_up_nightly, compile, finish_restore, look_daily, look_in_store_daily, own_certificate, private_file, real,
-    router, simulate,
+    Accounts, Address, Api, Backups, Broker, Certificate, Kept, MatterServer, Remote, STORE, Site, Store, Updates,
+    back_up_nightly, compile, finish_restore, look_daily, look_in_store_daily, outside_router, own_certificate,
+    private_file, real, router, simulate,
 };
 use tokio::net::{TcpListener, TcpStream};
 
@@ -38,6 +38,8 @@ const USAGE: &str = "Usage : genkano [options]
                            pour un service dont l'affichage part dans le journal
   --updates DOSSIER        où demander une mise à jour à genkanoctl, qui écrit son résultat à côté
   --store ADRESSE          magasin d'extensions, à la place de celui de Genkano
+  --cloudflared FICHIER    programme cloudflared à utiliser pour l'accès depuis Internet,
+                           au lieu de celui que Genkano télécharge
   --version                affiche la version
 
 Si le courtier demande un compte : variables MQTT_USERNAME et MQTT_PASSWORD.";
@@ -58,6 +60,7 @@ struct Options {
     code_file: Option<PathBuf>,
     updates: Option<PathBuf>,
     store: String,
+    cloudflared: Option<PathBuf>,
 }
 
 #[tokio::main]
@@ -123,6 +126,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
         code_file: None,
         updates: None,
         store: STORE.into(),
+        cloudflared: None,
     };
     let mut args = args.iter();
     while let Some(name) = args.next() {
@@ -144,6 +148,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
             "--extensions" => options.extensions = value()?.into(),
             "--code-file" => options.code_file = Some(value()?.into()),
             "--updates" => options.updates = Some(value()?.into()),
+            "--cloudflared" => options.cloudflared = Some(value()?.into()),
             "--store" => options.store = store(value()?)?,
             _ => return Err(format!("option inconnue : {name}")),
         }
@@ -242,8 +247,8 @@ async fn run(options: Options) -> Result<End, Box<dyn Error>> {
     });
     let matter = options.matter.clone().map(|(host, port)| MatterServer { host, port });
     let store = Some(options.store.clone());
-    let (hub, accounts, backups) = if broker.is_none() && matter.is_none() && !options.esphome {
-        (simulate(Site { shipped: options.extensions.clone(), store, ..Site::default() })?, None, None)
+    let (hub, accounts, backups, remote) = if broker.is_none() && matter.is_none() && !options.esphome {
+        (simulate(Site { shipped: options.extensions.clone(), store, ..Site::default() })?, None, None, None)
     } else {
         if adopt_old_name(&options.data)? {
             println!("La maison de Rusty Home est reprise par Genkano.");
@@ -262,7 +267,10 @@ async fn run(options: Options) -> Result<End, Box<dyn Error>> {
         let compiler = std::env::current_exe().ok().map(|program| (program, COMPILE.to_owned()));
         let kept = Some(Kept { folder, compiler });
         let site = Site { broker, matter, shipped: options.extensions.clone(), kept, store };
-        (real(Arc::clone(&home), site)?, Some(Arc::new(Accounts::new(home)?)), Some(backups))
+        let tunnel = private_folder(&options.data.with_extension("tunnel"))?;
+        let remote = Remote::new(Arc::clone(&home), tunnel, options.cloudflared.clone())?;
+        let hub = real(Arc::clone(&home), site)?;
+        (hub, Some(Arc::new(Accounts::new(home)?)), Some(backups), Some(Arc::new(remote)))
     };
     let certificate = certificate(&options, accounts.is_some())?;
 
@@ -276,7 +284,10 @@ async fn run(options: Options) -> Result<End, Box<dyn Error>> {
         tokio::spawn(look_daily(Arc::downgrade(&updates)));
         tokio::spawn(look_in_store_daily(Arc::downgrade(&hub)));
     }
-    let api = Api { hub, accounts, backups: backups.clone(), updates, encrypted: certificate.is_some() };
+    let encrypted = certificate.is_some();
+    let api =
+        Api { hub: Arc::clone(&hub), accounts, backups: backups.clone(), updates, remote: remote.clone(), encrypted };
+    let outside = outside_router(api.clone(), &options.interface);
     let service = router(api, &options.interface).into_make_service_with_connect_info::<SocketAddr>();
     let serve = async {
         match certificate {
@@ -294,10 +305,18 @@ async fn run(options: Options) -> Result<End, Box<dyn Error>> {
             None => std::future::pending().await,
         }
     };
+    // Dans cette tâche, et non à part : le tunnel tombe avec le serveur.
+    let exposed = async {
+        match &remote {
+            Some(remote) => remote.hold(&hub, outside).await,
+            None => std::future::pending().await,
+        }
+    };
     tokio::select! {
         result = serve => Ok(result.map(|()| End::Stopped)?),
         result = stopped() => Ok(result.map(|()| End::Stopped)?),
         () = restored => Ok(End::Restored),
+        () = exposed => Ok(End::Stopped),
     }
 }
 

@@ -7,7 +7,7 @@ Avec Rust 1.100 et Node.js 22, ou plus récents :
 ```sh
 npm --prefix ui ci && npm --prefix ui run build
 rustup target add wasm32-wasip2
-cargo build --release -p zigbee -p matter -p esphome -p automation -p energy -p history --target wasm32-wasip2 --manifest-path extensions/Cargo.toml
+cargo build --release -p zigbee -p matter -p esphome -p automation -p energy -p history -p cloudflare --target wasm32-wasip2 --manifest-path extensions/Cargo.toml
 cargo run --release -p genkano-server
 ```
 
@@ -31,9 +31,10 @@ Pour travailler sur l'interface, laisser le serveur ouvert et lancer `npm run de
 | `--extensions DOSSIER` | Extensions livrées, compilées |
 | `--code-file FICHIER` | Y écrit le code du premier compte au lieu de l'afficher |
 | `--updates DOSSIER` | Où demander une mise à jour à `genkanoctl` |
+| `--cloudflared FICHIER` | Le programme `cloudflared` à lancer pour l'accès à distance, au lieu de celui que Genkano télécharge |
 | `--store ADRESSE` | Un autre magasin d'extensions : un dossier servi en https, ou en http dans la maison, avec `catalog.json` et les programmes |
 
-Les extensions compilées sont gardées dans `genkano.cache`, à côté de la maison. Ce dossier peut être effacé quand le serveur est arrêté. Seul le compte du serveur doit pouvoir y écrire, car son contenu est exécuté.
+Les extensions compilées sont gardées dans `genkano.cache`, à côté de la maison. Ce dossier peut être effacé quand le serveur est arrêté. Seul le compte du serveur doit pouvoir y écrire, car son contenu est exécuté. Il en est de même de `genkano.tunnel`, qui garde `cloudflared` et ses réglages.
 
 ## Comment ça marche
 
@@ -44,7 +45,7 @@ flowchart LR
   ecrans[Écrans : navigateur, tablette, téléphone] <-->|API et WebSocket| serveur
   subgraph programme[genkano]
     serveur[Serveur : état, comptes, SQLite, copies] <--> hote[Hôte d'extensions, Wasmtime]
-    hote <--> livrees[Zigbee, Matter, ESPHome, Automatisations, Énergie, Historique]
+    hote <--> livrees[Zigbee, Matter, ESPHome, Automatisations, Énergie, Historique, Cloudflare Tunnel]
     hote <--> autres[Extensions installées]
   end
   hote <-->|MQTT| z2m[Zigbee2MQTT]
@@ -69,6 +70,7 @@ cargo test -p genkano-server --test televisions -- --ignored
 | `crates/android-tv` | La télécommande réseau d'Android TV : code affiché, touches, volume et alimentation. L'extension `extensions/android-tv` le relie à la maison |
 | `crates/automation` | Moteur d'automatisations, sans horloge ni réseau : déclencheurs, conditions, actions, délais, modes, horaires, soleil et scènes. L'extension `extensions/automation` le relie à la maison |
 | `crates/cast` | Ce que disent les appareils Google Cast : volume, application et lecture en cours. L'extension `extensions/cast` le relie à la maison |
+| `crates/cloudflare` | La préparation d'un tunnel chez Cloudflare, étape par étape : domaine, tunnel, nom. L'extension `extensions/cloudflare` le relie à la maison ; `crates/server/src/tunnel.rs` lance ensuite `cloudflared` |
 | `crates/esphome` | Ce que disent les appareils ESPHome : leurs messages, ce qu'ils contiennent, leurs commandes, et ce que leurs écrans demandent à la maison. L'extension `extensions/esphome` le relie à la maison |
 | `crates/extension` | Extensions WebAssembly : interface (`wit/extension.wit`), permissions, isolation et relance, connexions MQTT, Matter, ESPHome et aux appareils du réseau (`peers.rs`), appareils qu'elles apportent |
 | `crates/link` | Ce que partagent les extensions qui relient des appareils : changements, appareils physiques, santé, suivi des commandes, et `Controller`, pour un appareil joint sur le réseau |
@@ -77,7 +79,7 @@ cargo test -p genkano-server --test televisions -- --ignored
 | `crates/server` | Programme `genkano` : état de la maison, comptes, sauvegarde SQLite, historique, connexion chiffrée, API `/api/v1` et interface |
 | `crates/sim` | Maison simulée de 20 pièces et 569 entités, toujours identique pour une même graine |
 | `crates/zigbee` | Ce que dit Zigbee2MQTT : appareils, valeurs, commandes, ajout et retrait, santé du réseau. L'extension `extensions/zigbee` le relie à la maison |
-| `extensions` | Kit Rust pour écrire une extension, les extensions livrées (Zigbee, Matter, ESPHome, Automatisations, Énergie, Historique), celles du magasin (Google Cast, Android TV), et deux exemples : chauffage et fenêtres, volets et chaleur |
+| `extensions` | Kit Rust pour écrire une extension, les extensions livrées (Zigbee, Matter, ESPHome, Automatisations, Énergie, Historique, Cloudflare Tunnel), celles du magasin (Google Cast, Android TV), et deux exemples : chauffage et fenêtres, volets et chaleur |
 | `installer` | Installateur, commande `genkanoctl`, création des archives, image de conteneur, paquet Debian et version de Zigbee2MQTT |
 | `ui` | Interface SvelteKit, composants UI SDK et système visuel Plan vivant |
 
@@ -115,6 +117,8 @@ esphome compile crates/esphome/tests/ecran.yaml
 ESPHOME_SCREEN=crates/esphome/tests/.esphome/build/ecran-salon/.pioenvs/ecran-salon/program \
   cargo test -p genkano-server --test esphome -- --ignored
 ```
+
+L'accès à distance, dans `crates/server/tests/remote.rs`, est essayé avec un faux `cloudflared` : l'essai entre lui-même par la porte du tunnel. Changer la version de `cloudflared`, c'est changer `VERSION` et les deux empreintes dans `crates/server/src/tunnel.rs` ; un essai avec `--ignored` télécharge les deux programmes et les vérifie. Rien n'essaie un vrai compte Cloudflare.
 
 `installer/test.sh` installe, met à jour, casse et retire Genkano. Il efface tout : le lancer en root sur une machine jetable. GitHub le fait sur Ubuntu et macOS quand `installer` change.
 

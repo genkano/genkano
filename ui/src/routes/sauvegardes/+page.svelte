@@ -97,7 +97,7 @@
 			</p>
 			<p>
 				{t(
-					'Ces copies sont sur la même machine : télécharges-en une de temps en temps pour la ranger ailleurs. Les réseaux Zigbee et Matter n’y sont pas ; les clés des appareils ESPHome y sont.'
+					'Ces copies sont sur la même machine : télécharges-en une de temps en temps pour la ranger ailleurs. Les réseaux Zigbee et Matter n’y sont pas ; les clés des appareils ESPHome, du tunnel et de la double authentification y sont.'
 				)}
 			</p>
 			{#if known?.problem}

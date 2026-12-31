@@ -45,9 +45,9 @@ pub mod bindings {
 pub use wit_bindgen;
 
 pub use bindings::genkano::extension::types::{
-    Answer, Ask, Capability, Color, Command, Device, EsphomeLink, EsphomeMessage, Event, Header, Heating, Linking,
-    Message, Order, Pairing, Peer, PeerData, PeerLine, PeerOpened, Press, Removal, Renaming, RequestFailure, Response,
-    Room, Setting, State, StateChange, Tap, Visit, Wish,
+    Answer, Ask, Capability, Color, Command, Device, EsphomeLink, EsphomeMessage, Event, Exposure, Header, Heating,
+    Linking, Message, Order, Pairing, Peer, PeerData, PeerLine, PeerOpened, Press, Removal, Renaming, RequestFailure,
+    Response, Room, Setting, State, StateChange, Tap, Visit, Wish,
 };
 
 /// Le chemin que `convert.rs` attend, ici comme dans l'hôte.
@@ -128,6 +128,13 @@ pub mod esphome {
 /// avec [`open`](peers::open).
 pub mod peers {
     pub use crate::bindings::genkano::extension::peers::{Refusal, close, identity, open, send};
+}
+
+/// L'accès depuis Internet, avec la permission `tunnel`. Chaque demande arrive
+/// dans [`Event::Exposing`](crate::Event::Exposing), et attend
+/// [`opened`](tunnel::opened) ou [`failed`](tunnel::failed).
+pub mod tunnel {
+    pub use crate::bindings::genkano::extension::tunnel::{Failure, Route, failed, opened};
 }
 
 /// Les automatisations de la maison, avec la permission `automation`. Les

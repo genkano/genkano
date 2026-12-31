@@ -161,6 +161,8 @@ pub struct Permissions {
     esphome: bool,
     /// Absent des accords donnés avant l'interface 0.10.
     local: Option<Local>,
+    /// Absent des accords donnés avant l'interface 0.11.
+    tunnel: bool,
 }
 
 #[derive(Deserialize)]
@@ -188,6 +190,8 @@ struct RawPermissions {
     esphome: bool,
     #[serde(default)]
     local: Option<Local>,
+    #[serde(default)]
+    tunnel: bool,
 }
 
 impl TryFrom<RawPermissions> for Permissions {
@@ -206,6 +210,7 @@ impl TryFrom<RawPermissions> for Permissions {
             automation,
             esphome,
             local,
+            tunnel,
         } = raw;
         if network.len() > MAX_ADDRESSES {
             return Err(InvalidManifest::TooManyAddresses);
@@ -215,9 +220,20 @@ impl TryFrom<RawPermissions> for Permissions {
         }
         match control.iter().find(|capability| !controllable(**capability)) {
             Some(&capability) => Err(InvalidManifest::NotControllable(capability)),
-            None => {
-                Ok(Self { read, control, network, place, mqtt, provide, matter, history, automation, esphome, local })
-            }
+            None => Ok(Self {
+                read,
+                control,
+                network,
+                place,
+                mqtt,
+                provide,
+                matter,
+                history,
+                automation,
+                esphome,
+                local,
+                tunnel,
+            }),
         }
     }
 }
@@ -307,6 +323,11 @@ impl Permissions {
         self.local.as_ref()
     }
 
+    /// Le droit d'ouvrir la maison à Internet, derrière un second facteur.
+    pub fn tunnel(&self) -> bool {
+        self.tunnel
+    }
+
     /// Tout ce qui est demandé ici est déjà permis par `other`.
     pub fn within(&self, other: &Self) -> bool {
         self.place <= other.place
@@ -315,6 +336,7 @@ impl Permissions {
             && self.history <= other.history
             && self.automation <= other.automation
             && self.esphome <= other.esphome
+            && self.tunnel <= other.tunnel
             && (self.local.is_none() || self.local == other.local)
             && self.mqtt.is_subset(&other.mqtt)
             && self.read.is_subset(&other.read)

@@ -14,9 +14,10 @@ use crate::provider::Provider;
 use crate::runtime::bindings::genkano::extension::types;
 use crate::runtime::{Connections, Instance, VISIT_TIME};
 use crate::screens::Visit;
+use crate::tunnel::{EXPOSE_TIME, Exposing};
 use crate::{
-    Broker, CardId, Courier, EsphomeBoards, Failure, Grant, House, MatterServer, Page, PeersSetup, Program, Rules,
-    Runtime, Settings,
+    Broker, CardId, Courier, EsphomeBoards, Exposure, ExposureError, Failure, Grant, House, MatterServer, Page,
+    PeersSetup, Program, Route, Rules, Runtime, Settings,
 };
 
 /// Évènements gardés pour une extension lente. Au-delà, elle en perd.
@@ -52,6 +53,7 @@ pub(crate) enum Incoming {
         button: CardId,
     },
     Visited(Visit),
+    Exposing(Exposing),
     /// Ce qui ne concerne qu'elle.
     Direct(types::Event),
 }
@@ -146,6 +148,11 @@ impl Extension {
         Visitor(self.courier.events.clone())
     }
 
+    /// De quoi lui demander un tunnel, si elle en a le droit.
+    pub fn exposer(&self) -> Option<Exposer> {
+        self.grant.permissions.tunnel().then(|| Exposer(self.courier.events.clone()))
+    }
+
     /// De quoi commander les appareils qu'elle apporte.
     pub fn courier(&self) -> Option<Courier> {
         self.grant.permissions.provide().then(|| self.courier.clone())
@@ -167,6 +174,21 @@ impl Visitor {
         let visit = Visit { screen: screen.as_str().to_owned(), settings, zone, now_s, reply };
         self.0.try_send(Incoming::Visited(visit)).ok()?;
         timeout(VISIT_TIME, answer).await.ok()?.ok()
+    }
+}
+
+/// Demande un tunnel à une extension.
+pub struct Exposer(mpsc::Sender<Incoming>);
+
+impl Exposer {
+    /// Ouvre un tunnel vers la maison, et rend de quoi le tenir.
+    pub async fn expose(self, exposure: Exposure) -> Result<Route, ExposureError> {
+        let (reply, answer) = oneshot::channel();
+        self.0.try_send(Incoming::Exposing(Exposing { exposure, reply })).map_err(|_| ExposureError::Stopped)?;
+        match timeout(EXPOSE_TIME, answer).await {
+            Ok(answer) => answer.unwrap_or(Err(ExposureError::Stopped)),
+            Err(_) => Err(ExposureError::Unreachable),
+        }
     }
 }
 
@@ -252,6 +274,7 @@ impl Life {
                     Some(Incoming::Home(event)) => instance.event(event).await?,
                     Some(Incoming::Tapped { card, button }) => instance.tapped(card, button).await?,
                     Some(Incoming::Visited(visit)) => instance.visited(visit).await?,
+                    Some(Incoming::Exposing(exposing)) => instance.exposing(exposing).await?,
                     Some(Incoming::Direct(event)) => instance.direct(event).await?,
                     None => return Ok(()),
                 },

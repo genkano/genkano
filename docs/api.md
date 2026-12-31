@@ -22,12 +22,23 @@ curl --insecure --cookie cookies https://ADRESSE:8420/api/v1/scenes
 | Demande | Effet | Rôle |
 | --- | --- | --- |
 | `GET session` | `open`, `setup`, `signed_out`, ou `signed_in` avec le compte | tous |
-| `POST session` | Se connecter : `{"name", "password"}` | tous |
+| `POST session` | Se connecter : `{"name", "password"}`. Hors de la maison, ajouter `"code"`, les six chiffres du téléphone. Sans lui, la réponse est `428` | tous |
 | `DELETE session` | Se déconnecter | tous |
-| `POST setup` | Créer le premier compte : `{"code", "name", "password"}` | tous |
+| `POST setup` | Créer le premier compte, depuis la maison : `{"code", "name", "password"}` | tous |
 | `PUT password` | Changer son mot de passe : `{"current", "new"}` | membre |
+| `POST second-factor` | Préparer la double authentification : `{"password"}`. Rend `{"secret", "size", "path"}`, la clé et le tracé SVG de son code QR, valables 10 minutes | membre, depuis la maison |
+| `PUT second-factor` | L'activer avec un premier code : `{"code"}` | membre, depuis la maison |
+| `DELETE second-factor` | La désactiver : `{"password"}` | membre, depuis la maison |
 | `GET accounts`, `POST accounts` | Lire les comptes, en ajouter un : `{"name", "password", "role"}`, avec `admin` ou `member` | administrateur |
 | `DELETE accounts/{numéro}` | Supprimer un autre compte | administrateur |
+
+Hors de la maison, seule une session ouverte avec un code est reconnue. Une demande vient de la maison si son adresse est privée ou, en IPv6, dans le même réseau que le serveur, et si aucun relais n'annonce un visiteur d'ailleurs (`X-Forwarded-For`, `Forwarded`, `CF-Connecting-IP`).
+
+| Demande | Effet | Rôle |
+| --- | --- | --- |
+| `GET remote` | L'accès depuis Internet : `{"hostname", "status"}`, avec `stopped`, `preparing`, `connecting`, `online`, ou `failing` et `problem` | administrateur |
+| `PUT remote` | Ouvrir la maison sous ce nom : `{"hostname", "token"}`, avec un jeton Cloudflare utilisé pour cette seule demande, qui peut prendre une minute | administrateur, depuis la maison |
+| `DELETE remote` | Fermer cet accès | administrateur, depuis la maison |
 
 ## Suivre et commander la maison
 

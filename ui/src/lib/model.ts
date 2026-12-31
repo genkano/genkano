@@ -281,11 +281,30 @@ export interface Account {
 	id: number;
 	name: string;
 	role: Role;
+	/** Un code en plus du mot de passe, hors de la maison. */
+	second_factor: boolean;
 }
 
 /** Réponse de `/api/v1/session`, écrite aussi dans `crates/server/src/api.rs`. */
 export type Session =
 	{ status: 'open' | 'setup' | 'signed_out' } | { status: 'signed_in'; account: Account };
+
+/** Un téléphone à relier. Réponse de `/api/v1/second-factor`, écrite aussi dans `crates/server/src/api.rs`. */
+export interface Pairing {
+	/** À recopier si le code QR ne se lit pas. */
+	secret: string;
+	/** Le côté du code QR, en cases. */
+	size: number;
+	/** Le tracé SVG des cases noires. */
+	path: string;
+}
+
+/** Réponse de `/api/v1/remote`, écrite aussi dans `crates/server/src/tunnel.rs`. */
+export type Remote = { hostname: string | null } & (
+	| { status: 'stopped' | 'preparing' | 'connecting' | 'online' }
+	/** Le serveur continue d'essayer. */
+	| { status: 'failing'; problem: string }
+);
 
 /** Les mesures gardées dans l'historique, choisies dans `crates/server/src/history.rs`. */
 export type MeasureCapability = 'temperature' | 'humidity' | 'consumption';
@@ -591,6 +610,8 @@ export interface Permissions {
 	esphome: boolean;
 	/** Relier un genre d'appareils du réseau, par exemple `_googlecast._tcp`. */
 	local: { service: string; ports: number[]; identity: boolean } | null;
+	/** Ouvrir la maison à Internet, derrière un second facteur. */
+	tunnel: boolean;
 	/** Apporter ses propres appareils à la maison. */
 	provide: boolean;
 }

@@ -7,6 +7,7 @@ Genkano relie les appareils Zigbee, Matter et ESPHome, sans compte en ligne et s
 - Automatisations écrites comme des phrases, avec une explication de ce qu'elles ont fait
 - Scènes, tableaux de bord, énergie, historique et mode tablette murale
 - Comptes locaux, connexion chiffrée, sauvegardes chaque nuit, mises à jour avec retour arrière
+- Accès à distance sous son propre nom de domaine, par un tunnel Cloudflare, avec double authentification
 - Extensions WebAssembly isolées : une extension qui plante ne fait pas tomber la maison
 - En français et en anglais
 

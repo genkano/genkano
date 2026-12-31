@@ -74,6 +74,8 @@
 			},
 			connection.account !== null && { href: '/comptes/', name: t('Comptes'), icon: 'people' },
 			connection.account !== null &&
+				admin && { href: '/acces/', name: t('Accès à distance'), icon: 'remote' },
+			connection.account !== null &&
 				admin && { href: '/sauvegardes/', name: t('Sauvegardes'), icon: 'backup' },
 			connection.account !== null &&
 				admin && {

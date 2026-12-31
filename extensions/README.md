@@ -10,6 +10,7 @@ Une extension est un crate Rust compilé en WebAssembly. Elle voit la maison à 
 | `zigbee` | Livrée avec Genkano : relie les appareils de Zigbee2MQTT. Elle montre comment apporter des appareils. |
 | `matter` | Livrée avec Genkano : relie les appareils de matterjs-server. |
 | `esphome` | Livrée avec Genkano : relie les appareils ESPHome, et répond à leurs écrans. |
+| `cloudflare` | Livrée avec Genkano : prépare un tunnel Cloudflare pour ouvrir la maison sous un nom de domaine. |
 | `cast` | Dans le magasin : relie les Chromecast, téléviseurs et enceintes Google Cast. |
 | `android-tv` | Dans le magasin : relie les téléviseurs et boîtiers Android TV. Elle montre comment relier un appareil qui affiche un code. |
 | `automation` | Livrée avec Genkano : exécute les automatisations. |
@@ -67,6 +68,7 @@ Copier `window-heating`, l'ajouter aux `members` de `Cargo.toml`, puis changer t
 | `matter` | Avec `true`, elle peut parler au serveur Matter de la maison, donc à tous ses appareils |
 | `esphome` | Avec `true`, elle peut parler aux appareils ESPHome ajoutés par un administrateur |
 | `local` | Un genre d'appareils du réseau de la maison, ajoutés un par un par un administrateur : `{"service": "_googlecast._tcp", "ports": [8009]}`, 4 ports au plus. Avec `"identity": true`, l'extension leur montre toujours le même certificat |
+| `tunnel` | Avec `true`, elle prépare l'accès à la maison depuis Internet. Elle reçoit le jeton donné par un administrateur |
 | `provide` | Avec `true`, elle peut apporter ses propres appareils |
 | `automation` | Avec `true`, elle exécute les automatisations, donc elle voit et commande toute la maison, serrures comprises. Une seule extension en marche à la fois |
 
@@ -163,6 +165,8 @@ Avec la permission `matter`, elle parle au serveur Matter en JSON, sans en conna
 Avec la permission `local`, elle parle en TLS aux appareils que l'administrateur ajoute, sans connaître leur adresse ni la clé montrée. `Event::Peers` donne leur liste, au démarrage puis à chaque changement. `peers::open` ouvre une connexion sur un des ports de la fiche, `Event::PeerOpened` apporte le certificat de l'appareil, `Event::PeerData` ses messages, et `peers::send` lui répond. L'hôte ne vérifie pas ce certificat, que ces appareils signent eux-mêmes : c'est à l'extension de retenir celui qu'elle a reconnu, comme `crates/android-tv`. Le plus simple est d'écrire un `Controller` (`crates/link/src/local.rs`), sans réseau, et de le relier par `local::handle`.
 
 ## Exécuter les automatisations
+
+Avec la permission `tunnel`, elle prépare un tunnel chez Cloudflare. `Event::Exposing` donne le nom choisi, le jeton de l'administrateur et le secret du tunnel à créer : ne jamais les écrire dans le journal. Elle répond en moins d'une minute par `tunnel::opened` ou `tunnel::failed`. L'hôte lance lui-même `cloudflared`, et demande un second facteur à qui passe par là.
 
 Avec la permission `automation`, une extension remplace le moteur de Genkano, une fois `automation` arrêtée. Elle reprend les mêmes automatisations, écrites dans le même écran.
 

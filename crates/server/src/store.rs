@@ -8,7 +8,7 @@ use genkano_model::{Plan, Theme};
 use rusqlite::{Connection, ErrorCode, OptionalExtension};
 use thiserror::Error;
 
-pub(crate) const VERSION: i64 = 13;
+pub(crate) const VERSION: i64 = 14;
 
 /// La sauvegarde ne peut pas être lue ou écrite.
 #[derive(Debug, Error)]
@@ -256,6 +256,27 @@ impl Store {
             )?;
             change.commit()?;
         }
+        if version < 14 {
+            let change = connection.transaction()?;
+            // `step` est le moment du dernier code accepté : il ne sert pas deux fois.
+            change.execute_batch(
+                "CREATE TABLE second_factor (
+                    account INTEGER PRIMARY KEY REFERENCES account (id) ON DELETE CASCADE,
+                    secret BLOB NOT NULL,
+                    step INTEGER NOT NULL
+                ) STRICT;
+                ALTER TABLE session ADD COLUMN verified INTEGER NOT NULL DEFAULT 0;
+                CREATE TABLE tunnel (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    hostname TEXT NOT NULL,
+                    account TEXT NOT NULL,
+                    tunnel TEXT NOT NULL,
+                    secret TEXT NOT NULL
+                ) STRICT;
+                PRAGMA user_version = 14;",
+            )?;
+            change.commit()?;
+        }
         Ok(Self(Mutex::new(connection)))
     }
 
@@ -386,6 +407,9 @@ mod tests {
                 DROP TABLE esphome;
                 DROP TABLE peer;
                 DROP TABLE identity;
+                DROP TABLE second_factor;
+                DROP TABLE tunnel;
+                ALTER TABLE session DROP COLUMN verified;
                 INSERT INTO series VALUES (1, 'prise', 'consumption'), (2, 'climat', 'temperature');
                 INSERT INTO measure VALUES (7200, 1, 0, 9, 5), (7500, 1, 0, 9, 7), (10800, 1, 0, 9, 1), (7200, 2, 0, 9, 200);
                 PRAGMA user_version = 10;",

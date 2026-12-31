@@ -36,7 +36,22 @@ fn compiled(folder: &str, packages: &[&str]) -> PathBuf {
 pub fn shipped() -> PathBuf {
     compiled(
         "extensions",
-        &["-p", "zigbee", "-p", "matter", "-p", "esphome", "-p", "automation", "-p", "energy", "-p", "history"],
+        &[
+            "-p",
+            "zigbee",
+            "-p",
+            "matter",
+            "-p",
+            "esphome",
+            "-p",
+            "automation",
+            "-p",
+            "energy",
+            "-p",
+            "history",
+            "-p",
+            "cloudflare",
+        ],
     )
 }
 

@@ -2,7 +2,7 @@
 ///
 /// Encore expérimental : cette interface peut changer tant que la version
 /// commence par 0. Une extension compilée pour une autre version est refusée.
-package genkano:extension@0.10.0;
+package genkano:extension@0.11.0;
 
 interface types {
     /// Ce qu'un appareil sait faire ou mesurer.
@@ -292,6 +292,20 @@ interface types {
         now-s: s64,
     }
 
+    /// Un administrateur ouvre la maison sous un nom d'Internet.
+    record exposure {
+        /// À rendre avec `opened` ou `failed`, en moins d'une minute.
+        id: u64,
+        /// Le nom choisi, comme `maison.example.com`.
+        hostname: string,
+        /// Le jeton donné pour cette seule demande. Ni Genkano ni l'extension ne
+        /// le gardent : ne jamais l'écrire dans le journal.
+        token: string,
+        /// Le secret du nouveau tunnel, en base64. Genkano le garde : ne
+        /// jamais l'écrire dans le journal.
+        secret: string,
+    }
+
     variant event {
         state-changed(state-change),
         /// Un appui sur le bouton d'un appareil visible.
@@ -327,6 +341,7 @@ interface types {
         visited(visit),
         /// Une nouvelle pour le moteur d'automatisations, en JSON.
         automation(string),
+        exposing(exposure),
     }
 }
 
@@ -538,6 +553,38 @@ interface peers {
     /// Le certificat que l'extension montre aux appareils, en DER. Genkano garde
     /// sa clé. Vide si la fiche n'en demande pas.
     identity: func() -> list<u8>;
+}
+
+/// L'accès à la maison depuis Internet, avec la permission `tunnel`. L'extension
+/// prépare le tunnel chez Cloudflare. Genkano lance lui-même le programme qui le
+/// tient, ne l'ouvre que sur sa propre interface, et demande un second facteur à
+/// qui passe par là.
+interface tunnel {
+    record route {
+        /// Le compte Cloudflare, 32 chiffres hexadécimaux.
+        account: string,
+        /// Le tunnel, un UUID.
+        tunnel: string,
+    }
+
+    enum failure {
+        /// Le jeton est faux, ou n'a pas tous les droits.
+        denied,
+        /// Le domaine n'est pas dans ce compte.
+        unknown-domain,
+        /// Le nom a plus d'un niveau sous le domaine : il n'aurait pas de certificat.
+        too-deep,
+        /// Ce nom mène déjà ailleurs.
+        name-taken,
+        /// Cloudflare ne répond pas.
+        unreachable,
+        /// Cloudflare a refusé.
+        refused,
+    }
+
+    /// Le tunnel existe et le nom y mène.
+    opened: func(exposure: u64, route: route);
+    failed: func(exposure: u64, reason: failure);
 }
 
 /// Les automatisations de la maison, avec la permission `automation`. Genkano
@@ -936,6 +983,7 @@ world extension {
     import peers;
     import provider;
     import screens;
+    import tunnel;
 
     /// Prépare l'extension. Une erreur la relance plus tard.
     export start: func() -> result<_, string>;

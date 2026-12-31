@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv6Addr};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use argon2::password_hash::phc::PasswordHash;
@@ -15,6 +15,7 @@ use tokio::sync::{Semaphore, watch};
 
 use crate::history::now_s;
 use crate::store::{Store, StoreError};
+use crate::totp::Secret;
 
 const DAY_S: i64 = 24 * 60 * 60;
 /// Une session inutilisée pendant ce temps se ferme.
@@ -26,6 +27,11 @@ const PASSWORD_MAX: usize = 1000;
 /// Essais ratés avant d'imposer une attente à une adresse.
 const FREE_ATTEMPTS: u32 = 5;
 const PENALTY: Duration = Duration::from_secs(30);
+/// Qui essaie des codes connaît déjà le mot de passe : l'attente double à chaque
+/// échec, jusqu'à une journée.
+const LONGEST_PENALTY: Duration = Duration::from_secs(24 * 60 * 60);
+/// Le temps de lire le code QR et d'écrire le premier code.
+const PAIRING: Duration = Duration::from_secs(10 * 60);
 /// Le coût d'un mot de passe : 46 Mio en un passage, une des recommandations de
 /// l'OWASP. Au-delà de 32 Mio, Linux reprend la mémoire dès la fin du calcul.
 const PASSWORD_COST: Params = match Params::new(46 * 1024, 1, 1, None) {
@@ -60,6 +66,8 @@ pub(crate) struct Account {
     pub id: i64,
     pub name: String,
     pub role: Role,
+    /// Un code en plus du mot de passe, hors de la maison.
+    pub second_factor: bool,
 }
 
 /// Un nouveau compte, tel que reçu.
@@ -79,6 +87,18 @@ pub(crate) enum AccountError {
     WrongCode,
     #[error("Trop d'essais. Attends 30 secondes.")]
     TooManyAttempts,
+    #[error("Écris aussi le code de ton application d'authentification.")]
+    FactorNeeded,
+    #[error(
+        "Hors de la maison, il faut la double authentification. Active-la dans « Comptes » depuis le réseau de la maison."
+    )]
+    FactorMissing,
+    #[error("Code incorrect, ou déjà utilisé. Attends le suivant.")]
+    WrongFactor,
+    #[error("Trop de codes faux pour ce compte. Connecte-toi depuis la maison, ou réessaie plus tard.")]
+    TooManyFactors,
+    #[error("Cette demande a expiré. Recommence.")]
+    PairingGone,
     #[error("Le premier compte existe déjà. Connecte-toi.")]
     AlreadySetUp,
     #[error("Le nom doit avoir de 1 à 50 caractères.")]
@@ -99,6 +119,15 @@ impl From<rusqlite::Error> for AccountError {
     fn from(error: rusqlite::Error) -> Self {
         Self::Store(error.into())
     }
+}
+
+/// D'où quelqu'un se connecte.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Place<'a> {
+    /// Le mot de passe suffit.
+    Home,
+    /// Il faut aussi le code du téléphone.
+    Outside { code: Option<&'a str> },
 }
 
 /// Le secret gardé par le navigateur. Seule son empreinte est enregistrée.
@@ -131,6 +160,10 @@ pub struct Accounts {
     /// À saisir pour créer le premier compte.
     code: String,
     attempts: Mutex<HashMap<IpAddr, (u32, Instant)>>,
+    /// Les codes faux de chaque compte, d'où qu'ils viennent.
+    factors: Mutex<HashMap<i64, (u32, Instant)>>,
+    /// Les secrets montrés, qu'un premier code n'a pas encore confirmés.
+    pairings: Mutex<HashMap<i64, (Secret, Instant)>>,
     /// Le hachage occupe un cœur et 46 Mio : un seul à la fois.
     hashing: Semaphore,
     /// Prévient les connexions en direct qu'une session a pu se fermer.
@@ -144,7 +177,8 @@ impl Accounts {
         getrandom::fill(&mut bytes)?;
         let code = bytes.iter().map(|byte| char::from(CODE_ALPHABET[usize::from(byte % 32)])).collect();
         let (hashing, revoked) = (Semaphore::new(1), watch::Sender::new(()));
-        Ok(Self { store, code, attempts: Mutex::default(), hashing, revoked })
+        let (attempts, factors, pairings) = Default::default();
+        Ok(Self { store, code, attempts, factors, pairings, hashing, revoked })
     }
 
     /// Le code à saisir pour créer le premier compte, ou `None` s'il existe.
@@ -178,7 +212,7 @@ impl Accounts {
                     return Ok(false);
                 }
                 change.execute("INSERT INTO account (name, password, role) VALUES (?1, ?2, 'admin')", (name, hash))?;
-                open_session(&change, digest, change.last_insert_rowid())?;
+                open_session(&change, digest, change.last_insert_rowid(), false)?;
                 change.commit()?;
                 Ok(true)
             })
@@ -187,7 +221,13 @@ impl Accounts {
     }
 
     /// Ouvre une session.
-    pub(crate) async fn log_in(&self, address: IpAddr, name: &str, password: String) -> Result<Token, AccountError> {
+    pub(crate) async fn log_in(
+        &self,
+        address: IpAddr,
+        name: &str,
+        password: String,
+        place: Place<'_>,
+    ) -> Result<Token, AccountError> {
         self.begin_attempt(address)?;
         let name = name.trim().to_owned();
         let known: Option<(i64, String)> = self
@@ -204,10 +244,141 @@ impl Accounts {
             return Err(AccountError::WrongPassword);
         };
         self.forgive_attempt(address);
+        let outside = match place {
+            Place::Home => false,
+            Place::Outside { code } => {
+                self.check_factor(id, code).await?;
+                true
+            }
+        };
         let token = Token::random()?;
         let digest = token.digest();
-        self.store.run(move |connection| Ok(open_session(connection, digest, id)?)).await?;
+        self.store.run(move |connection| Ok(open_session(connection, digest, id, outside)?)).await?;
         Ok(token)
+    }
+
+    /// Vérifie le code d'un compte dont le mot de passe est déjà bon.
+    async fn check_factor(&self, id: i64, code: Option<&str>) -> Result<(), AccountError> {
+        let known = self.store.run(move |connection| {
+            let query = "SELECT secret, step FROM second_factor WHERE account = ?1";
+            Ok(connection.query_row(query, [id], |row| Ok((row.get(0)?, row.get(1)?))).optional()?)
+        });
+        let (secret, last): (Vec<u8>, i64) = known.await?.ok_or(AccountError::FactorMissing)?;
+        let code = code.filter(|code| !code.trim().is_empty()).ok_or(AccountError::FactorNeeded)?;
+        self.begin_factor(id)?;
+        let step = Secret::known(secret).check(code, now_s(), last).ok_or(AccountError::WrongFactor)?;
+        // Deux demandes au même moment : une seule fait avancer la marque.
+        let query = "UPDATE second_factor SET step = ?2 WHERE account = ?1 AND step < ?2";
+        let first = self.store.run(move |connection| Ok(connection.execute(query, (id, step))?)).await? == 1;
+        if !first {
+            return Err(AccountError::WrongFactor);
+        }
+        if let Some((count, _)) = locked(&self.factors).get_mut(&id) {
+            *count = count.saturating_sub(1);
+        }
+        Ok(())
+    }
+
+    /// Compte le code avant de le vérifier, comme un mot de passe.
+    fn begin_factor(&self, id: i64) -> Result<(), AccountError> {
+        let mut factors = locked(&self.factors);
+        factors.retain(|_, (_, last)| last.elapsed() < LONGEST_PENALTY);
+        let (count, last) = factors.entry(id).or_insert((0, Instant::now()));
+        if let Some(over) = count.checked_sub(FREE_ATTEMPTS)
+            && last.elapsed() < (PENALTY * (1 << over.min(12))).min(LONGEST_PENALTY)
+        {
+            return Err(AccountError::TooManyFactors);
+        }
+        *count = count.saturating_add(1);
+        *last = Instant::now();
+        Ok(())
+    }
+
+    /// Cette session a été ouverte avec un code.
+    pub(crate) async fn verified(&self, token: &Token) -> Result<bool, StoreError> {
+        let digest = token.digest();
+        let query = "SELECT EXISTS (SELECT 1 FROM session WHERE token = ?1 AND verified)";
+        self.store.run(move |connection| Ok(connection.query_row(query, [digest], |row| row.get(0))?)).await
+    }
+
+    /// Prépare un nouveau secret. Il ne sert qu'après un premier code juste.
+    pub(crate) async fn begin_pairing(
+        &self,
+        address: IpAddr,
+        account: &Account,
+        password: String,
+    ) -> Result<Secret, AccountError> {
+        self.confirm(address, account, password).await?;
+        let secret = Secret::random().map_err(|_| AccountError::Crypto)?;
+        let mut pairings = locked(&self.pairings);
+        pairings.retain(|_, (_, since)| since.elapsed() < PAIRING);
+        pairings.insert(account.id, (secret.clone(), Instant::now()));
+        Ok(secret)
+    }
+
+    /// Active la double authentification, ou change de téléphone.
+    pub(crate) async fn finish_pairing(
+        &self,
+        account: &Account,
+        token: &Token,
+        code: &str,
+    ) -> Result<(), AccountError> {
+        let id = account.id;
+        let known = locked(&self.pairings).get(&id).filter(|(_, since)| since.elapsed() < PAIRING).cloned();
+        let (secret, _) = known.ok_or(AccountError::PairingGone)?;
+        let step = secret.check(code, now_s(), 0).ok_or(AccountError::WrongFactor)?;
+        self.set_factor(id, token, Some((secret, step))).await?;
+        locked(&self.pairings).remove(&id);
+        Ok(())
+    }
+
+    /// Retire la double authentification : ce compte ne s'ouvre plus que de la maison.
+    pub(crate) async fn remove_factor(
+        &self,
+        address: IpAddr,
+        account: &Account,
+        token: &Token,
+        password: String,
+    ) -> Result<(), AccountError> {
+        self.confirm(address, account, password).await?;
+        self.set_factor(account.id, token, None).await
+    }
+
+    /// Change le secret d'un compte, et ferme ce que l'ancien avait ouvert.
+    async fn set_factor(&self, id: i64, token: &Token, factor: Option<(Secret, i64)>) -> Result<(), AccountError> {
+        let digest = token.digest();
+        self.store
+            .run(move |connection| {
+                let change = connection.transaction()?;
+                change.execute("DELETE FROM second_factor WHERE account = ?1", [id])?;
+                if let Some((secret, step)) = factor {
+                    let query = "INSERT INTO second_factor (account, secret, step) VALUES (?1, ?2, ?3)";
+                    change.execute(query, (id, secret.bytes(), step))?;
+                }
+                change.execute("DELETE FROM session WHERE account = ?1 AND verified AND token <> ?2", (id, digest))?;
+                change.execute("UPDATE session SET verified = 0 WHERE account = ?1", [id])?;
+                Ok(change.commit()?)
+            })
+            .await?;
+        self.revoked.send_replace(());
+        Ok(())
+    }
+
+    /// Redemande son mot de passe à une personne déjà connectée.
+    async fn confirm(&self, address: IpAddr, account: &Account, password: String) -> Result<(), AccountError> {
+        self.begin_attempt(address)?;
+        let id = account.id;
+        let hash: String = self
+            .store
+            .run(move |connection| {
+                Ok(connection.query_row("SELECT password FROM account WHERE id = ?1", [id], |row| row.get(0))?)
+            })
+            .await?;
+        if !self.verify(password, Some(hash)).await? {
+            return Err(AccountError::WrongPassword);
+        }
+        self.forgive_attempt(address);
+        Ok(())
     }
 
     /// Le compte de cette session, si elle est toujours ouverte.
@@ -218,11 +389,12 @@ impl Accounts {
                 let now = now_s();
                 let found = connection
                     .query_row(
-                        "SELECT account.id, name, role, used_at_s FROM session
-                         JOIN account ON account.id = session.account
-                         WHERE token = ?1 AND used_at_s > ?2",
+                        &format!(
+                            "SELECT {ACCOUNT}, used_at_s FROM session JOIN account ON account.id = session.account
+                             WHERE token = ?1 AND used_at_s > ?2"
+                        ),
                         (&digest, now - SESSION_S),
-                        |row| Ok((account(row)?, row.get::<_, i64>(3)?)),
+                        |row| Ok((account(row)?, row.get::<_, i64>("used_at_s")?)),
                     )
                     .optional()?;
                 let Some((account, used_at)) = found else { return Ok(None) };
@@ -249,7 +421,7 @@ impl Accounts {
     pub(crate) async fn list(&self) -> Result<Vec<Account>, StoreError> {
         self.store
             .run(|connection| {
-                let mut query = connection.prepare("SELECT id, name, role FROM account ORDER BY name")?;
+                let mut query = connection.prepare(&format!("SELECT {ACCOUNT} FROM account ORDER BY name"))?;
                 Ok(query.query_map([], account)?.collect::<Result<_, _>>()?)
             })
             .await
@@ -321,18 +493,8 @@ impl Accounts {
         current: String,
         new: String,
     ) -> Result<(), AccountError> {
-        self.begin_attempt(address)?;
+        self.confirm(address, account, current).await?;
         let id = account.id;
-        let hash: String = self
-            .store
-            .run(move |connection| {
-                Ok(connection.query_row("SELECT password FROM account WHERE id = ?1", [id], |row| row.get(0))?)
-            })
-            .await?;
-        if !self.verify(current, Some(hash)).await? {
-            return Err(AccountError::WrongPassword);
-        }
-        self.forgive_attempt(address);
         let hash = self.hash(new).await?;
         let digest = token.digest();
         self.store
@@ -386,13 +548,9 @@ impl Accounts {
         tokio::task::spawn_blocking(work).await.ok().flatten().ok_or(AccountError::Crypto)
     }
 
-    fn attempts(&self) -> std::sync::MutexGuard<'_, HashMap<IpAddr, (u32, Instant)>> {
-        self.attempts.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
     /// Compte l'essai avant de le vérifier : des essais simultanés comptent tous.
     fn begin_attempt(&self, address: IpAddr) -> Result<(), AccountError> {
-        let mut attempts = self.attempts();
+        let mut attempts = locked(&self.attempts);
         // Les vieux échecs s'oublient, la liste ne grandit donc pas sans fin.
         attempts.retain(|_, (_, last)| last.elapsed() < PENALTY * 20);
         let (count, last) = attempts.entry(network(address)).or_insert((0, Instant::now()));
@@ -407,10 +565,14 @@ impl Accounts {
     /// Retire l'essai réussi. Les échecs d'avant restent : sinon un membre qui
     /// ouvre son propre compte pourrait essayer sans fin le mot de passe d'un autre.
     fn forgive_attempt(&self, address: IpAddr) {
-        if let Some((count, _)) = self.attempts().get_mut(&network(address)) {
+        if let Some((count, _)) = locked(&self.attempts).get_mut(&network(address)) {
             *count = count.saturating_sub(1);
         }
     }
+}
+
+fn locked<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
+    shared.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Une machine choisit elle-même la fin de son adresse IPv6 : tout son réseau
@@ -426,18 +588,22 @@ fn has_account(connection: &Connection) -> rusqlite::Result<bool> {
     connection.query_row("SELECT EXISTS (SELECT 1 FROM account)", [], |row| row.get(0))
 }
 
-fn open_session(connection: &Connection, digest: Vec<u8>, account: i64) -> rusqlite::Result<()> {
+fn open_session(connection: &Connection, digest: Vec<u8>, account: i64, verified: bool) -> rusqlite::Result<()> {
     let now = now_s();
     connection.execute("DELETE FROM session WHERE used_at_s <= ?1", [now - SESSION_S])?;
-    connection
-        .execute("INSERT INTO session (token, account, used_at_s) VALUES (?1, ?2, ?3)", (digest, account, now))?;
+    let query = "INSERT INTO session (token, account, used_at_s, verified) VALUES (?1, ?2, ?3, ?4)";
+    connection.execute(query, (digest, account, now, verified))?;
     Ok(())
 }
+
+/// Ce que [`account`] lit, dans cet ordre.
+const ACCOUNT: &str = "account.id, name, role,
+    EXISTS (SELECT 1 FROM second_factor WHERE second_factor.account = account.id)";
 
 fn account(row: &rusqlite::Row<'_>) -> rusqlite::Result<Account> {
     // La table n'accepte que ces deux rôles.
     let role = if row.get_ref(2)?.as_str()? == "admin" { Role::Admin } else { Role::Member };
-    Ok(Account { id: row.get(0)?, name: row.get(1)?, role })
+    Ok(Account { id: row.get(0)?, name: row.get(1)?, role, second_factor: row.get(3)? })
 }
 
 fn checked_name(name: &str) -> Result<String, AccountError> {
@@ -488,10 +654,10 @@ mod tests {
     async fn a_session_opens_and_closes() {
         let (accounts, _, _) = with_admin().await;
         for (name, password) in [("alice", "faux"), ("bob", "mot de passe")] {
-            let refused = accounts.log_in(HOME, name, password.into()).await;
+            let refused = accounts.log_in(HOME, name, password.into(), Place::Home).await;
             assert!(matches!(refused, Err(AccountError::WrongPassword)));
         }
-        let token = accounts.log_in(HOME, "alice", "mot de passe".into()).await.unwrap();
+        let token = accounts.log_in(HOME, "alice", "mot de passe".into(), Place::Home).await.unwrap();
         assert!(accounts.session(&token).await.unwrap().is_some());
         accounts.log_out(&token).await.unwrap();
         assert!(accounts.session(&token).await.unwrap().is_none());
@@ -506,19 +672,19 @@ mod tests {
             .run(|connection| Ok(connection.execute("UPDATE account SET password = ?1", [old])?))
             .await
             .unwrap();
-        assert!(accounts.log_in(HOME, "Alice", "ancien secret".into()).await.is_ok());
+        assert!(accounts.log_in(HOME, "Alice", "ancien secret".into(), Place::Home).await.is_ok());
     }
 
     #[tokio::test]
     async fn repeated_failures_must_wait() {
         let (accounts, _, _) = with_admin().await;
         for _ in 0..FREE_ATTEMPTS {
-            let _ = accounts.log_in(HOME, "alice", "faux".into()).await;
+            let _ = accounts.log_in(HOME, "alice", "faux".into(), Place::Home).await;
         }
-        let blocked = accounts.log_in(HOME, "alice", "mot de passe".into()).await;
+        let blocked = accounts.log_in(HOME, "alice", "mot de passe".into(), Place::Home).await;
         assert!(matches!(blocked, Err(AccountError::TooManyAttempts)));
         let elsewhere = IpAddr::from([192, 168, 1, 5]);
-        assert!(accounts.log_in(elsewhere, "alice", "mot de passe".into()).await.is_ok());
+        assert!(accounts.log_in(elsewhere, "alice", "mot de passe".into(), Place::Home).await.is_ok());
     }
 
     #[tokio::test]
@@ -526,11 +692,11 @@ mod tests {
         let (accounts, _, _) = with_admin().await;
         accounts.create(member("Bob")).await.unwrap();
         for _ in 0..FREE_ATTEMPTS {
-            assert!(accounts.log_in(HOME, "Bob", "autre secret".into()).await.is_ok());
-            let guess = accounts.log_in(HOME, "Alice", "essai".into()).await;
+            assert!(accounts.log_in(HOME, "Bob", "autre secret".into(), Place::Home).await.is_ok());
+            let guess = accounts.log_in(HOME, "Alice", "essai".into(), Place::Home).await;
             assert!(matches!(guess, Err(AccountError::WrongPassword)));
         }
-        let blocked = accounts.log_in(HOME, "Bob", "autre secret".into()).await;
+        let blocked = accounts.log_in(HOME, "Bob", "autre secret".into(), Place::Home).await;
         assert!(matches!(blocked, Err(AccountError::TooManyAttempts)));
     }
 
@@ -559,7 +725,7 @@ mod tests {
         accounts.create(member("Bob")).await.unwrap();
         assert!(matches!(accounts.create(member("bob")).await, Err(AccountError::NameTaken)));
         assert!(matches!(accounts.create(member(" ")).await, Err(AccountError::InvalidName)));
-        let token = accounts.log_in(HOME, "Bob", "autre secret".into()).await.unwrap();
+        let token = accounts.log_in(HOME, "Bob", "autre secret".into(), Place::Home).await.unwrap();
         let bob = accounts.session(&token).await.unwrap().unwrap();
         assert_eq!(bob.role, Role::Member);
         let revocations = accounts.revocations();
@@ -573,7 +739,7 @@ mod tests {
     #[tokio::test]
     async fn a_new_password_closes_the_other_sessions() {
         let (accounts, token, admin) = with_admin().await;
-        let other = accounts.log_in(HOME, "Alice", "mot de passe".into()).await.unwrap();
+        let other = accounts.log_in(HOME, "Alice", "mot de passe".into(), Place::Home).await.unwrap();
         let change = |current: &str, new: &str| {
             accounts.change_password(HOME, &admin, &token, current.to_owned(), new.to_owned())
         };
@@ -582,6 +748,79 @@ mod tests {
         change("mot de passe", "nouveau secret").await.unwrap();
         assert!(accounts.session(&token).await.unwrap().is_some());
         assert!(accounts.session(&other).await.unwrap().is_none());
-        assert!(accounts.log_in(HOME, "Alice", "nouveau secret".into()).await.is_ok());
+        assert!(accounts.log_in(HOME, "Alice", "nouveau secret".into(), Place::Home).await.is_ok());
+    }
+
+    /// Active la double authentification d'Alice et rend son téléphone.
+    async fn with_phone() -> (Accounts, Token, Account, Secret) {
+        let (accounts, token, admin) = with_admin().await;
+        let phone = accounts.begin_pairing(HOME, &admin, "mot de passe".into()).await.unwrap();
+        accounts.finish_pairing(&admin, &token, &phone.shown(now_s() - 30)).await.unwrap();
+        (accounts, token, admin, phone)
+    }
+
+    async fn from_outside(accounts: &Accounts, password: &str, code: Option<&str>) -> Result<Token, AccountError> {
+        let away = IpAddr::from([203, 0, 113, 4]);
+        accounts.log_in(away, "Alice", password.into(), Place::Outside { code }).await
+    }
+
+    #[tokio::test]
+    async fn outside_a_password_is_not_enough() {
+        let (accounts, _, _) = with_admin().await;
+        assert!(matches!(from_outside(&accounts, "mot de passe", None).await, Err(AccountError::FactorMissing)));
+
+        let (accounts, home, admin, phone) = with_phone().await;
+        assert!(accounts.session(&home).await.unwrap().unwrap().second_factor);
+        assert!(!accounts.verified(&home).await.unwrap());
+        // Un mauvais mot de passe ne dit rien du code.
+        assert!(matches!(from_outside(&accounts, "faux", None).await, Err(AccountError::WrongPassword)));
+        assert!(matches!(from_outside(&accounts, "mot de passe", None).await, Err(AccountError::FactorNeeded)));
+        assert!(matches!(from_outside(&accounts, "mot de passe", Some("x")).await, Err(AccountError::WrongFactor)));
+        let code = phone.shown(now_s());
+        let away = from_outside(&accounts, "mot de passe", Some(&code)).await.unwrap();
+        assert!(accounts.verified(&away).await.unwrap());
+        // Le même code ne sert pas deux fois.
+        assert!(matches!(from_outside(&accounts, "mot de passe", Some(&code)).await, Err(AccountError::WrongFactor)));
+        // À la maison, le mot de passe suffit.
+        assert!(accounts.log_in(HOME, "Alice", "mot de passe".into(), Place::Home).await.is_ok());
+
+        let refused = accounts.remove_factor(HOME, &admin, &home, "faux".into()).await;
+        assert!(matches!(refused, Err(AccountError::WrongPassword)));
+        accounts.remove_factor(HOME, &admin, &home, "mot de passe".into()).await.unwrap();
+        assert!(accounts.session(&away).await.unwrap().is_none());
+        assert!(accounts.session(&home).await.unwrap().is_some());
+    }
+
+    #[tokio::test]
+    async fn guessed_codes_wait_longer_and_longer() {
+        let (accounts, _, admin, phone) = with_phone().await;
+        for _ in 0..FREE_ATTEMPTS {
+            assert!(matches!(
+                from_outside(&accounts, "mot de passe", Some("000")).await,
+                Err(AccountError::WrongFactor)
+            ));
+        }
+        let code = phone.shown(now_s());
+        let blocked = from_outside(&accounts, "mot de passe", Some(&code)).await;
+        assert!(matches!(blocked, Err(AccountError::TooManyFactors)));
+        let ago = |seconds| Instant::now().checked_sub(Duration::from_secs(seconds)).unwrap();
+        locked(&accounts.factors).insert(admin.id, (FREE_ATTEMPTS + 3, ago(200)));
+        assert!(matches!(accounts.begin_factor(admin.id), Err(AccountError::TooManyFactors)));
+        locked(&accounts.factors).insert(admin.id, (FREE_ATTEMPTS + 3, ago(250)));
+        assert!(accounts.begin_factor(admin.id).is_ok());
+        // Un compteur énorme attend une journée, pas plus.
+        locked(&accounts.factors).insert(admin.id, (u32::MAX, Instant::now()));
+        assert!(matches!(accounts.begin_factor(admin.id), Err(AccountError::TooManyFactors)));
+    }
+
+    #[tokio::test]
+    async fn a_phone_is_paired_with_its_first_code() {
+        let (accounts, token, admin) = with_admin().await;
+        assert!(matches!(accounts.finish_pairing(&admin, &token, "1").await, Err(AccountError::PairingGone)));
+        let refused = accounts.begin_pairing(HOME, &admin, "faux".into()).await;
+        assert!(matches!(refused, Err(AccountError::WrongPassword)));
+        accounts.begin_pairing(HOME, &admin, "mot de passe".into()).await.unwrap();
+        assert!(matches!(accounts.finish_pairing(&admin, &token, "1").await, Err(AccountError::WrongFactor)));
+        assert!(!accounts.list().await.unwrap()[0].second_factor);
     }
 }

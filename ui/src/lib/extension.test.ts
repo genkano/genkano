@@ -13,6 +13,7 @@ const permissions: Permissions = {
 	matter: false,
 	esphome: false,
 	local: null,
+	tunnel: false,
 	provide: false
 };
 
@@ -126,6 +127,18 @@ describe('permissions d’une extension', () => {
 		expect(groups.map(({ title }) => title)).toEqual(['Exécuter']);
 		expect(groups[0]?.rights[0]).toMatchObject({ key: 'automation', serious: true });
 		expect(leaks({ ...none, network: ['https://api.example.com'], automation: true })).toBe(true);
+	});
+
+	it('préviennent qu’elle ouvre la maison à Internet', () => {
+		const none = { ...permissions, read: [], control: [], network: [] };
+		const groups = rightsOf(
+			extension({
+				permissions: { ...none, tunnel: true },
+				granted: { permissions: none, devices: 'all' }
+			})
+		);
+		expect(groups.map(({ title }) => title)).toEqual(['Ouvrir à Internet']);
+		expect(groups[0]?.rights[0]).toMatchObject({ key: 'tunnel', fresh: true, serious: true });
 	});
 
 	it('préviennent quand une valeur peut sortir de la maison', () => {

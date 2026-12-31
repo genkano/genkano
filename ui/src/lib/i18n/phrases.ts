@@ -21,6 +21,18 @@ const PHRASES: Record<string, string> = {
 	"Code incorrect. Il s'affiche dans la fenêtre où Genkano a été lancé.":
 		'Wrong code. It is shown in the window where Genkano was started.',
 	"Trop d'essais. Attends 30 secondes.": 'Too many attempts. Wait 30 seconds.',
+	"Écris aussi le code de ton application d'authentification.":
+		'Also enter the code from your authenticator app.',
+	'Hors de la maison, il faut la double authentification. Active-la dans « Comptes » depuis le réseau de la maison.':
+		'Away from home, two-factor authentication is required. Turn it on in “Accounts” from the home network.',
+	'Code incorrect, ou déjà utilisé. Attends le suivant.':
+		'Wrong code, or already used. Wait for the next one.',
+	'Trop de codes faux pour ce compte. Connecte-toi depuis la maison, ou réessaie plus tard.':
+		'Too many wrong codes for this account. Sign in from home, or try again later.',
+	'Cette demande a expiré. Recommence.': 'This request has expired. Start again.',
+	'Cela se change seulement depuis le réseau de la maison.':
+		'This can only be changed from the home network.',
+	"Le code QR n'a pas pu être dessiné.": 'The QR code could not be drawn.',
 	'Le premier compte existe déjà. Connecte-toi.': 'The first account already exists. Sign in.',
 	'Le nom doit avoir de 1 à 50 caractères.': 'The name must have 1 to 50 characters.',
 	'Le mot de passe doit avoir au moins 8 caractères.':
@@ -37,6 +49,34 @@ const PHRASES: Record<string, string> = {
 	'{error} at line {line} column {column}': '{error} at line {line} column {column}',
 	'commande illisible : {error}': 'unreadable command: {error}',
 	'Cette page ne peut pas piloter la maison.': 'This page cannot control the home.',
+
+	// Accès à distance
+	"La maison simulée n'a pas d'accès depuis Internet.":
+		'The simulated home has no access from the Internet.',
+	'Écris un nom de domaine complet, comme maison.example.com.':
+		'Write a full domain name, like home.example.com.',
+	"Cloudflare refuse ce jeton. Vérifie qu'il est complet et qu'il a les trois droits demandés sur ce domaine.":
+		'Cloudflare refuses this token. Check that it is complete and has the three permissions requested on this domain.',
+	"Ce domaine n'est pas dans le compte Cloudflare de ce jeton, ou le jeton n'a pas le droit de le lire.":
+		'This domain is not in the Cloudflare account of this token, or the token is not allowed to read it.',
+	'Choisis un nom juste sous ton domaine, comme maison.example.com. Cloudflare ne chiffre pas les noms plus longs.':
+		'Choose a name just below your domain, like home.example.com. Cloudflare does not encrypt longer names.',
+	"Ce nom mène déjà ailleurs. Choisis-en un autre, ou retire-le d'abord des réglages DNS de Cloudflare.":
+		'This name already leads elsewhere. Choose another one, or first remove it from the DNS settings at Cloudflare.',
+	'Cloudflare ne répond pas. Vérifie la connexion à Internet, puis réessaie.':
+		'Cloudflare is not responding. Check the Internet connection, then try again.',
+	'Cloudflare a refusé de créer le tunnel. Le journal de Genkano dit pourquoi.':
+		'Cloudflare refused to create the tunnel. The Genkano log says why.',
+	"L'extension Cloudflare Tunnel est arrêtée. Remets-la en marche dans « Extensions ».":
+		'The Cloudflare Tunnel extension is stopped. Turn it back on in “Extensions”.',
+	'Genkano ne sait pas installer cloudflared sur ce système. Installe-le avec Homebrew : brew install cloudflared.':
+		'Genkano cannot install cloudflared on this system. Install it with Homebrew: brew install cloudflared.',
+	"Le programme de Cloudflare n'a pas pu être téléchargé. Genkano réessaie.":
+		'The Cloudflare program could not be downloaded. Genkano is trying again.',
+	'Le programme de Cloudflare ne démarre pas. Le journal de Genkano dit pourquoi.':
+		'The Cloudflare program does not start. The Genkano log says why.',
+	'Cloudflare ne prend pas le tunnel. Vérifie que la box laisse sortir le port 7844. Si le tunnel a été effacé chez Cloudflare, enregistre de nouveau ton domaine avec un jeton.':
+		'Cloudflare does not accept the tunnel. Check that the router lets port 7844 out. If the tunnel was deleted at Cloudflare, save your domain again with a token.',
 
 	// Appareils reliés par une extension
 	"La maison simulée n'a pas de vrais appareils.": 'The simulated home has no real devices.',
@@ -301,6 +341,8 @@ const PHRASES: Record<string, string> = {
 	Historique: 'History',
 	"Compare les températures, l'humidité et la consommation de toute la maison.":
 		'Compares temperatures, humidity and power across the whole home.',
+	'Ouvre la maison à Internet sous ton propre nom de domaine, sans ouvrir de port dans la box.':
+		'Opens the home to the Internet under your own domain name, without opening a port in the router.',
 	'Relie les appareils Matter par matterjs-server.':
 		'Connects Matter devices through matterjs-server.',
 	'Relie les appareils Zigbee par Zigbee2MQTT.': 'Connects Zigbee devices through Zigbee2MQTT.',

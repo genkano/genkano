@@ -166,6 +166,20 @@ export function rightsOf({
 				: []
 		},
 		{
+			title: t('Ouvrir à Internet'),
+			rights: permissions.tunnel
+				? [
+						{
+							key: 'tunnel',
+							text: t('la maison, sous le nom de domaine que tu choisis'),
+							// Un accord donné par une version plus ancienne n'en dit rien.
+							fresh: known !== undefined && !known.tunnel,
+							serious: true
+						}
+					]
+				: []
+		},
+		{
 			title: t('Exécuter'),
 			rights: permissions.automation
 				? [

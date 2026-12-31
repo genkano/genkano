@@ -95,11 +95,31 @@ Chacun peut toucher cette tablette : la connecter avec un compte de membre. L'é
 
 ## Téléphone
 
-Si le navigateur accepte le certificat du serveur, Genkano s'ajoute à l'écran d'accueil comme une application. Hors de la maison, passer par un VPN vers son réseau : ne pas ouvrir le port 8420 sur Internet.
+Si le navigateur accepte le certificat du serveur, Genkano s'ajoute à l'écran d'accueil comme une application. Hors de la maison, passer par [l'accès à distance](#accès-à-distance) ou par un VPN vers son réseau : ne pas ouvrir le port 8420 sur Internet.
+
+## Double authentification
+
+Dans « Comptes », chacun peut relier son téléphone : une application d'authentification lit le code QR, puis donne six chiffres qui changent toutes les trente secondes. À la maison, le mot de passe suffit toujours. Hors de la maison, il faut les deux, et un compte sans double authentification ne s'ouvre pas.
+
+Elle s'active, change de téléphone et se désactive depuis le réseau de la maison seulement. Il n'y a donc pas de code de secours à ranger : si le téléphone est perdu, revenir à la maison suffit.
+
+## Accès à distance
+
+Un administrateur ouvre la maison à Internet sous son propre nom, comme `maison.example.com`, par un tunnel Cloudflare. Aucun port ne s'ouvre dans la box. Il faut un domaine dans un compte Cloudflare, même gratuit.
+
+1. Activer la double authentification dans « Comptes ».
+2. Chez Cloudflare, créer un [jeton personnalisé](https://dash.cloudflare.com/profile/api-tokens) avec trois droits : Compte, Cloudflare Tunnel, Modifier ; Zone, DNS, Modifier ; Zone, Zone, Lire.
+3. Dans « Accès à distance », écrire le nom voulu, un seul niveau sous le domaine, et coller le jeton.
+
+Genkano crée le tunnel et le nom, puis télécharge le programme de Cloudflare, `cloudflared`, et vérifie son empreinte. Le jeton sert une fois et n'est pas gardé : on peut l'effacer chez Cloudflare. Un nom qui mène déjà ailleurs n'est jamais remplacé. Sur macOS, installer d'abord `cloudflared` avec Homebrew.
+
+- Cloudflare chiffre la connexion, mais peut voir ce qui y passe, mots de passe compris. Un VPN évite cela.
+- « Fermer l'accès à distance » arrête tout de suite le tunnel. Le tunnel et le nom restent chez Cloudflare, où on peut les effacer.
+- La maison continue de marcher sans Internet, depuis son réseau.
 
 ## Extensions
 
-Un administrateur ouvre le magasin depuis « Extensions », installe une extension, lit ce qu'elle demande, puis choisit ses appareils. Il peut aussi en installer une depuis un fichier. Elle ne voit et ne commande rien d'autre. Zigbee, Matter, ESPHome, les automatisations, l'énergie et l'historique sont des extensions livrées : on peut les arrêter, pas les retirer.
+Un administrateur ouvre le magasin depuis « Extensions », installe une extension, lit ce qu'elle demande, puis choisit ses appareils. Il peut aussi en installer une depuis un fichier. Elle ne voit et ne commande rien d'autre. Zigbee, Matter, ESPHome, les automatisations, l'énergie, l'historique et Cloudflare Tunnel sont des extensions livrées : on peut les arrêter, pas les retirer.
 
 Chaque extension du magasin dit ce qui a été vérifié : « Officielle » si l'équipe de Genkano la maintient, « Vérifiée » si deux personnes ont relu cette version, « Contrôlée » si seuls des tests automatiques l'ont examinée. Si le magasin retire une version dangereuse, la maison l'arrête dans la journée et l'écran « Extensions » le dit. Une extension livrée revient alors à la version de Genkano.
 

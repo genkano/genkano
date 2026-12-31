@@ -628,7 +628,7 @@ mod tests {
         store
             .connection()
             .execute_batch(
-                "INSERT INTO account VALUES (1, 'Alice', 'x', 'admin', 1); INSERT INTO session VALUES (x'01', 1, 0);",
+                "INSERT INTO account VALUES (1, 'Alice', 'x', 'admin', 1); INSERT INTO session VALUES (x'01', 1, 0, 0);",
             )
             .unwrap();
         let first = backups.create(Kind::Manual).await.unwrap();

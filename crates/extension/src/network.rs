@@ -2,7 +2,7 @@
 //! seules adresses acceptées.
 
 use std::fmt;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -132,6 +132,27 @@ pub(crate) fn private(ip: IpAddr) -> bool {
     }
 }
 
+/// Cette adresse est celle d'une machine de la maison. En IPv6, un appareil de la
+/// maison peut avoir une adresse d'Internet : il partage alors le réseau de ce serveur.
+pub fn at_home(ip: IpAddr) -> bool {
+    let ip = ip.to_canonical();
+    private(ip) || matches!(ip, IpAddr::V6(ip) if own_address(ip).is_some_and(|own| same_network(own, ip)))
+}
+
+fn same_network(one: Ipv6Addr, other: Ipv6Addr) -> bool {
+    one.to_bits() >> 64 == other.to_bits() >> 64
+}
+
+/// L'adresse de cette machine d'où partirait un message vers celle-ci. Rien n'est envoyé.
+fn own_address(to: Ipv6Addr) -> Option<Ipv6Addr> {
+    let socket = UdpSocket::bind((Ipv6Addr::UNSPECIFIED, 0)).ok()?;
+    socket.connect((to, 9)).ok()?;
+    match socket.local_addr().ok()?.ip() {
+        IpAddr::V6(own) => Some(own),
+        IpAddr::V4(_) => None,
+    }
+}
+
 /// Un nom d'Internet ne peut pas mener à la maison.
 fn reachable(host: &str, ip: IpAddr) -> bool {
     local(host) || !private(ip)
@@ -183,10 +204,15 @@ pub(crate) fn public_roots() -> RootCertStore {
 /// Lit ce que GitHub publie pour Genkano lui-même. La réponse peut renvoyer
 /// ailleurs : un fichier est gardé sur un autre serveur, et un dépôt peut déménager.
 pub async fn download(url: &str, max: usize) -> Result<Vec<u8>, String> {
+    download_within(url, max, DOWNLOAD).await
+}
+
+/// Comme [`download`], pour un gros fichier qui demande plus de temps.
+pub async fn download_within(url: &str, max: usize, time: Duration) -> Result<Vec<u8>, String> {
     let client = client(public_roots())?;
     let mut url = Url::parse(url).map_err(|error| error.to_string())?;
     for _ in 0..=MAX_HOPS {
-        let asked = client.get(url.clone()).timeout(DOWNLOAD);
+        let asked = client.get(url.clone()).timeout(time);
         let response = asked.send().await.map_err(|error| error.to_string())?;
         if !response.status().is_redirection() {
             return read(response, max).await;
@@ -301,6 +327,19 @@ mod tests {
     fn asked(url: &str, header: &str) -> Result<Prepared, network::Refusal> {
         let headers = vec![types::Header { name: header.into(), value: "a".into() }];
         network::Request { method: network::Method::Get, url: url.into(), headers, body: Vec::new() }.try_into()
+    }
+
+    #[test]
+    fn a_visitor_from_the_internet_is_not_at_home() {
+        for home in ["127.0.0.1", "192.168.1.4", "::ffff:10.0.0.2", "fd00::1", "fe80::1", "100.100.1.2"] {
+            assert!(at_home(home.parse().unwrap()), "{home}");
+        }
+        for away in ["8.8.8.8", "::ffff:203.0.113.4", "2606:4700::1"] {
+            assert!(!at_home(away.parse().unwrap()), "{away}");
+        }
+        let [own, near, far] =
+            ["2001:db8:1:2::1", "2001:db8:1:2:a::9", "2001:db8:1:3::1"].map(|ip| ip.parse().unwrap());
+        assert!(same_network(own, near) && !same_network(own, far));
     }
 
     #[test]

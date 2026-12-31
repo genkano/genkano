@@ -7,9 +7,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
 use genkano_extension::{
-    Author, Broker, Card, CardId, Courier, Devices, EsphomeBoards, Extension, ExtensionId, Failure, Gathered, Grant,
-    Health, HistoryError, House, Kept, LoadError, Local, Manifest, MatterServer, Measure, Offer, Permissions, Program,
-    Refusal, Rules, Runtime, Screen, SeenDevice, SeenRoom, Setup, Shelves, Used, Version, Visitor,
+    Author, Broker, Card, CardId, Courier, Devices, EsphomeBoards, Exposer, Extension, ExtensionId, Failure, Gathered,
+    Grant, Health, HistoryError, House, Kept, LoadError, Local, Manifest, MatterServer, Measure, Offer, Permissions,
+    Program, Refusal, Rules, Runtime, Screen, SeenDevice, SeenRoom, Setup, Shelves, Used, Version, Visitor,
 };
 use genkano_link::Update;
 use genkano_model::{Capability, Command, Device, DeviceId, DeviceStates, Event};
@@ -26,7 +26,7 @@ use crate::store::{Store, StoreError};
 
 const MAX_EXTENSIONS: usize = 30;
 /// Les extensions livrées, avec ce qu'elles relient. Aucune autre ne peut prendre leur nom.
-const SHIPPED: [(&str, Option<Source>); 6] = [
+const SHIPPED: [(&str, Option<Source>); 7] = [
     // En premier : elle doit voir arriver les appareils.
     ("automation", None),
     ("zigbee", Some(Source::Zigbee)),
@@ -34,7 +34,10 @@ const SHIPPED: [(&str, Option<Source>); 6] = [
     ("esphome", Some(Source::Esphome)),
     ("energy", None),
     ("history", None),
+    (CLOUDFLARE, None),
 ];
+/// Elle ne démarre qu'avec un domaine choisi : une maison fermée n'en paie rien.
+const CLOUDFLARE: &str = "cloudflare";
 /// Commandes d'une extension en attente d'envoi : toutes celles permises en une
 /// minute, pour qu'une grande maison ferme tous ses volets d'un coup.
 const QUEUE: usize = 60;
@@ -339,6 +342,20 @@ impl Extensions {
         screens.collect()
     }
 
+    /// Une extension en marche a le droit d'ouvrir la maison à Internet.
+    pub(crate) fn exposes(&self) -> bool {
+        self.exposer().is_some()
+    }
+
+    fn exposer(&self) -> Option<Exposer> {
+        self.all().values().find_map(|installed| installed.running.as_ref()?.exposer())
+    }
+
+    /// Annonce chaque extension mise en marche ou arrêtée, entre autres.
+    pub(crate) fn changes(&self) -> watch::Receiver<()> {
+        self.cards.subscribe()
+    }
+
     /// Une extension en marche exécute les automatisations.
     pub(crate) fn automates(&self) -> bool {
         self.all().values().any(|installed| installed.running.is_some() && installed.automates())
@@ -540,14 +557,24 @@ impl Hub {
     /// Démarre l'extension ESPHome avec le premier appareil : une maison sans
     /// ESPHome n'en paie rien.
     pub(crate) async fn start_esphome(self: &Arc<Self>) -> Result<(), ExtensionRefused> {
-        const NAME: &str = "esphome";
+        self.start_when_needed("esphome").await
+    }
+
+    /// De quoi demander un tunnel, sauf si un administrateur a arrêté l'extension.
+    pub(crate) async fn exposer(self: &Arc<Self>) -> Result<Option<Exposer>, ExtensionRefused> {
+        self.start_when_needed(CLOUDFLARE).await?;
+        Ok(self.extensions.exposer())
+    }
+
+    /// Démarre une extension livrée la première fois qu'elle sert.
+    async fn start_when_needed(self: &Arc<Self>, name: &'static str) -> Result<(), ExtensionRefused> {
         let _changing = self.extensions.changing.lock().await;
-        if self.extensions.all().keys().any(|known| known.as_str() == NAME) {
+        if self.extensions.all().keys().any(|known| known.as_str() == name) {
             return Ok(());
         }
         let stored = self.store().extensions().await?;
-        start_shipped(self, NAME, &stored).await.map_err(|reason| {
-            tracing::error!(extension = NAME, reason, "extension livrée absente");
+        start_shipped(self, name, &stored).await.map_err(|reason| {
+            tracing::error!(extension = name, reason, "extension livrée absente");
             ExtensionRefused::Missing
         })
     }
@@ -659,7 +686,14 @@ pub(crate) async fn start_extensions(hub: Weak<Hub>) {
         Err(error) => return tracing::error!(%error, "extensions illisibles, aucune ne démarre"),
     };
     let boards = EsphomeBoards::clone(&hub.extensions.boards.borrow());
-    for (name, _) in SHIPPED.iter().filter(|(_, source)| hub.extensions.site.uses(source.as_ref(), &boards)) {
+    let exposed = hub.store().exposed().unwrap_or_else(|error| {
+        tracing::error!(%error, "domaine illisible");
+        false
+    });
+    let used = |(name, source): &&(&str, Option<Source>)| {
+        hub.extensions.site.uses(source.as_ref(), &boards) && (*name != CLOUDFLARE || exposed)
+    };
+    for (name, _) in SHIPPED.iter().filter(used) {
         if let Err(reason) = start_shipped(&hub, name, &stored).await {
             tracing::error!(extension = name, reason, "extension livrée absente");
         }
@@ -1208,7 +1242,7 @@ mod tests {
 
         // Une version du magasin illisible, après un retour en arrière, laisse celle livrée.
         let mut broken = next(&read("energy"));
-        let at = broken.windows(6).position(|part| part == b"0.10.0").unwrap();
+        let at = broken.windows(6).position(|part| part == b"0.11.0").unwrap();
         broken[at..at + 6].copy_from_slice(b"9.10.0");
         store.save_extension(&named("energy"), broken).await.unwrap();
         drop(hub);

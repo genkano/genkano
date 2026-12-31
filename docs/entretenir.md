@@ -21,12 +21,12 @@ Les extensions se mettent à jour à part, depuis l'écran « Extensions ». Gen
 
 Chaque nuit à partir de 3 h, la maison est copiée, puis la copie est relue en entier avant d'être gardée : les sept dernières nuits, puis la première copie de chaque semaine pendant cinq semaines. L'écran « Sauvegardes » en fait une à la demande, en télécharge, en ajoute et en restaure. Restaurer copie d'abord l'état actuel, puis redémarre : il faut se reconnecter.
 
-Une copie contient le plan, les comptes, les automatisations, les scènes, les tableaux, l'historique, les appareils ESPHome avec leur clé, et les appareils reliés par une extension, comme un téléviseur, avec ce qui prouve à chacun que c'est Genkano. Elle ne contient pas :
+Une copie contient le plan, les comptes, les automatisations, les scènes, les tableaux, l'historique, les appareils ESPHome avec leur clé, et les appareils reliés par une extension, comme un téléviseur, avec ce qui prouve à chacun que c'est Genkano, et l'accès à distance. Elle ne contient pas :
 
 - les sessions ouvertes et le certificat ;
 - les réseaux Zigbee et Matter, gardés par Zigbee2MQTT et matterjs-server. Sans leur propre copie, il faudrait associer de nouveau chaque appareil. Avec `genkanoctl`, ils sont dans les dossiers `zigbee` et `matter`, à côté de `serveur` : les copier avec les services arrêtés (`sudo genkanoctl stop`).
 
-Garder de temps en temps une copie ailleurs que sur cette machine. Elle contient les comptes, avec leurs mots de passe sous forme d'empreintes, et les clés des appareils ESPHome et des téléviseurs en clair : la garder privée.
+Garder de temps en temps une copie ailleurs que sur cette machine. Elle contient les comptes, avec leurs mots de passe sous forme d'empreintes, et en clair les clés des appareils ESPHome, des téléviseurs, du tunnel Cloudflare et de la double authentification : la garder privée.
 
 ### Où sont les fichiers
 
@@ -57,6 +57,9 @@ Commencer par `genkanoctl status`, puis `genkanoctl logs genkano` ou `genkanoctl
 | Une commande échoue | L'écran dit pourquoi. Genkano attend la confirmation de l'appareil, il ne suppose jamais qu'elle a réussi |
 | Le navigateur refuse la page | L'adresse commence-t-elle par `https` ? Le port 8420 est-il ouvert dans le pare-feu ? L'installateur donne la commande |
 | « Trop d'essais » | Attendre 30 secondes |
+| « Hors de la maison, il faut la double authentification » alors qu'on est chez soi | Le serveur voit une adresse d'Internet, ou un relais placé devant lui en annonce une. Ouvrir Genkano par son adresse locale |
+| L'accès à distance reste en échec | Le réseau doit laisser sortir le port 7844. Si le tunnel a été effacé chez Cloudflare, enregistrer de nouveau le domaine avec un jeton |
+| Le téléphone qui donne les codes est perdu | Se connecter depuis la maison avec le mot de passe, puis « Changer de téléphone » dans « Comptes » |
 | Une automatisation ne fait rien | « Ce qu'elle a fait » donne la raison. Une automatisation lancée 100 fois en 10 secondes est suspendue |
 | « Les automatisations sont arrêtées » | Remettre leur extension en marche, dans « Extensions » |
 | La mise à jour a échoué | L'ancienne version tourne toujours. Voir `journalctl -u genkano-update` |
@@ -68,6 +71,8 @@ Un mot de passe oublié se remplace en supprimant puis en recréant le compte, p
 
 - Hors de la machine, la connexion est chiffrée. `--no-encryption` laisse passer les mots de passe en clair : à garder pour un serveur placé derrière un proxy qui chiffre.
 - Cinq mots de passe faux imposent une attente. Une session inutilisée se ferme après 90 jours. Changer son mot de passe ferme les autres sessions.
+- Hors de la maison, il faut aussi le code d'un téléphone. Chaque code faux allonge l'attente de ce compte, jusqu'à une journée. Le second facteur, le tunnel et le premier compte ne se règlent que depuis la maison.
+- Si le serveur est dans un conteneur dont le réseau cache l'adresse des visiteurs, tous semblent venir de la maison. Le tunnel Cloudflare n'a pas ce défaut : il entre par une porte à part.
 - Une copie, une extension et une mise à jour demandent un administrateur.
 - Une extension est isolée : elle n'a ni fichiers ni réseau, sauf les serveurs acceptés par un administrateur. Sa signature prouve que deux versions viennent du même auteur, pas qu'il est honnête.
 - Les archives téléchargées sont vérifiées par une empreinte publiée au même endroit, sur GitHub. Elles ne sont pas encore signées. Il en va de même pour les extensions du magasin.

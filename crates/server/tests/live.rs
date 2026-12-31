@@ -31,6 +31,7 @@ async fn start_with(accounts: Option<Arc<Accounts>>) -> String {
         backups: None,
         updates: Arc::default(),
         encrypted: false,
+        remote: None,
     };
     let app = router(api, Path::new("absent")).into_make_service_with_connect_info::<SocketAddr>();
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });

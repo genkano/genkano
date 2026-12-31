@@ -4,6 +4,7 @@ members = [
     "crates/android-tv",
     "crates/automation",
     "crates/cast",
+    "crates/cloudflare",
     "crates/esphome",
     "crates/extension",
     "crates/link",
@@ -32,6 +33,7 @@ axum-server = { version = "0.9", features = ["tls-rustls-ring"] }
 chrono = { version = "0.4", default-features = false }
 getrandom = { version = "0.4", features = ["sys_rng"] }
 jiff = { version = "1.1", default-features = false, features = ["serde", "std", "tz-system", "tzdb-bundle-always", "tzdb-zoneinfo"] }
+qrcodegen = "1.8"
 ring = "0.17"
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
 mdns-sd = { version = "0.23", default-features = false, features = ["async"] }

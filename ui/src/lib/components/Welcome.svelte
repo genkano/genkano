@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { t } from '#lib/i18n/index.ts';
-	import { request } from '#lib/api.ts';
+	import { request, signIn } from '#lib/api.ts';
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import Field from './Field.svelte';
 	import Form from './Form.svelte';
@@ -11,13 +11,22 @@
 	let code = $state('');
 	let name = $state('');
 	let password = $state('');
+	/** Hors de la maison, le serveur demande le code du téléphone. */
+	let outside = $state(false);
+	let factor = $state('');
 
 	async function enter() {
-		const problem = setup
-			? await request('POST', 'setup', { code, name, password })
-			: await request('POST', 'session', { name, password });
+		if (setup) {
+			const problem = await request('POST', 'setup', { code, name, password });
+			if (!problem) await connection.restart();
+			return problem;
+		}
+		const { problem, needsCode } = await signIn(name, password, outside ? factor : undefined);
+		// La demande du code n'est pas une erreur : le champ qui apparaît l'explique.
+		const asking = needsCode && !outside;
+		outside ||= needsCode;
 		if (!problem) await connection.restart();
-		return problem;
+		return asking ? null : problem;
 	}
 </script>
 
@@ -61,6 +70,16 @@
 			autocomplete={setup ? 'new-password' : 'current-password'}
 			bind:value={password}
 		/>
+		{#if outside && !setup}
+			<Field
+				{@attach (field) => field.focus()}
+				label={t('Code à six chiffres')}
+				hint={t('Tu es hors de la maison : ouvre ton application d’authentification.')}
+				inputmode="numeric"
+				autocomplete="one-time-code"
+				bind:value={factor}
+			/>
+		{/if}
 	</Form>
 </main>
 

@@ -1073,6 +1073,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "genkano-cloudflare"
+version = "0.3.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "genkano-esphome"
 version = "0.3.0"
 dependencies = [
@@ -1158,6 +1166,7 @@ dependencies = [
  "genkano-sim",
  "getrandom 0.4.4",
  "jiff",
+ "qrcodegen",
  "rcgen",
  "ring",
  "rumqttc",
@@ -2173,6 +2182,12 @@ dependencies = [
  "quote",
  "syn 3.0.12",
 ]
+
+[[package]]
+name = "qrcodegen"
+version = "1.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4339fc7a1021c9c1621d87f5e3505f2805c8c105420ba2f2a4df86814590c142"
 
 [[package]]
 name = "quote"

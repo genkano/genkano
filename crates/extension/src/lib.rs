@@ -20,6 +20,7 @@ mod runtime;
 mod screens;
 mod signature;
 mod supervisor;
+mod tunnel;
 
 /// Le chemin que `convert.rs` attend, ici comme dans le kit.
 mod interface {
@@ -36,7 +37,7 @@ pub use kept::{Kept, compile};
 pub use manifest::{Devices, ExtensionId, Grant, InvalidManifest, Local, Manifest, Permissions, Screen, ScreenIcon};
 pub use matter::MatterServer;
 pub use mqtt::{Broker, Filter, InvalidFilter};
-pub use network::{Address, InvalidAddress, download};
+pub use network::{Address, InvalidAddress, at_home, download, download_within};
 pub use peers::{MAX_PEERS, Peer, PeerFound, PeerIdentity, Peers, PeersSetup, peer_answers, peers_found};
 pub use provider::Courier;
 pub use runtime::{
@@ -45,4 +46,5 @@ pub use runtime::{
 };
 pub use screens::{Page, Settings};
 pub use signature::{Author, SigningKey};
-pub use supervisor::{Extension, Health, Setup, Visitor};
+pub use supervisor::{Exposer, Extension, Health, Setup, Visitor};
+pub use tunnel::{Exposure, ExposureError, Hostname, InvalidHostname, Route, TunnelSecret};

@@ -113,7 +113,7 @@ pub async fn start_broker(port: u16, folder: &Folder) -> Running {
 }
 
 /// Envoie une requête HTTP simple et rend toute la réponse.
-async fn exchange(url: &str, method: &str, path: &str, cookie: &str, body: &[u8]) -> String {
+pub async fn exchange(url: &str, method: &str, path: &str, cookie: &str, body: &[u8]) -> String {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let host = url.trim_start_matches("ws://").split('/').next().unwrap();
     let mut stream = TcpStream::connect(host).await.unwrap();

@@ -307,6 +307,7 @@ export const en = {
 	Dessiner: 'Draw',
 	Extensions: 'Extensions',
 	Comptes: 'Accounts',
+	'Accès à distance': 'Remote access',
 	Sauvegardes: 'Backups',
 	Apparence: 'Appearance',
 	'{badge} à surveiller': '{badge} to check',
@@ -851,9 +852,79 @@ export const en = {
 	'Au moins 8 caractères. Tes autres appareils devront se reconnecter.':
 		'At least 8 characters. Your other devices will have to sign in again.',
 	'Mot de passe changé.': 'Password changed.',
+	', double authentification': ', two-factor authentication',
+	'Double authentification': 'Two-factor authentication',
+	'Active. Hors de la maison, un code de ton téléphone est demandé en plus du mot de passe. À la maison, le mot de passe suffit.':
+		'On. Away from home, a code from your phone is required in addition to the password. At home, the password is enough.',
+	'Hors de la maison, un code de ton téléphone est demandé en plus du mot de passe. Sans elle, ce compte ne s’ouvre que depuis le réseau de la maison.':
+		'Away from home, a code from your phone is required in addition to the password. Without it, this account only opens from the home network.',
+	'Lis ce code avec une application d’authentification, comme Google Authenticator, 1Password ou Mots de passe d’Apple. Écris ensuite les six chiffres qu’elle montre.':
+		'Scan this code with an authenticator app, such as Google Authenticator, 1Password or Apple Passwords. Then enter the six digits it shows.',
+	'Code QR à lire': 'QR code to scan',
+	'Ou recopie cette clé dans l’application :': 'Or type this key into the app:',
+	'Code à six chiffres': 'Six-digit code',
+	'Tu es hors de la maison : ouvre ton application d’authentification.':
+		'You are away from home: open your authenticator app.',
+	Activer: 'Turn on',
+	Désactiver: 'Turn off',
+	Continuer: 'Continue',
+	'Ton mot de passe': 'Your password',
+	'Changer de téléphone': 'Change phone',
+	'Activer la double authentification': 'Turn on two-factor authentication',
+	'Désactiver la double authentification': 'Turn off two-factor authentication',
+	'Double authentification active.': 'Two-factor authentication is on.',
+	'Double authentification désactivée.': 'Two-factor authentication is off.',
 	'Me déconnecter': 'Sign out',
 	'La maison simulée n’a pas de compte. Ils apparaissent avec de vrais appareils.':
 		'The simulated home has no accounts. They appear with real devices.',
+
+	// Accès à distance
+	'Fermé. La maison ne se joint que depuis son réseau.':
+		'Closed. The home can only be reached from its own network.',
+	'Arrêté. Remets l’extension Cloudflare Tunnel en marche dans « Extensions ».':
+		'Stopped. Turn the Cloudflare Tunnel extension back on in “Extensions”.',
+	'Téléchargement du programme de Cloudflare, environ 40 Mo.':
+		'Downloading the Cloudflare program, about 40 MB.',
+	'Connexion à Cloudflare': 'Connecting to Cloudflare',
+	'Ouvert. La maison répond à cette adresse.': 'Open. The home answers at this address.',
+	'La maison simulée ne s’ouvre pas à Internet. Il faut de vrais appareils.':
+		'The simulated home does not open to the Internet. Real devices are needed.',
+	'Seul un administrateur peut régler l’accès à distance.':
+		'Only an administrator can set up remote access.',
+	'Ouvre la maison de partout, sous ton propre nom de domaine, par un tunnel Cloudflare. Aucun port ne s’ouvre dans la box.':
+		'Open the home from anywhere, under your own domain name, through a Cloudflare tunnel. No port opens in the router.',
+	'L’état de l’accès n’a pas pu être lu.': 'The state of remote access could not be read.',
+	'État de l’accès': 'State of remote access',
+	'L’adresse ne répondra plus. Le tunnel et le nom restent chez Cloudflare, où tu peux les effacer.':
+		'The address will stop answering. The tunnel and the name stay at Cloudflare, where you can delete them.',
+	'Fermer l’accès à la maison depuis Internet.': 'Close access to the home from the Internet.',
+	'Fermer l’accès': 'Close access',
+	'Garder ce domaine': 'Keep this domain',
+	'Changer de domaine': 'Change domain',
+	'Fermer l’accès à distance': 'Close remote access',
+	'Qui peut entrer': 'Who can enter',
+	'De dehors, il faut un mot de passe et le code d’un téléphone. Ces personnes ne l’ont pas encore activé, et n’entreront que de la maison : {names}.':
+		'From outside, a password and a code from a phone are needed. These people have not turned it on yet, and can only enter from the home: {names}.',
+	'Un autre domaine': 'Another domain',
+	'Choisir ton domaine': 'Choose your domain',
+	'Ton domaine doit être dans ton compte Cloudflare. Un compte gratuit suffit.':
+		'Your domain must be in your Cloudflare account. A free account is enough.',
+	'Crée un jeton personnalisé chez Cloudflare, avec ces trois droits :':
+		'Create a custom token at Cloudflare, with these three permissions:',
+	'Compte, Cloudflare Tunnel, Modifier': 'Account, Cloudflare Tunnel, Edit',
+	'Zone, DNS, Modifier': 'Zone, DNS, Edit',
+	'Zone, Zone, Lire': 'Zone, Zone, Read',
+	'Ouvrir les jetons de Cloudflare': 'Open Cloudflare tokens',
+	'Écris ici le nom voulu et colle le jeton.': 'Write the name you want here and paste the token.',
+	'Ouvrir l’accès': 'Open access',
+	'Nom de domaine': 'Domain name',
+	'Par exemple maison.example.com, un seul niveau sous ton domaine':
+		'For example home.example.com, a single level below your domain',
+	'Jeton Cloudflare': 'Cloudflare token',
+	'Il sert une fois, et Genkano ne le garde pas. Tu peux l’effacer chez Cloudflare ensuite.':
+		'It is used once, and Genkano does not keep it. You can delete it at Cloudflare afterwards.',
+	'Cloudflare chiffre la connexion jusqu’à la maison, mais peut voir ce qui y passe, mots de passe compris.':
+		'Cloudflare encrypts the connection all the way home, but can see what goes through it, passwords included.',
 
 	// Sauvegardes
 	'Copie de la nuit': 'Nightly backup',
@@ -868,8 +939,8 @@ export const en = {
 	'Nouvelle copie': 'New backup',
 	'Genkano copie la maison chaque nuit : plan, comptes, scènes, automatisations, extensions et historique. Il garde les sept dernières nuits, puis une copie par semaine pendant un mois.':
 		'Genkano backs up the home every night: floor plan, accounts, scenes, automations, extensions and history. It keeps the last seven nights, then one backup a week for a month.',
-	'Ces copies sont sur la même machine : télécharges-en une de temps en temps pour la ranger ailleurs. Les réseaux Zigbee et Matter n’y sont pas ; les clés des appareils ESPHome y sont.':
-		'These backups are on the same machine: download one from time to time and keep it somewhere else. They do not include the Zigbee and Matter networks; they do include the keys of ESPHome devices.',
+	'Ces copies sont sur la même machine : télécharges-en une de temps en temps pour la ranger ailleurs. Les réseaux Zigbee et Matter n’y sont pas ; les clés des appareils ESPHome, du tunnel et de la double authentification y sont.':
+		'These backups are on the same machine: download one from time to time and keep it somewhere else. They do not include the Zigbee and Matter networks; they do include the keys of ESPHome devices, of the tunnel and of two-factor authentication.',
 	'La dernière copie de la nuit a échoué. {problem}': 'The last nightly backup failed. {problem}',
 	'Copie en cours': 'Backing up',
 	'Copier maintenant': 'Back up now',
@@ -1010,6 +1081,8 @@ export const en = {
 	'le volume des téléviseurs et des enceintes': 'the volume of TVs and speakers',
 	'lancer et arrêter la lecture': 'start and stop playback',
 	'régler le volume': 'set the volume',
+	'Ouvrir à Internet': 'Open to the Internet',
+	'la maison, sous le nom de domaine que tu choisis': 'the home, under the domain name you choose',
 	'Joindre dans la maison': 'Reach in the home',
 	'les appareils « {service} » que tu ajoutes, et eux seuls':
 		'the “{service}” devices you add, and only those',

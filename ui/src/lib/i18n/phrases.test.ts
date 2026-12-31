@@ -42,6 +42,8 @@ const SOURCES: [string, RegExp][] = [
 	['crates/matter/src/controller.rs', /ok_or\("([^"]+)"\)/g],
 	['crates/server/src/esphome.rs', SENTENCES],
 	['crates/server/src/peers.rs', SENTENCES],
+	['crates/server/src/tunnel.rs', SENTENCES],
+	['crates/extension/src/tunnel.rs', ERRORS],
 	...['cast', 'android-tv'].map((name): [string, RegExp] => [
 		`crates/${name}/src/controller.rs`,
 		/(?:failed\("|Output::Failed\(order, ")([^"]+)"/g
@@ -71,7 +73,15 @@ describe('les messages du serveur', () => {
 	});
 
 	it('traduit les fiches des extensions livrées', () => {
-		for (const name of ['automation', 'energy', 'esphome', 'history', 'matter', 'zigbee']) {
+		for (const name of [
+			'automation',
+			'cloudflare',
+			'energy',
+			'esphome',
+			'history',
+			'matter',
+			'zigbee'
+		]) {
 			const { description } = JSON.parse(read(`extensions/${name}/manifest.json`));
 			expect(english(description), name).not.toBe(description);
 		}
