@@ -1190,14 +1190,18 @@ mod tests {
         let guest = support::guest();
         let guest_id = Manifest::within(&guest).unwrap().id().as_str().to_owned();
         let read = |name: &str| std::fs::read(shipped.join(name).with_extension("wasm")).unwrap();
-        let next = |program: &[u8]| support::replaced(program, "0.1.0", "0.1.1");
+        // Les vraies versions changent : celle du magasin est toujours plus récente.
+        let numbered = |program: &[u8]| Manifest::within(program).unwrap().version().to_string();
+        let next = |program: &[u8]| support::replaced(program, &numbered(program), "0.1.9");
+        let own = numbered(&read("energy"));
         stock(&[guest.clone(), next(&read("energy")), read("history"), next(&read("zigbee"))]);
         hub.look_in_store().await.unwrap();
         let offered = json!(hub.offered().unwrap());
         let states: Vec<_> = offered.as_array().unwrap().iter().map(|o| (&o["installed"], &o["newer"])).collect();
-        let (none, old) = (&json!(null), &json!("0.1.0"));
+        let (none, old) = (&json!(null), &json!(own));
+        let same = &json!(numbered(&read("history")));
         let (yes, no) = (&json!(true), &json!(false));
-        assert_eq!(states, [(none, no), (old, yes), (old, no), (none, no)]);
+        assert_eq!(states, [(none, no), (old, yes), (same, no), (none, no)]);
 
         // Une extension du magasin attend un accord, comme celle d'un fichier.
         assert_eq!(hub.install_offer(&named(&guest_id)).await.unwrap().status, Status::ToAccept);
@@ -1213,17 +1217,17 @@ mod tests {
         drop(hub);
         let (hub, _sent) = house_with(&store, site());
         start_extensions(Arc::downgrade(&hub)).await;
-        assert_eq!(version(&hub, "energy").unwrap(), "0.1.1");
+        assert_eq!(version(&hub, "energy").unwrap(), "0.1.9");
         assert!(shown(&hub, "energy").replaced && shown(&hub, "energy").enabled);
 
         // La version livrée peut revenir, et reste après un redémarrage.
         hub.uninstall(&named("energy")).await.unwrap();
-        assert_eq!(version(&hub, "energy").unwrap(), "0.1.0");
+        assert_eq!(version(&hub, "energy").unwrap(), own);
         assert!(matches!(hub.uninstall(&named("energy")).await, Err(ExtensionRefused::Shipped)));
         drop(hub);
         let (hub, _sent) = house_with(&store, site());
         start_extensions(Arc::downgrade(&hub)).await;
-        assert_eq!(version(&hub, "energy").unwrap(), "0.1.0");
+        assert_eq!(version(&hub, "energy").unwrap(), own);
 
         // Une version retirée s'arrête, ne redémarre pas, et une extension livrée revient à la sienne.
         let withdraw = |programs: &[&Vec<u8>]| {
@@ -1246,7 +1250,7 @@ mod tests {
         assert!(matches!(hub.choose(&named(&guest_id), accepted(true)).await, Err(ExtensionRefused::Withdrawn)));
         let back = shown(&hub, "energy");
         assert!(!back.withdrawn && !back.replaced && back.enabled);
-        assert_eq!(version(&hub, "energy").unwrap(), "0.1.0");
+        assert_eq!(version(&hub, "energy").unwrap(), own);
         drop(hub);
         let (hub, _sent) = house_with(&store, site());
         start_extensions(Arc::downgrade(&hub)).await;
@@ -1255,7 +1259,7 @@ mod tests {
 
         // Un programme changé après la publication du catalogue est refusé.
         hub.look_in_store().await.unwrap();
-        files.lock().unwrap().insert("energy-0.1.1.wasm".into(), support::replaced(&read("energy"), "0.1.0", "0.1.2"));
+        files.lock().unwrap().insert("energy-0.1.9.wasm".into(), support::replaced(&read("energy"), &own, "0.1.8"));
         assert!(matches!(hub.install_offer(&named("energy")).await, Err(ExtensionRefused::NotAsOffered)));
 
         // Une version du magasin illisible, après un retour en arrière, laisse celle livrée.
@@ -1266,7 +1270,7 @@ mod tests {
         drop(hub);
         let (hub, _sent) = house_with(&store, site());
         start_extensions(Arc::downgrade(&hub)).await;
-        assert_eq!(version(&hub, "energy").unwrap(), "0.1.0");
+        assert_eq!(version(&hub, "energy").unwrap(), own);
         assert!(!shown(&hub, "energy").replaced);
     }
 
