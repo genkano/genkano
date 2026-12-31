@@ -16,6 +16,7 @@
 	import ActionParts from '#lib/editor/ActionParts.svelte';
 	import AddPart from '#lib/editor/AddPart.svelte';
 	import ConditionPart from '#lib/editor/ConditionPart.svelte';
+	import PageHeader from '#lib/components/PageHeader.svelte';
 	import EditorPage from '#lib/editor/EditorPage.svelte';
 	import NumberWord from '#lib/editor/NumberWord.svelte';
 	import Parts from '#lib/editor/Parts.svelte';
@@ -135,6 +136,7 @@
 			<TrialPart {draft} {scenes} />
 		</EditorPage>
 	{:else if problem}
+		<PageHeader title={t('Automatisation')} />
 		<p role="alert">{problem} <a href="/automatisations/">{t('Retour aux automatisations')}</a></p>
 	{/if}
 </main>

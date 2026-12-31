@@ -10,6 +10,7 @@
 	import Switch from '#lib/components/Switch.svelte';
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import AddPart from '#lib/editor/AddPart.svelte';
+	import PageHeader from '#lib/components/PageHeader.svelte';
 	import EditorPage from '#lib/editor/EditorPage.svelte';
 	import type { Board, Numbered, Scene } from '#lib/model.ts';
 
@@ -145,6 +146,7 @@
 			{/if}
 		</EditorPage>
 	{:else if problem}
+		<PageHeader title={t('Tableau')} />
 		<p role="alert">{problem} <a href="/">{t('Retour à la maison')}</a></p>
 	{/if}
 </main>

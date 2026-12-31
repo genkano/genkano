@@ -7,6 +7,7 @@
 	import Button from '#lib/components/Button.svelte';
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import AddPart from '#lib/editor/AddPart.svelte';
+	import PageHeader from '#lib/components/PageHeader.svelte';
 	import EditorPage from '#lib/editor/EditorPage.svelte';
 	import OrderPart from '#lib/editor/OrderPart.svelte';
 	import Parts from '#lib/editor/Parts.svelte';
@@ -98,6 +99,7 @@
 			</section>
 		</EditorPage>
 	{:else if problem}
+		<PageHeader title={t('Scène')} />
 		<p role="alert">{problem} <a href="/automatisations/">{t('Retour aux automatisations')}</a></p>
 	{/if}
 </main>

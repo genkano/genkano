@@ -9,7 +9,7 @@ use axum::Router;
 use axum::body::{Body, Bytes, to_bytes};
 use axum::extract::ws::{Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, Path as UrlPath, Query, Request as HttpRequest, State};
-use axum::http::{HeaderMap, StatusCode, Uri, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, delete, get, post, put};
@@ -123,6 +123,23 @@ pub fn router(api: Api, interface: &Path) -> Router {
         .nest("/api/v1", routes)
         .route("/api/{*path}", any(StatusCode::NOT_FOUND))
         .fallback_service(ServeDir::new(interface))
+        .layer(middleware::map_response(protect))
+}
+
+/// Aucun autre site ne montre l'interface dans un cadre, où un clic pourrait
+/// être détourné. Le reste de la politique est écrit dans chaque page (voir
+/// `ui/vite.config.ts`).
+async fn protect(mut response: Response) -> Response {
+    let headers = response.headers_mut();
+    for (name, value) in [
+        (header::CONTENT_SECURITY_POLICY, "frame-ancestors 'none'"),
+        (header::X_FRAME_OPTIONS, "DENY"),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (header::REFERRER_POLICY, "same-origin"),
+    ] {
+        headers.insert(name, HeaderValue::from_static(value));
+    }
+    response
 }
 
 /// Une demande refusée, avec l'explication à montrer.
@@ -1106,6 +1123,13 @@ mod tests {
         assert!(!allowed("localhost:8420", "https://pirate.example"));
         assert!(!allowed("localhost:8420", "http://localhost:9000"));
         assert!(!allowed("localhost:8420", "null"));
+    }
+
+    #[tokio::test]
+    async fn no_other_site_frames_a_page() {
+        let response = protect(StatusCode::OK.into_response()).await;
+        assert_eq!(response.headers()[header::CONTENT_SECURITY_POLICY], "frame-ancestors 'none'");
+        assert_eq!(response.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
     }
 
     #[test]

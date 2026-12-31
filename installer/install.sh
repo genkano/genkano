@@ -336,6 +336,7 @@ service_start() {
             ;;
         launchd)
             service_stop "$1"
+            rm -f "$VAR/journaux/$1.log"
             : >"$VAR/journaux/$1.log"
             chown "$SERVER_USER" "$VAR/journaux/$1.log"
             launchctl enable "system/home.$1"
@@ -908,7 +909,9 @@ group_of() { id -gn "$1"; }
 
 write_configuration() {
     mkdir -p "$VAR/serveur" "$VAR/copies" "$VAR/journaux" "$BACKUPS"
-    chown "$SERVER_USER" "$VAR/serveur" "$VAR/copies" "$VAR/journaux"
+    chown "$SERVER_USER" "$VAR/serveur" "$VAR/copies"
+    # Root y crée les journaux : le serveur ne doit pas pouvoir y placer de lien.
+    chown 0:0 "$VAR/journaux"
     chmod 700 "$VAR/serveur" "$VAR/copies" "$BACKUPS"
     if [ "$MODE" = zigbee ]; then
         mkdir -p "$VAR/zigbee"
@@ -994,6 +997,8 @@ write_zigbee() {
     configuration=$VAR/zigbee/configuration.yaml
     # Ensuite, ce fichier appartient à Zigbee2MQTT : il contient la clé du réseau et les appareils.
     if [ ! -f "$configuration" ]; then
+        # Un lien laissé là ferait écrire root ailleurs.
+        rm -f "$configuration"
         (
             umask 077
             cat >"$configuration" <<EOF

@@ -56,7 +56,7 @@
 		cursor: text;
 	}
 
-	label:has(:focus-visible) {
+	label:has(:global(:focus-visible)) {
 		outline: var(--line) solid var(--ink);
 		outline-offset: 2px;
 	}
