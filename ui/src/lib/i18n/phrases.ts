@@ -6,6 +6,16 @@ import { language } from './index';
  * Une partie entre accolades peut elle-même être une phrase connue.
  */
 const PHRASES: Record<string, string> = {
+	// Mises à jour
+	"Rusty Home n'a pas pu joindre GitHub. Vérifie sa connexion à Internet.":
+		'Rusty Home could not reach GitHub. Check its Internet connection.',
+	"Aucune version publiée n'a été trouvée.": 'No published version was found.',
+	'Cette installation se met à jour depuis sa machine.':
+		'This installation is updated from its machine.',
+	'Une mise à jour est déjà en cours.': 'An update is already in progress.',
+	"Aucune version précédente n'est gardée.": 'No previous version is kept.',
+	"La demande n'a pas pu être écrite : {error}.": 'The request could not be written: {error}.',
+
 	// Comptes et droits
 	'Nom ou mot de passe incorrect.': 'Wrong name or password.',
 	"Code incorrect. Il s'affiche dans la fenêtre où Rusty Home a été lancé.":

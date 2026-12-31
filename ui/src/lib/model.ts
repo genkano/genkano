@@ -245,7 +245,7 @@ export interface Curve {
 /** Une copie de la maison. */
 export interface Backup {
 	id: string;
-	kind: 'nightly' | 'manual' | 'before' | 'imported';
+	kind: 'nightly' | 'manual' | 'before' | 'imported' | 'update';
 	at_ms: number;
 	/** En octets. */
 	size: number;
@@ -257,6 +257,32 @@ export interface Backups {
 	/** Pourquoi la dernière copie de la nuit a échoué. */
 	problem: string | null;
 }
+
+/** La dernière version publiée. Réponse de `/api/v1/updates/published`. */
+export interface Published {
+	version: string;
+	newer: boolean;
+	/** Ce qui a changé, sur GitHub. */
+	page: string;
+}
+
+/** Réponse de `/api/v1/updates`, écrite aussi dans `crates/server/src/updates.rs`. */
+export interface Installed {
+	version: string;
+	/** L'interface peut demander elle-même une mise à jour. */
+	automatic: boolean;
+	/** `restores` : revenir à cette version rend aussi la maison d'avant. */
+	previous: { version: string; restores: boolean } | null;
+	last: {
+		wanted: 'update' | 'rollback';
+		state: 'running' | 'done' | 'failed';
+		step: UpdateStep | null;
+	} | null;
+	/** Rien avant la première recherche. */
+	published: Published | null;
+}
+
+export type UpdateStep = 'download' | 'prepare' | 'backup' | 'restart';
 
 /** Compare une valeur à une autre, de la même capacité. */
 export type Test = { comparison: 'equal' | 'above' | 'below' } & State;

@@ -1,0 +1,338 @@
+<script lang="ts">
+	import { read, request } from '#lib/api.ts';
+	import Button from '#lib/components/Button.svelte';
+	import Icon from '#lib/components/Icon.svelte';
+	import Notices from '#lib/components/Notices.svelte';
+	import PageHeader from '#lib/components/PageHeader.svelte';
+	import { getConnection } from '#lib/connection.svelte.ts';
+	import { t } from '#lib/i18n/index.ts';
+	import type { Installed, Published, UpdateStep } from '#lib/model.ts';
+	import { getVersions } from '#lib/versions.svelte.ts';
+
+	/** Entre deux questions pendant une mise à jour. */
+	const PACE = 1500;
+
+	const STEPS: [UpdateStep, string][] = [
+		['download', t('Télécharger la nouvelle version')],
+		['prepare', t('Préparer la nouvelle version')],
+		['backup', t('Copier la maison')],
+		['restart', t('Redémarrer Rusty Home')]
+	];
+
+	const connection = getConnection();
+	const versions = getVersions();
+	const { admin, session } = $derived(connection);
+	const simulated = $derived(session?.status === 'open');
+
+	const known = $derived(versions.known);
+	const last = $derived(known?.last);
+	const running = $derived(last?.state === 'running');
+	/** Revenir en arrière ne télécharge rien. */
+	const steps = $derived(last?.wanted === 'rollback' ? STEPS.slice(1) : STEPS);
+
+	let unread = $state(false);
+	let problem = $state<string | null>(null);
+	let searching = $state(false);
+	/** Cette page a vu le travail commencer : elle en montre la fin. */
+	let watched = $state(false);
+	/** Le serveur s'est arrêté pour changer de version. */
+	let away = $state(false);
+	let asked = $state<'update' | 'rollback'>();
+	let sending = $state(false);
+
+	const reached = $derived(
+		away ? steps.length - 1 : steps.findIndex(([step]) => step === last?.step)
+	);
+
+	$effect(() => {
+		if (admin && !simulated) void load();
+	});
+
+	async function load() {
+		try {
+			await versions.load();
+			unread = false;
+		} catch {
+			unread = true;
+		}
+	}
+
+	$effect(() => {
+		if (!running) return;
+		watched = true;
+		const timer = setInterval(follow, PACE);
+		return () => clearInterval(timer);
+	});
+
+	async function follow() {
+		const response = await fetch('/api/v1/updates', {
+			signal: AbortSignal.timeout(PACE * 2)
+		}).catch(() => null);
+		// Une maison revenue en arrière a oublié la session : il faut se reconnecter.
+		if (response?.status === 401 || response?.status === 404) return location.reload();
+		away = !response?.ok;
+		if (!response?.ok) return;
+		const before = known?.version;
+		const next = (await response.json()) as Installed;
+		versions.known = next;
+		// L'interface change avec le serveur.
+		if (next.last?.state === 'done' && next.version !== before) location.reload();
+	}
+
+	async function search() {
+		searching = true;
+		problem = null;
+		try {
+			const published = await read<Published>('updates/published');
+			if (versions.known) versions.known = { ...versions.known, published };
+		} catch {
+			problem = t('Rusty Home n’a pas pu joindre GitHub. Vérifie sa connexion à Internet.');
+		}
+		searching = false;
+	}
+
+	async function change(wanted: 'update' | 'rollback') {
+		sending = true;
+		asked = undefined;
+		problem = await request('POST', 'updates', { wanted });
+		await load();
+		sending = false;
+	}
+</script>
+
+<svelte:head><title>{t('Mises à jour')} · Rusty Home</title></svelte:head>
+
+<main>
+	<PageHeader title={t('Mises à jour')} />
+	<Notices />
+
+	{#if simulated}
+		<p>{t('La maison simulée ne se met pas à jour d’ici.')}</p>
+	{:else if connection.status !== 'connecting' && !admin}
+		<p>{t('Seul un administrateur peut mettre Rusty Home à jour.')}</p>
+	{:else if unread && !known}
+		<p role="alert">{t('La version de Rusty Home n’a pas pu être lue.')}</p>
+	{:else if known}
+		{#if running}
+			<section class="card" aria-label={t('Avancement')} aria-live="polite">
+				<h2>
+					{last?.wanted === 'rollback'
+						? t('Retour à la version d’avant')
+						: t('Mise à jour en cours')}
+				</h2>
+				<ol>
+					{#each steps as [step, name], index (step)}
+						<li
+							class={{ done: index < reached, current: index === reached }}
+							aria-current={index === reached ? 'step' : undefined}
+						>
+							<span class="mark">
+								{#if index < reached}<Icon name="check" />{/if}
+							</span>
+							{name}
+						</li>
+					{/each}
+				</ol>
+				<p>
+					{away
+						? t('Rusty Home redémarre. Cette page revient toute seule.')
+						: t(
+								'La maison reste en marche jusqu’au redémarrage. Si la nouvelle version ne démarre pas, l’ancienne revient avec ses données.'
+							)}
+				</p>
+			</section>
+		{:else}
+			<section class="card" aria-label={t('Version installée')}>
+				<h2>Rusty Home {known.version}</h2>
+				{#if watched && last?.state === 'failed'}
+					<p role="alert">
+						{t('Le changement de version a échoué. Rusty Home {version} est toujours en marche.', {
+							version: known.version
+						})}
+					</p>
+				{/if}
+				{#if known.published?.newer}
+					<p>
+						<strong>
+							{t('Rusty Home {version} est disponible.', { version: known.published.version })}
+						</strong>
+						<a href={known.published.page} target="_blank" rel="noreferrer">
+							{t('Ce qui change')}
+						</a>
+					</p>
+				{:else if known.published}
+					<p>{t('C’est la dernière version.')}</p>
+				{:else}
+					<p>{t('Rusty Home cherche une nouvelle version une fois par jour sur GitHub.')}</p>
+				{/if}
+				{#if problem}<p role="alert">{problem}</p>{/if}
+
+				{#if known.published?.newer && !known.automatic}
+					<p>
+						{t(
+							'Cette installation se met à jour depuis sa machine : « sudo rusty-homectl update », la nouvelle image avec Docker, ou le nouveau paquet sous Debian.'
+						)}
+					</p>
+				{/if}
+				{#if asked === 'update' && known.published}
+					<p>
+						{t(
+							'La maison est d’abord copiée, puis Rusty Home redémarre. L’interface et les automatisations s’arrêtent quelques secondes.'
+						)}
+					</p>
+					<div class="gestures">
+						<Button
+							disabled={sending}
+							confirm={t('Installer Rusty Home {version} et redémarrer.', {
+								version: known.published.version
+							})}
+							onclick={() => change('update')}
+						>
+							{t('Installer et redémarrer')}
+						</Button>
+						<Button variant="outlined" onclick={() => (asked = undefined)}>{t('Annuler')}</Button>
+					</div>
+				{:else}
+					<div class="gestures">
+						{#if known.published?.newer && known.automatic}
+							<Button disabled={sending} onclick={() => (asked = 'update')}>
+								{t('Mettre à jour')}
+							</Button>
+						{/if}
+						<Button variant="outlined" disabled={searching} onclick={search}>
+							{searching ? t('Recherche en cours') : t('Chercher maintenant')}
+						</Button>
+					</div>
+				{/if}
+			</section>
+
+			{#if known.previous && known.automatic}
+				<section class="card" aria-label={t('Version d’avant')}>
+					<h2>{t('Version d’avant')}</h2>
+					<p>
+						{t('Rusty Home {version} est gardé, au cas où la nouvelle version ne convient pas.', {
+							version: known.previous.version
+						})}
+						{#if known.previous.restores}
+							{t(
+								'Il ne lit pas les données actuelles : la maison redeviendra celle d’avant la mise à jour. L’état actuel reste copié sur la machine.'
+							)}
+						{/if}
+					</p>
+					<div class="gestures">
+						{#if asked === 'rollback'}
+							<Button
+								disabled={sending}
+								confirm={t('Revenir à Rusty Home {version} et redémarrer.', {
+									version: known.previous.version
+								})}
+								onclick={() => change('rollback')}
+							>
+								{t('Revenir et redémarrer')}
+							</Button>
+							<Button variant="outlined" onclick={() => (asked = undefined)}>
+								{t('Annuler')}
+							</Button>
+						{:else}
+							<Button variant="outlined" disabled={sending} onclick={() => (asked = 'rollback')}>
+								{t('Revenir à la version {version}', { version: known.previous.version })}
+							</Button>
+						{/if}
+					</div>
+				</section>
+			{/if}
+		{/if}
+	{/if}
+</main>
+
+<style>
+	main {
+		display: grid;
+		gap: var(--space-5);
+		max-width: 48rem;
+		margin-inline: auto;
+		padding: var(--space-5);
+	}
+
+	.card {
+		display: grid;
+		gap: var(--space-3);
+		padding: var(--space-5);
+		border-radius: var(--radius-large);
+		background: var(--paper);
+		box-shadow: var(--raised);
+	}
+
+	h2,
+	p {
+		margin: 0;
+	}
+
+	a {
+		color: inherit;
+	}
+
+	.gestures {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-2);
+	}
+
+	ol {
+		display: grid;
+		gap: var(--space-3);
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+
+	li {
+		display: flex;
+		align-items: center;
+		gap: var(--space-3);
+	}
+
+	.mark {
+		display: grid;
+		place-items: center;
+		width: 1.75rem;
+		height: 1.75rem;
+		border: var(--line) solid var(--edge);
+		border-radius: 50%;
+	}
+
+	.mark :global(svg) {
+		width: 1rem;
+		height: 1rem;
+	}
+
+	.done .mark {
+		border-color: var(--action);
+		background: var(--action);
+		color: var(--on-action);
+	}
+
+	.current {
+		font-weight: var(--strong);
+	}
+
+	.current .mark {
+		border-color: var(--action);
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		.current .mark {
+			animation: wait 1.6s ease-in-out infinite alternate;
+		}
+	}
+
+	@keyframes wait {
+		to {
+			opacity: 0.4;
+		}
+	}
+
+	[role='alert'] {
+		font-weight: var(--strong);
+	}
+</style>

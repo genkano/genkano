@@ -23,6 +23,7 @@ async fn start(accounts: Option<Arc<Accounts>>) -> String {
         hub: simulate(Site { shipped: shipped(), ..Site::default() }).unwrap(),
         accounts,
         backups: None,
+        updates: Arc::default(),
         encrypted: false,
     };
     let app = router(api, Path::new("absent")).into_make_service_with_connect_info::<SocketAddr>();

@@ -11,8 +11,8 @@ use axum::serve::ListenerExt;
 use axum_server::accept::NoDelayAcceptor;
 use axum_server::tls_rustls::{RustlsAcceptor, RustlsConfig};
 use rusty_home_server::{
-    Accounts, Api, Backups, Broker, Certificate, Kept, MatterServer, Site, Store, back_up_nightly, compile,
-    finish_restore, own_certificate, private_file, real, router, simulate,
+    Accounts, Api, Backups, Broker, Certificate, Kept, MatterServer, Site, Store, Updates, back_up_nightly, compile,
+    finish_restore, look_daily, own_certificate, private_file, real, router, simulate,
 };
 use tokio::net::{TcpListener, TcpStream};
 
@@ -33,6 +33,7 @@ const USAGE: &str = "Usage : rusty-home [options]
   --extensions DOSSIER     extensions livrées, compilées (extensions/target/wasm32-wasip2/release par défaut)
   --code-file FICHIER      y écrit le code du premier compte au lieu de l'afficher,
                            pour un service dont l'affichage part dans le journal
+  --updates DOSSIER        où demander une mise à jour à rusty-homectl, qui écrit son résultat à côté
   --version                affiche la version
 
 Si le courtier demande un compte : variables MQTT_USERNAME et MQTT_PASSWORD.";
@@ -50,6 +51,7 @@ struct Options {
     interface: PathBuf,
     extensions: PathBuf,
     code_file: Option<PathBuf>,
+    updates: Option<PathBuf>,
 }
 
 #[tokio::main]
@@ -112,6 +114,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
         interface: "ui/build".into(),
         extensions: "extensions/target/wasm32-wasip2/release".into(),
         code_file: None,
+        updates: None,
     };
     let mut args = args.iter();
     while let Some(name) = args.next() {
@@ -131,6 +134,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
             "--interface" => options.interface = value()?.into(),
             "--extensions" => options.extensions = value()?.into(),
             "--code-file" => options.code_file = Some(value()?.into()),
+            "--updates" => options.updates = Some(value()?.into()),
             _ => return Err(format!("option inconnue : {name}")),
         }
     }
@@ -205,9 +209,12 @@ async fn run(options: Options) -> Result<End, Box<dyn Error>> {
         if finish_restore(&options.data)? {
             println!("La copie choisie est en place.");
         }
-        let store = Arc::new(Store::open(&options.data)?);
         let folder = options.backups.clone().unwrap_or_else(|| options.data.with_extension("backups"));
         let backups = Arc::new(Backups::new(options.data.clone(), folder));
+        backups
+            .keep_before_update()
+            .map_err(|error| format!("mise à jour refusée sans copie de la maison : {error}"))?;
+        let store = Arc::new(Store::open(&options.data)?);
         tokio::spawn(back_up_nightly(Arc::downgrade(&backups)));
         let folder = private_folder(&options.data.with_extension("cache"))?;
         let compiler = std::env::current_exe().ok().map(|program| (program, COMPILE.to_owned()));
@@ -222,7 +229,11 @@ async fn run(options: Options) -> Result<End, Box<dyn Error>> {
     if let Some(accounts) = &accounts {
         announce_code(accounts.setup_code().await?, options.code_file.as_deref())?;
     }
-    let api = Api { hub, accounts, backups: backups.clone(), encrypted: certificate.is_some() };
+    let updates = Arc::new(Updates::new(options.updates.clone()));
+    if accounts.is_some() {
+        tokio::spawn(look_daily(Arc::downgrade(&updates)));
+    }
+    let api = Api { hub, accounts, backups: backups.clone(), updates, encrypted: certificate.is_some() };
     let service = router(api, &options.interface).into_make_service_with_connect_info::<SocketAddr>();
     let serve = async {
         match certificate {

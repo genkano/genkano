@@ -153,6 +153,49 @@ expect "Rusty Home 9.0.0" "$("$control" status)"
 expect signed_out "$(api "$url/session")"
 [ -f "$data/copies/$id.db" ] || fail "les copies ont disparu"
 
+title "Retour à la version d'avant"
+"$control" rollback --yes
+expect "Rusty Home $(tar -xzOf "$archive" rusty-home/VERSION)" "$("$control" status)"
+expect signed_out "$(api "$url/session")"
+! "$control" rollback --yes || fail "un second retour est accepté"
+
+title "Retour quand les données ont changé de format"
+tar -xzf "$archive" -C "$work"
+repack 9.1.0
+log_in() {
+    api -o /dev/null -c "$work/cookies" -H 'Content-Type: application/json' \
+        -d '{"name":"Essai","password":"mot de passe"}' "$url/session"
+}
+place() {
+    api -o /dev/null -b "$work/cookies" -X PUT -H 'Content-Type: application/json' \
+        -d "{\"latitude\":$1,\"longitude\":0,\"time_zone\":\"UTC\"}" "$url/place"
+}
+log_in
+place 11
+"$control" update --archive "$work/9.1.0.tar.gz"
+log_in
+place 22
+sed 's/restores=0/restores=1/' "$data/mises-a-jour/previous" >"$work/previous"
+cat "$work/previous" >"$data/mises-a-jour/previous"
+"$control" rollback --yes
+log_in
+expect '"latitude":11' "$(api -b "$work/cookies" "$url/place")"
+
+if [ -f /etc/systemd/system/rusty-home-update.path ]; then
+    title "Demande de l'interface"
+    "$control" update --archive "$work/9.1.0.tar.gz"
+    log_in
+    expect 202 "$(api -o /dev/null -w '%{http_code}' -b "$work/cookies" -H 'Content-Type: application/json' \
+        -d '{"wanted":"rollback"}' "$url/updates")"
+    tries=0
+    until api -b "$work/cookies" "$url/updates" | grep -q '"state":"done"'; do
+        tries=$((tries + 1))
+        [ "$tries" -lt 60 ] || { journalctl -u rusty-home-update --no-pager; fail "la demande n'est pas traitée"; }
+        sleep 1
+    done
+    ! "$control" status | grep -q 9.1.0 || fail "la version n'a pas changé"
+fi
+
 title "Nouveaux réglages"
 "$control" install --address 127.0.0.1:8421
 expect signed_out "$(api http://127.0.0.1:8421/api/v1/session)"

@@ -28,7 +28,7 @@ pub use kept::{Kept, compile};
 pub use manifest::{Devices, ExtensionId, Grant, InvalidManifest, Manifest, Permissions, Screen, ScreenIcon};
 pub use matter::MatterServer;
 pub use mqtt::{Broker, Filter, InvalidFilter};
-pub use network::{Address, InvalidAddress};
+pub use network::{Address, InvalidAddress, fetch};
 pub use provider::Courier;
 pub use runtime::{
     Failure, Gathered, HistoryError, House, LoadError, MAX_PROGRAM, Measure, Program, Refusal, Rules, Runtime,

@@ -13,7 +13,8 @@
 		nightly: t('Copie de la nuit'),
 		manual: t('Faite à la main'),
 		before: t('Juste avant une restauration'),
-		imported: t('Ajoutée depuis un fichier')
+		imported: t('Ajoutée depuis un fichier'),
+		update: t('Juste avant une mise à jour')
 	};
 
 	const connection = getConnection();

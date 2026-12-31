@@ -10,6 +10,7 @@
 	import Welcome from '#lib/components/Welcome.svelte';
 	import WallFrame from '#lib/components/WallFrame.svelte';
 	import { Connection, setConnection } from '#lib/connection.svelte.ts';
+	import { setVersions, Versions } from '#lib/versions.svelte.ts';
 	import { paint } from '#lib/theme.ts';
 	import { setWall, Wall } from '#lib/wall.svelte.ts';
 	import type { LayoutProps } from './$types';
@@ -23,6 +24,12 @@
 	const wall = new Wall();
 	setWall(wall);
 	wall.load();
+
+	const versions = new Versions();
+	setVersions(versions);
+	$effect(() => {
+		if (connection.admin && connection.account) return versions.follow();
+	});
 
 	const assistant = new Assistant();
 	onMount(() => assistant.open());

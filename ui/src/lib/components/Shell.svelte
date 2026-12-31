@@ -7,6 +7,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { getConnection } from '#lib/connection.svelte.ts';
+	import { getVersions } from '#lib/versions.svelte.ts';
 	import { concerns } from '#lib/health.ts';
 	import { membersOf } from '#lib/live.ts';
 	import { addressOf, SCREEN, screensOf, wantedScreen } from '#lib/screen.ts';
@@ -24,12 +25,15 @@
 		/** Les autres pages qui en font partie. */
 		inside?: string[];
 		badge?: number;
+		/** Une nouvelle version attend. */
+		news?: boolean;
 	}
 
 	/** Sur un téléphone, la barre garde ces pages. Les autres passent dans « Plus ». */
 	const SHORT = 3;
 
 	const connection = getConnection();
+	const versions = getVersions();
 	const { live, admin } = $derived(connection);
 	const troubled = $derived(membersOf(live).filter((node) => concerns(node).length > 0).length);
 	const screens = $derived(screensOf(live));
@@ -65,6 +69,13 @@
 			connection.account !== null && { href: '/comptes/', name: t('Comptes'), icon: 'people' },
 			connection.account !== null &&
 				admin && { href: '/sauvegardes/', name: t('Sauvegardes'), icon: 'backup' },
+			connection.account !== null &&
+				admin && {
+					href: '/mises-a-jour/',
+					name: t('Mises à jour'),
+					icon: 'update',
+					news: versions.known?.published?.newer
+				},
 			{ href: '/apparence/', name: t('Apparence'), icon: 'look', inside: ['/systeme/'] }
 		];
 		return all.filter((place): place is Place => place !== false);
@@ -91,12 +102,17 @@
 					<span class="badge" aria-label={t('{badge} à surveiller', { badge: place.badge })}>
 						{place.badge}
 					</span>
+				{:else if place.news}
+					<span class="badge news" aria-label={t('nouvelle version')}>1</span>
 				{/if}
 			</Link>
 		{/each}
 		<Menu presentation="auto" onAction={(href) => goto(href)}>
 			<MenuTrigger class={['place', 'more', { current: rest.some(isCurrent) }]}>
 				<Icon name="more" /><span>{t('Plus')}</span>
+				{#if rest.some(({ news }) => news)}
+					<span class="badge news" aria-label={t('nouvelle version')}>1</span>
+				{/if}
 			</MenuTrigger>
 			<MenuContent class="popup">
 				{#each rest as { href, name, icon } (href)}
@@ -171,6 +187,11 @@
 	nav :global(:is(.place[aria-current], .place.current) svg) {
 		background: var(--light);
 		color: var(--on-light);
+	}
+
+	.news {
+		--alarm: var(--action);
+		--on-alarm: var(--on-action);
 	}
 
 	.badge {

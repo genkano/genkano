@@ -12,6 +12,7 @@ mod hub;
 mod source;
 mod store;
 mod tls;
+mod updates;
 
 pub use accounts::Accounts;
 pub use api::{Api, router};
@@ -22,3 +23,4 @@ pub use rusty_home_extension::{Broker, Kept, MatterServer, compile};
 pub use source::{real, simulate};
 pub use store::{Store, StoreError, private_file};
 pub use tls::{Certificate, own_certificate};
+pub use updates::{Updates, look_daily};

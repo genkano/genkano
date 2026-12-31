@@ -177,6 +177,22 @@ pub(crate) fn public_roots() -> RootCertStore {
     RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() }
 }
 
+/// Lit une adresse d'Internet pour Rusty Home lui-même, avec les mêmes limites.
+pub async fn fetch(url: &str) -> Result<Vec<u8>, String> {
+    let mut response = client(public_roots())?.get(url).send().await.map_err(|error| error.to_string())?;
+    if !response.status().is_success() {
+        return Err(format!("réponse {}", response.status()));
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|error| error.to_string())? {
+        if body.len() + chunk.len() > MAX_RESPONSE {
+            return Err("réponse trop longue".into());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
+}
+
 /// Une demande vérifiée, prête à partir.
 #[derive(Debug)]
 pub(crate) struct Prepared {

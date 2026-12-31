@@ -5,6 +5,7 @@
 //! fichier à côté des données, mis en place au démarrage suivant : une coupure
 //! de courant laisse ainsi soit l'ancienne maison, soit la nouvelle.
 
+use std::error::Error;
 use std::fmt;
 use std::fs::File;
 use std::io::ErrorKind;
@@ -18,9 +19,9 @@ use jiff::civil::{Date, DateTime};
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, Unit, ZonedDateTime};
 use rusqlite::backup::Backup;
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, ErrorCode, OpenFlags};
 use serde::Serialize;
-use thiserror::Error;
+use thiserror::Error as Failure;
 use tokio::io::AsyncWriteExt as _;
 use tokio::sync::Notify;
 use tokio::time::sleep;
@@ -37,7 +38,7 @@ const SETTLE: Duration = Duration::from_secs(60);
 const NIGHTS: usize = 7;
 /// Les semaines dont la première copie est gardée.
 const WEEKS: usize = 5;
-/// Les copies faites avant une restauration.
+/// Les copies faites avant une restauration, et celles faites avant une mise à jour.
 const BEFORE: usize = 3;
 /// Une maison de 500 entités tient en 100 Mo après deux ans.
 const MAX_IMPORT: u64 = 1024 * 1024 * 1024;
@@ -58,11 +59,19 @@ pub(crate) enum Kind {
     Before,
     /// Un fichier donné par une personne.
     Imported,
+    /// Faite avant qu'une nouvelle version change le format des données. Elle
+    /// garde l'ancien format, que la version d'avant sait lire.
+    Update,
 }
 
 impl Kind {
-    const ALL: [(Self, &str); 4] =
-        [(Self::Nightly, "nightly"), (Self::Manual, "manual"), (Self::Before, "before"), (Self::Imported, "imported")];
+    const ALL: [(Self, &str); 5] = [
+        (Self::Nightly, "nightly"),
+        (Self::Manual, "manual"),
+        (Self::Before, "before"),
+        (Self::Imported, "imported"),
+        (Self::Update, "update"),
+    ];
 }
 
 /// Le nom d'une copie : sa date, puis sa raison. Lire ce nom suffit à refuser
@@ -117,7 +126,7 @@ pub(crate) struct Listed {
 }
 
 /// Une copie ne peut pas être faite, lue ou restaurée.
-#[derive(Debug, Error)]
+#[derive(Debug, Failure)]
 pub(crate) enum BackupError {
     #[error("Cette copie n'existe plus.")]
     Unknown,
@@ -262,9 +271,9 @@ fn outdated(ids: &[BackupId], zone: &TimeZone) -> Vec<BackupId> {
         }
     }
     let weekly: Vec<_> = weeks.iter().rev().take(WEEKS).map(|(_, id)| *id).collect();
-    let before = sorted(Kind::Before);
+    let safety = [Kind::Before, Kind::Update].map(sorted);
     let old = nights.iter().rev().skip(NIGHTS).filter(|id| !weekly.contains(id));
-    old.chain(before.iter().rev().skip(BEFORE)).copied().collect()
+    old.chain(safety.iter().flat_map(|all| all.iter().rev().skip(BEFORE))).copied().collect()
 }
 
 /// Il est l'heure, et rien n'a encore été copié aujourd'hui.
@@ -337,6 +346,39 @@ impl Backups {
         }
         verify(&part.0)?;
         self.add(part, kind)
+    }
+
+    /// Garde la maison telle quelle si cette version va changer son format.
+    ///
+    /// À appeler avant d'ouvrir les données. Sans cette copie, revenir à la
+    /// version d'avant perdrait la maison : mieux vaut ne pas démarrer.
+    pub fn keep_before_update(&self) -> Result<bool, Box<dyn Error + Send + Sync>> {
+        if !self.data.is_file() {
+            return Ok(false);
+        }
+        // Une coupure a pu laisser une écriture à annuler : il faut pouvoir écrire.
+        let source = Connection::open(&self.data)?;
+        let version: i64 = match source.query_row("PRAGMA user_version", [], |row| row.get(0)) {
+            // `Store::open` explique quoi faire d'un fichier abîmé.
+            Err(error) if error.sqlite_error_code() == Some(ErrorCode::NotADatabase) => return Ok(false),
+            version => version?,
+        };
+        if !(1..VERSION).contains(&version) {
+            return Ok(false);
+        }
+        let part = self.part()?;
+        {
+            let mut copy = Connection::open(&part.0)?;
+            Backup::new(&source, &mut copy)?.run_to_completion(PAGES, Duration::ZERO, None)?;
+            copy.execute("DELETE FROM session", [])?;
+            let state: String = copy.query_row("PRAGMA integrity_check(1)", [], |row| row.get(0))?;
+            if state != "ok" {
+                return Err("les données de la maison sont abîmées, elles ne changent pas de format".into());
+            }
+        }
+        let id = self.add(part, Kind::Update)?;
+        tracing::info!(%id, "maison copiée avant de passer au nouveau format");
+        Ok(true)
     }
 
     fn prepare(&self, id: BackupId) -> Result<(), BackupError> {
@@ -527,6 +569,22 @@ mod tests {
         }
         assert_eq!(BackupId::read("20261230-030012-autre"), None);
         assert_eq!(BackupId::read(" 20261230-030012-manual"), None);
+    }
+
+    #[test]
+    fn a_new_format_leaves_the_old_home_aside() {
+        let folder = Folder::new("format");
+        let (data, backups) = folder.backups();
+        assert!(!backups.keep_before_update().unwrap());
+        drop(Store::open(&data).unwrap());
+        assert!(!backups.keep_before_update().unwrap(), "rien ne change");
+        let version = |path: &Path| -> i64 {
+            Connection::open(path).unwrap().query_row("PRAGMA user_version", [], |row| row.get(0)).unwrap()
+        };
+        Connection::open(&data).unwrap().pragma_update(None, "user_version", VERSION - 1).unwrap();
+        assert!(backups.keep_before_update().unwrap());
+        let [kept] = backups.ids().unwrap()[..] else { panic!("une seule copie") };
+        assert_eq!((kept.kind, version(&backups.path(kept))), (Kind::Update, VERSION - 1));
     }
 
     #[test]
