@@ -3,6 +3,7 @@ name = "rusty-home-server"
 description = "Serveur de Rusty Home : relie les appareils et l'interface"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 publish.workspace = true

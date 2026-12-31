@@ -3,6 +3,7 @@ name = "rusty-home-zigbee"
 description = "Appareils Zigbee de Rusty Home, reliés par Zigbee2MQTT"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 publish.workspace = true

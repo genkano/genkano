@@ -3,6 +3,7 @@ name = "window-heating"
 description = "Baisse le chauffage d'une pièce quand sa fenêtre est ouverte"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [lib]

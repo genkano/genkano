@@ -3,6 +3,7 @@ name = "zigbee"
 description = "Les appareils Zigbee, reliés par Zigbee2MQTT"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [lib]

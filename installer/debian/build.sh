@@ -25,6 +25,8 @@ for archive in "$@"; do
     for part in rusty-home ui extensions; do
         cp -R "$work/archive/rusty-home/$part" "$work/tree/usr/lib/rusty-home/"
     done
+    mkdir -p "$work/tree/usr/share/doc/rusty-home"
+    cp "$work/archive/rusty-home/LICENSE-MIT" "$work/archive/rusty-home/LICENSE-APACHE" "$work/tree/usr/share/doc/rusty-home/"
     version=$(cat "$work/archive/rusty-home/VERSION")
     ln -s ../lib/rusty-home/rusty-home "$work/tree/usr/bin/rusty-home"
     cp "$here/rusty-home.service" "$work/tree/usr/lib/systemd/system/"
