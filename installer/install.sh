@@ -1223,9 +1223,14 @@ explain_zigbee() {
                 return
                 ;;
             *"Failed to start zigbee-herdsman"*)
-                # La raison s'écrit juste après, et le service attend 5 secondes avant de recommencer.
-                sleep 1
-                run=$(zigbee_last_run)
+                # La raison s'écrit un peu après, et le service attend 5 secondes avant de recommencer.
+                for _ in 1 2 3 4; do
+                    sleep 1
+                    run=$(zigbee_last_run)
+                    case $run in
+                        *"EZSP protocol version"* | *"USB adapter discovery error"* | *"ermission denied"*) break ;;
+                    esac
+                done
                 break
                 ;;
         esac
