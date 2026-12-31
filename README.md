@@ -35,4 +35,4 @@ Le [plan du projet](https://claude.ai/artifact/HbXZ3NfP6H2QoCuydKLMow) dit ce qu
 
 ## Licence
 
-Au choix, [MIT](LICENSE-MIT) ou [Apache 2.0](LICENSE-APACHE). Sauf mention contraire, une contribution proposée à ce projet est offerte sous ces deux licences, sans autre condition.
+Au choix, [MIT](LICENSE-MIT) ou [Apache 2.0](LICENSE-APACHE). Sauf mention contraire, une contribution proposée à ce projet est offerte sous ces deux licences, sans autre condition. Les fichiers publiés contiennent aussi `NOTICES.txt`, avec les licences des logiciels compris dans Rusty Home.

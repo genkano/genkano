@@ -6,7 +6,7 @@ COPY rusty-home-linux-*.tar.gz /
 RUN case $TARGETARCH in amd64) machine=x64 ;; *) machine=$TARGETARCH ;; esac \
     && tar -xzf "/rusty-home-linux-$machine.tar.gz" \
     && mkdir /app /data \
-    && mv /rusty-home/rusty-home /rusty-home/ui /rusty-home/extensions /rusty-home/VERSION /rusty-home/LICENSE-* /app/
+    && mv /rusty-home/rusty-home /rusty-home/ui /rusty-home/extensions /rusty-home/VERSION /rusty-home/LICENSE-* /rusty-home/NOTICES.txt /app/
 
 FROM alpine:3.23
 COPY --from=package /app /app
