@@ -56,7 +56,7 @@ const ANSWER: Duration = Duration::from_secs(5);
 /// Au-delà, il y a de quoi prévenir la personne.
 const PATIENCE: Duration = Duration::from_secs(45);
 const FIRST_RETRY: Duration = Duration::from_secs(5);
-const LONGEST_RETRY: Duration = Duration::from_secs(5 * 60);
+const LONGEST_RETRY: Duration = Duration::from_secs(2 * 60);
 
 const NO_PROGRAM: &str =
     "Genkano ne sait pas installer cloudflared sur ce système. Installe-le avec Homebrew : brew install cloudflared.";
