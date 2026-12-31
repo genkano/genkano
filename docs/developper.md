@@ -56,20 +56,28 @@ flowchart LR
 2. Le serveur la confie à l'extension qui apporte l'appareil. Elle la traduit, et l'hôte l'envoie : l'extension ne connaît ni l'adresse ni le mot de passe du courtier.
 3. L'appareil annonce sa nouvelle valeur. La commande devient confirmée, et tous les écrans la voient. Sans réponse à temps, elle échoue et l'écran le dit.
 
+L'essai des téléviseurs, dans `crates/server/tests/televisions.rs`, relie un faux Android TV et un faux Chromecast par de vraies connexions chiffrées, sur les ports 6466, 6467 et 8009 de cette machine :
+
+```sh
+cargo test -p genkano-server --test televisions -- --ignored
+```
+
 ## Organisation
 
 | Dossier | Contenu |
 | --- | --- |
+| `crates/android-tv` | La télécommande réseau d'Android TV : code affiché, touches, volume et alimentation. L'extension `extensions/android-tv` le relie à la maison |
 | `crates/automation` | Moteur d'automatisations, sans horloge ni réseau : déclencheurs, conditions, actions, délais, modes, horaires, soleil et scènes. L'extension `extensions/automation` le relie à la maison |
+| `crates/cast` | Ce que disent les appareils Google Cast : volume, application et lecture en cours. L'extension `extensions/cast` le relie à la maison |
 | `crates/esphome` | Ce que disent les appareils ESPHome : leurs messages, ce qu'ils contiennent, leurs commandes, et ce que leurs écrans demandent à la maison. L'extension `extensions/esphome` le relie à la maison |
-| `crates/extension` | Extensions WebAssembly : interface (`wit/extension.wit`), permissions, isolation et relance, connexions MQTT, Matter et ESPHome, appareils qu'elles apportent |
-| `crates/link` | Ce que partagent Zigbee, Matter et ESPHome : changements, appareils physiques, santé et suivi des commandes |
+| `crates/extension` | Extensions WebAssembly : interface (`wit/extension.wit`), permissions, isolation et relance, connexions MQTT, Matter, ESPHome et aux appareils du réseau (`peers.rs`), appareils qu'elles apportent |
+| `crates/link` | Ce que partagent les extensions qui relient des appareils : changements, appareils physiques, santé, suivi des commandes, et `Controller`, pour un appareil joint sur le réseau |
 | `crates/matter` | Ce que dit matterjs-server : appareils, ponts, valeurs, commandes, ajout et retrait. L'extension `extensions/matter` le relie à la maison |
 | `crates/model` | Plan, pièces, appareils, capacités, états, commandes et événements |
 | `crates/server` | Programme `genkano` : état de la maison, comptes, sauvegarde SQLite, historique, connexion chiffrée, API `/api/v1` et interface |
 | `crates/sim` | Maison simulée de 20 pièces et 569 entités, toujours identique pour une même graine |
 | `crates/zigbee` | Ce que dit Zigbee2MQTT : appareils, valeurs, commandes, ajout et retrait, santé du réseau. L'extension `extensions/zigbee` le relie à la maison |
-| `extensions` | Kit Rust pour écrire une extension, les extensions livrées (Zigbee, Matter, ESPHome, Automatisations, Énergie, Historique), et deux exemples : chauffage et fenêtres, volets et chaleur |
+| `extensions` | Kit Rust pour écrire une extension, les extensions livrées (Zigbee, Matter, ESPHome, Automatisations, Énergie, Historique), celles du magasin (Google Cast, Android TV), et deux exemples : chauffage et fenêtres, volets et chaleur |
 | `installer` | Installateur, commande `genkanoctl`, création des archives, image de conteneur, paquet Debian et version de Zigbee2MQTT |
 | `ui` | Interface SvelteKit, composants UI SDK et système visuel Plan vivant |
 

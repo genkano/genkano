@@ -19,6 +19,8 @@ impl From<model::Capability> for types::Capability {
             C::TargetTemperature => Self::TargetTemperature,
             C::HeatingMode => Self::HeatingMode,
             C::Lock => Self::Lock,
+            C::Playing => Self::Playing,
+            C::Volume => Self::Volume,
             C::Heating => Self::Heating,
             C::LockJammed => Self::LockJammed,
             C::Temperature => Self::Temperature,
@@ -81,6 +83,8 @@ impl From<model::State> for types::State {
             S::TargetTemperature(target) => Self::TargetTemperature(target.get()),
             S::HeatingMode(mode) => Self::HeatingMode(mode.into()),
             S::Lock(locked) => Self::Lock(locked),
+            S::Playing(playing) => Self::Playing(playing),
+            S::Volume(level) => Self::Volume(level.get()),
             S::Heating(heating) => Self::Heating(heating),
             S::LockJammed(jammed) => Self::LockJammed(jammed),
             S::Temperature(temperature) => Self::Temperature(temperature.get()),
@@ -112,6 +116,8 @@ impl TryFrom<types::Command> for model::Command {
             C::SetTargetTemperature(target) => Self::SetTargetTemperature(model::Celsius::new(target)?),
             C::SetHeatingMode(mode) => Self::SetHeatingMode(mode.into()),
             C::SetLock(locked) => Self::SetLock(locked),
+            C::SetPlaying(playing) => Self::SetPlaying(playing),
+            C::SetVolume(level) => Self::SetVolume(model::Percent::new(level)?),
         })
     }
 }
@@ -128,6 +134,8 @@ impl From<types::Capability> for model::Capability {
             C::TargetTemperature => Self::TargetTemperature,
             C::HeatingMode => Self::HeatingMode,
             C::Lock => Self::Lock,
+            C::Playing => Self::Playing,
+            C::Volume => Self::Volume,
             C::Heating => Self::Heating,
             C::LockJammed => Self::LockJammed,
             C::Temperature => Self::Temperature,
@@ -158,6 +166,8 @@ impl TryFrom<types::State> for model::State {
             S::TargetTemperature(target) => Self::TargetTemperature(model::Celsius::new(target)?),
             S::HeatingMode(mode) => Self::HeatingMode(mode.into()),
             S::Lock(locked) => Self::Lock(locked),
+            S::Playing(playing) => Self::Playing(playing),
+            S::Volume(level) => Self::Volume(model::Percent::new(level)?),
             S::Heating(heating) => Self::Heating(heating),
             S::LockJammed(jammed) => Self::LockJammed(jammed),
             S::Temperature(temperature) => Self::Temperature(model::Celsius::new(temperature)?),
@@ -186,6 +196,8 @@ impl From<model::Command> for types::Command {
             C::SetTargetTemperature(target) => Self::SetTargetTemperature(target.get()),
             C::SetHeatingMode(mode) => Self::SetHeatingMode(mode.into()),
             C::SetLock(locked) => Self::SetLock(locked),
+            C::SetPlaying(playing) => Self::SetPlaying(playing),
+            C::SetVolume(level) => Self::SetVolume(level.get()),
         }
     }
 }
@@ -197,6 +209,9 @@ impl From<link::Request> for types::Wish {
             link::Request::Add(code) => Self::Add(code.as_str().to_owned()),
             link::Request::Rename { address, name } => Self::Rename(types::Renaming { address, name }),
             link::Request::Remove { address, force } => Self::Remove(types::Removal { address, force }),
+            link::Request::Pair { address, code } => {
+                Self::Pair(types::Pairing { address, code: code.map(|code| code.as_str().to_owned()) })
+            }
             link::Request::Link { address, name, device } => {
                 Self::Link(types::Linking { address, name, device: device.map(Into::into) })
             }
@@ -223,6 +238,7 @@ impl From<provider::Progress> for link::Progress {
     fn from(progress: provider::Progress) -> Self {
         match progress {
             provider::Progress::Joining => Self::Joining,
+            provider::Progress::NeedsCode => Self::NeedsCode,
             provider::Progress::Ready => Self::Ready,
             provider::Progress::Failed => Self::Failed,
             provider::Progress::Unsupported => Self::Unsupported,

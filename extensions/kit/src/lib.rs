@@ -46,8 +46,8 @@ pub use wit_bindgen;
 
 pub use bindings::genkano::extension::types::{
     Answer, Ask, Capability, Color, Command, Device, EsphomeLink, EsphomeMessage, Event, Header, Heating, Linking,
-    Message, Order, Press, Removal, Renaming, RequestFailure, Response, Room, Setting, State, StateChange, Tap, Visit,
-    Wish,
+    Message, Order, Pairing, Peer, PeerData, PeerLine, PeerOpened, Press, Removal, Renaming, RequestFailure, Response,
+    Room, Setting, State, StateChange, Tap, Visit, Wish,
 };
 
 /// Le chemin que `convert.rs` attend, ici comme dans l'hôte.
@@ -59,6 +59,8 @@ mod interface {
 #[cfg(feature = "model")]
 #[path = "../../../crates/extension/src/convert.rs"]
 mod convert;
+#[cfg(feature = "model")]
+pub mod local;
 #[cfg(feature = "model")]
 mod model;
 
@@ -119,6 +121,13 @@ pub mod matter {
 /// [`Event::EsphomeMessage`](crate::Event::EsphomeMessage).
 pub mod esphome {
     pub use crate::bindings::genkano::extension::esphome::{Refusal, send};
+}
+
+/// Les appareils du réseau de la maison, avec la permission `local`. Leur liste
+/// arrive dans [`Event::Peers`](crate::Event::Peers). Chaque connexion s'ouvre
+/// avec [`open`](peers::open).
+pub mod peers {
+    pub use crate::bindings::genkano::extension::peers::{Refusal, close, identity, open, send};
 }
 
 /// Les automatisations de la maison, avec la permission `automation`. Les

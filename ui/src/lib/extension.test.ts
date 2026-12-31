@@ -12,6 +12,7 @@ const permissions: Permissions = {
 	mqtt: [],
 	matter: false,
 	esphome: false,
+	local: null,
 	provide: false
 };
 
@@ -99,6 +100,24 @@ describe('permissions d’une extension', () => {
 			],
 			[{ key: 'provide', text: 'ses propres appareils', fresh: true, serious: false }]
 		]);
+	});
+
+	it('disent quel genre d’appareils elle joint dans la maison', () => {
+		const none = { ...permissions, read: [], control: [], network: [] };
+		const local = { service: '_googlecast._tcp', ports: [8009], identity: false };
+		const asked = (granted: Permissions) =>
+			rightsOf(
+				extension({
+					permissions: { ...none, local },
+					granted: { permissions: granted, devices: 'all' }
+				})
+			)[0];
+		expect(asked({ ...none, local })?.rights[0]).toMatchObject({
+			text: 'les appareils « googlecast » que tu ajoutes, et eux seuls',
+			fresh: false
+		});
+		expect(asked({ ...none, local: { ...local, ports: [80] } })?.rights[0]?.fresh).toBe(true);
+		expect(leaks({ ...none, network: ['https://api.example.com'], local })).toBe(true);
 	});
 
 	it('préviennent qu’un moteur d’automatisations commande tout', () => {

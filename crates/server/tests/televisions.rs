@@ -1,0 +1,401 @@
+//! Le programme réel, les extensions Google Cast et Android TV, et deux appareils
+//! simulés qui parlent par de vraies connexions chiffrées.
+#![allow(clippy::unwrap_used)]
+
+mod support;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use futures_util::SinkExt;
+use genkano_extension::PeerIdentity;
+use genkano_link::wire::{Writer, fields, put_varint, varint};
+use rustls::client::danger::HandshakeSignatureValid;
+use rustls::crypto::{CryptoProvider, verify_tls12_signature, verify_tls13_signature};
+use rustls::pki_types::{CertificateDer, PrivatePkcs8KeyDer, UnixTime};
+use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
+use rustls::{DigitallySignedStruct, DistinguishedName, Error, ServerConfig, SignatureScheme};
+use serde_json::{Value, json};
+use support::{Folder, Socket, built, http, install, open, read, start_server_with, wait_for};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{mpsc, watch};
+use tokio::time::timeout;
+use tokio_rustls::TlsAcceptor;
+use tokio_rustls::server::TlsStream;
+use tokio_tungstenite::tungstenite::Message;
+
+/// Un téléviseur demande un certificat sans connaître celui qui viendra.
+#[derive(Debug)]
+struct Anyone(CryptoProvider);
+
+impl ClientCertVerifier for Anyone {
+    fn root_hint_subjects(&self) -> &[DistinguishedName] {
+        &[]
+    }
+
+    fn verify_client_cert(
+        &self,
+        _: &CertificateDer<'_>,
+        _: &[CertificateDer<'_>],
+        _: UnixTime,
+    ) -> Result<ClientCertVerified, Error> {
+        Ok(ClientCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        certificate: &CertificateDer<'_>,
+        signature: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, Error> {
+        verify_tls12_signature(message, certificate, signature, &self.0.signature_verification_algorithms)
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        certificate: &CertificateDer<'_>,
+        signature: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, Error> {
+        verify_tls13_signature(message, certificate, signature, &self.0.signature_verification_algorithms)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.0.signature_verification_algorithms.supported_schemes()
+    }
+}
+
+#[expect(deprecated, reason = "le même chiffrement que Genkano")]
+fn cryptography() -> CryptoProvider {
+    rustls::crypto::ring::default_provider()
+}
+
+/// Écoute sur ce port avec ce certificat.
+async fn listen(port: u16, own: &PeerIdentity, asks: bool) -> (TcpListener, TlsAcceptor) {
+    let provider = cryptography();
+    let builder = ServerConfig::builder_with_provider(Arc::new(provider.clone()));
+    let builder = builder.with_safe_default_protocol_versions().unwrap();
+    let builder = if asks {
+        builder.with_client_cert_verifier(Arc::new(Anyone(provider)))
+    } else {
+        builder.with_no_client_auth()
+    };
+    let key = PrivatePkcs8KeyDer::from(own.key.clone()).into();
+    let config = builder.with_single_cert(vec![own.certificate.clone().into()], key).unwrap();
+    (TcpListener::bind(("127.0.0.1", port)).await.unwrap(), TlsAcceptor::from(Arc::new(config)))
+}
+
+/// Le module et l'exposant de la clé d'un certificat, tels qu'ils y sont écrits.
+fn numbers(certificate: &[u8]) -> Vec<u8> {
+    let start = [0x02, 0x82, 0x01, 0x01, 0x00];
+    let at = certificate.windows(5).position(|part| part == start).unwrap() + 5;
+    let end = [0x02, 0x03, 0x01, 0x00, 0x01];
+    assert_eq!(certificate[at + 256..at + 261], end);
+    [&certificate[at..at + 256], &[1, 0, 1]].concat()
+}
+
+/// Un message précédé de sa longueur, ou `None` à la fin de la connexion.
+async fn next(stream: &mut TlsStream<TcpStream>, received: &mut Vec<u8>) -> Option<Vec<u8>> {
+    loop {
+        if let Some((length, rest)) = varint(received)
+            && let Some(message) = rest.get(..length as usize)
+        {
+            let message = message.to_vec();
+            received.drain(..received.len() - rest.len() + message.len());
+            return Some(message);
+        }
+        if !matches!(stream.read_buf(received).await, Ok(1..)) {
+            return None;
+        }
+    }
+}
+
+async fn say(stream: &mut TlsStream<TcpStream>, message: Vec<u8>) {
+    let mut bytes = Vec::new();
+    put_varint(&mut bytes, message.len() as u64);
+    bytes.extend(message);
+    let _ = stream.write_all(&bytes).await;
+}
+
+/// Un téléviseur Android : le code qu'il affiche, et ce qu'il a retenu.
+struct Television {
+    code: watch::Receiver<String>,
+    trusted: Arc<watch::Sender<Option<Vec<u8>>>>,
+}
+
+impl Television {
+    async fn start() -> Self {
+        let own = PeerIdentity::create().unwrap();
+        let (shown, code) = watch::channel(String::new());
+        let trusted = Arc::new(watch::Sender::new(None));
+        let pairing = listen(6467, &own, true).await;
+        tokio::spawn(pair(pairing, own.certificate.clone(), shown, Arc::clone(&trusted)));
+        tokio::spawn(remote(listen(6466, &own, true).await, Arc::clone(&trusted)));
+        Self { code, trusted }
+    }
+}
+
+async fn pair(
+    (listener, acceptor): (TcpListener, TlsAcceptor),
+    own: Vec<u8>,
+    shown: watch::Sender<String>,
+    trusted: Arc<watch::Sender<Option<Vec<u8>>>>,
+) {
+    let mut turn: u8 = 0;
+    loop {
+        let (stream, _) = listener.accept().await.unwrap();
+        // Une simple vérification de l'adresse ne va pas plus loin.
+        let Ok(mut stream) = acceptor.accept(stream).await else { continue };
+        let client = stream.get_ref().1.peer_certificates().unwrap()[0].to_vec();
+        turn += 1;
+        let digits = [0xa0, turn];
+        let mut hash = ring::digest::Context::new(&ring::digest::SHA256);
+        [&numbers(&client), &numbers(&own), &digits[..]].into_iter().for_each(|part| hash.update(part));
+        let secret = hash.finish();
+        let mut received = Vec::new();
+        while let Some(message) = next(&mut stream, &mut received).await {
+            let read = fields(&message).unwrap();
+            assert_eq!((read[0].1.number(), read[1].1.number()), (2, 200));
+            let (kind, content) = (read[2].0, read[2].1.bytes());
+            let answer = |field| Writer::default().number(1, 2_u32).number(2, 200_u32).bytes(field, &[]).done();
+            match kind {
+                10 => say(&mut stream, answer(11)).await,
+                20 => say(&mut stream, answer(20)).await,
+                30 => {
+                    shown.send_replace(format!("{:02X}A0{turn:02X}", secret.as_ref()[0]));
+                    say(&mut stream, answer(31)).await;
+                }
+                // Un ancien code : le téléviseur refuse, et en montrera un autre.
+                40 if fields(content).unwrap()[0].1.bytes() != secret.as_ref() => {
+                    say(&mut stream, Writer::default().number(1, 2_u32).number(2, 402_u32).done()).await;
+                    break;
+                }
+                40 => {
+                    trusted.send_replace(Some(client.clone()));
+                    say(&mut stream, answer(41)).await;
+                }
+                _ => panic!("message {kind}"),
+            }
+        }
+    }
+}
+
+async fn remote((listener, acceptor): (TcpListener, TlsAcceptor), trusted: Arc<watch::Sender<Option<Vec<u8>>>>) {
+    let (mut on, mut level) = (false, 8_u32);
+    loop {
+        let (stream, _) = listener.accept().await.unwrap();
+        let Ok(mut stream) = acceptor.accept(stream).await else { continue };
+        let client = stream.get_ref().1.peer_certificates().unwrap()[0].to_vec();
+        if trusted.borrow().as_ref() != Some(&client) {
+            continue;
+        }
+        let info = Writer::default().text(1, "BRAVIA 4K").text(2, "Sony").done();
+        let hello = Writer::default().number(1, 615_u32).bytes(2, &info).done();
+        say(&mut stream, Writer::default().bytes(1, &hello).done()).await;
+        let mut received = Vec::new();
+        let mut watching = trusted.subscribe();
+        loop {
+            let message = tokio::select! {
+                message = next(&mut stream, &mut received) => message,
+                _ = watching.changed() => None,
+            };
+            let Some(message) = message else { break };
+            let started = || Writer::default().bytes(40, &Writer::default().number(1, on).done()).done();
+            let sound = |level: u32| {
+                let volume = Writer::default().number(6, 40_u32).number(7, level).done();
+                Writer::default().bytes(50, &volume).done()
+            };
+            let read = fields(&message).unwrap();
+            match read[0].0 {
+                1 => say(&mut stream, Writer::default().bytes(2, &[8, 1]).done()).await,
+                2 => {
+                    say(&mut stream, started()).await;
+                    say(&mut stream, sound(level)).await;
+                }
+                10 => match fields(read[0].1.bytes()).unwrap()[0].1.number() {
+                    26 => {
+                        on = !on;
+                        say(&mut stream, Writer::default().bytes(40, &[8, on.into()]).done()).await;
+                    }
+                    key @ (24 | 25) => {
+                        level = if key == 24 { level + 1 } else { level - 1 };
+                        say(&mut stream, sound(level)).await;
+                    }
+                    key => panic!("touche {key}"),
+                },
+                kind => panic!("message {kind}"),
+            }
+        }
+    }
+}
+
+/// Un Chromecast qui joue un morceau.
+async fn speaker(heard: mpsc::UnboundedSender<String>) {
+    let own = PeerIdentity::create().unwrap();
+    let (listener, acceptor) = listen(8009, &own, false).await;
+    let (mut level, mut playing) = (0.5, true);
+    loop {
+        let (stream, _) = listener.accept().await.unwrap();
+        let Ok(mut stream) = acceptor.accept(stream).await else { continue };
+        while let Ok(length) = stream.read_u32().await {
+            let mut message = vec![0; length as usize];
+            stream.read_exact(&mut message).await.unwrap();
+            let read = fields(&message).unwrap();
+            let text = |wanted| read.iter().find(|(field, _)| *field == wanted).unwrap().1.text();
+            let (to, namespace) = (text(3), text(4));
+            let content: Value = serde_json::from_str(&text(6)).unwrap();
+            let kind = content["type"].as_str().unwrap();
+            let _ = heard.send(format!("{to} {kind}"));
+            match kind {
+                "SET_VOLUME" => level = content["volume"]["level"].as_f64().unwrap(),
+                "PLAY" => playing = true,
+                "PAUSE" => playing = false,
+                _ => {}
+            }
+            let media = "urn:x-cast:com.google.cast.media";
+            let answer = match kind {
+                "GET_STATUS" | "SET_VOLUME" if to == "receiver-0" => json!({"type": "RECEIVER_STATUS", "status": {
+                    "applications": [{"transportId": "web-5", "displayName": "Musique", "namespaces": [{"name": media}]}],
+                    "volume": {"level": level, "muted": false}}}),
+                "GET_STATUS" | "PLAY" | "PAUSE" => json!({"type": "MEDIA_STATUS", "status": [{
+                    "mediaSessionId": 1, "playerState": if playing { "PLAYING" } else { "PAUSED" },
+                    "supportedMediaCommands": 0, "media": {"metadata": {"title": "La mer"}}}]}),
+                _ => continue,
+            };
+            let bytes = Writer::default().required(1, 0_u32).text(2, &to).text(3, "sender-0").text(4, &namespace);
+            let bytes = bytes.required(5, 0_u32).text(6, &answer.to_string()).done();
+            let _ = stream.write_all(&[&(bytes.len() as u32).to_be_bytes()[..], &bytes].concat()).await;
+        }
+    }
+}
+
+/// Envoie une commande et attend que l'appareil la confirme.
+async fn run(screen: &mut Socket, device: &str, command: &str, value: Value) {
+    let request = json!({"device": device, "command": command, "value": value});
+    screen.send(Message::text(request.to_string())).await.unwrap();
+    let end = wait_for(screen, |message| {
+        let status = &message["event"]["data"]["status"]["status"];
+        message["event"]["device"] == device && (status == "confirmed" || status == "failed")
+    })
+    .await;
+    assert_eq!(end["event"]["data"]["status"]["status"], "confirmed", "{command} : {end}");
+}
+
+fn device(message: &Value, name: &str) -> Option<String> {
+    let devices = message["home"]["devices"].as_array()?;
+    Some(devices.iter().find(|device| device["name"] == name)?["id"].as_str()?.to_owned())
+}
+
+/// L'avancement du premier appareil de cette extension.
+fn progress<'a>(message: &'a Value, extension: &str) -> &'a Value {
+    let linked = message["linked"].as_array().into_iter().flatten().find(|linked| linked["extension"] == extension);
+    linked.map_or(&Value::Null, |linked| &linked["nodes"][0]["progress"])
+}
+
+/// Un état envoyé à l'ouverture de la connexion.
+async fn state(url: &str, cookie: &str, wanted: impl Fn(&Value) -> bool) -> Value {
+    timeout(Duration::from_secs(60), async {
+        loop {
+            let mut screen = open(url, cookie).await.unwrap();
+            let snapshot = wait_for(&mut screen, |message| message["type"] == "snapshot").await;
+            if wanted(&snapshot) {
+                return snapshot;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+#[ignore = "demande la cible wasm32-wasip2, et les ports 6466, 6467 et 8009"]
+async fn televisions_are_joined_and_driven() {
+    let folder = Folder::new("televisions");
+    let mut television = Television::start().await;
+    let (hear, mut heard) = mpsc::unbounded_channel();
+    tokio::spawn(speaker(hear));
+    let (server, url, code) = start_server_with(&["--esphome"], &folder, true);
+    let person = json!({"code": code, "name": "Alice", "password": "mot de passe"});
+    let (_, cookie) = http(&url, "POST", "setup", "", &person).await;
+    let own = json!({"host": "127.0.0.1", "name": "Salon"});
+    assert_eq!(http(&url, "POST", "extensions/cast/peers", &cookie, &own).await.0, 404);
+    install(&url, &cookie, &built("extensions/cast", "cast")).await;
+    install(&url, &cookie, &built("extensions/android-tv", "android_tv")).await;
+
+    // Le Chromecast se relie sans code.
+    let peers = "extensions/cast/peers";
+    assert_eq!(http(&url, "POST", peers, "", &own).await.0, 401);
+    assert_eq!(http(&url, "POST", peers, &cookie, &json!({"host": "http://a"})).await.0, 422);
+    assert_eq!(http(&url, "POST", peers, &cookie, &json!({"host": "127.0.0.2:1"})).await.0, 502);
+    let mut screen = open(&url, &cookie).await.unwrap();
+    assert_eq!(http(&url, "POST", peers, &cookie, &own).await.0, 201);
+    let home = wait_for(&mut screen, |message| device(message, "Salon").is_some()).await;
+    let cast = device(&home, "Salon").unwrap();
+    assert!(cast.starts_with("cast:"), "{cast}");
+    wait_for(&mut screen, |message| message["cards"][0]["lines"][1]["value"] == "La mer").await;
+    run(&mut screen, &cast, "set_playing", json!(false)).await;
+    run(&mut screen, &cast, "set_playing", json!(true)).await;
+    run(&mut screen, &cast, "set_volume", json!(20)).await;
+    let mut said = Vec::new();
+    while let Ok(line) = heard.try_recv() {
+        said.push(line);
+    }
+    let expected = [
+        "receiver-0 CONNECT",
+        "receiver-0 GET_STATUS",
+        "web-5 CONNECT",
+        "web-5 GET_STATUS",
+        "web-5 PAUSE",
+        "web-5 PLAY",
+        "receiver-0 SET_VOLUME",
+    ];
+    assert_eq!(said, expected);
+
+    // Le téléviseur attend son code avant de devenir un appareil de la maison.
+    let peers = "extensions/android-tv/peers";
+    let own = json!({"host": "127.0.0.1", "name": "Télévision"});
+    assert_eq!(http(&url, "POST", peers, &cookie, &own).await.0, 201);
+    let waiting = state(&url, &cookie, |message| progress(message, "android-tv") == "needs_code").await;
+    assert_eq!(device(&waiting, "Télévision"), None);
+    let linked = waiting["linked"].as_array().unwrap().iter().find(|one| one["extension"] == "android-tv").unwrap();
+    let pairing = format!("{peers}/{}/code", linked["nodes"][0]["address"].as_str().unwrap());
+    assert_eq!(http(&url, "PUT", &pairing, &cookie, &json!({"code": "zz"})).await.0, 422);
+    assert_eq!(http(&url, "PUT", &pairing, "", &json!({"code": null})).await.0, 401);
+    let first = television.code.borrow_and_update().clone();
+    assert_eq!(http(&url, "PUT", &pairing, &cookie, &json!({"code": null})).await.0, 204);
+    assert_eq!(http(&url, "PUT", &pairing, &cookie, &json!({"code": first})).await.0, 422);
+    // Le troisième code remplace celui qui vient d'être refusé.
+    let third = television.code.wait_for(|code| code.ends_with("A003"));
+    let code = timeout(Duration::from_secs(10), third).await.unwrap().unwrap().clone();
+    state(&url, &cookie, |message| progress(message, "android-tv") == "needs_code").await;
+    assert_eq!(http(&url, "PUT", &pairing, &cookie, &json!({"code": code.to_lowercase()})).await.0, 204);
+    let home = state(&url, &cookie, |message| device(message, "Télévision").is_some()).await;
+    let tv = device(&home, "Télévision").unwrap();
+    // Sans volume connu, la commande ne pourrait pas aboutir.
+    let mut screen = open(&url, &cookie).await.unwrap();
+    let ready = |message: &Value| message["states"][&tv].as_array().is_some_and(|states| states.len() == 2);
+    state(&url, &cookie, ready).await;
+    run(&mut screen, &tv, "set_power", json!(true)).await;
+    run(&mut screen, &tv, "set_volume", json!(75)).await;
+    run(&mut screen, &tv, "set_volume", json!(10)).await;
+    run(&mut screen, &tv, "set_power", json!(false)).await;
+
+    // Après une coupure, aucun code n'est demandé.
+    drop(server);
+    let (_server, url, _) = start_server_with(&["--esphome"], &folder, false);
+    state(&url, &cookie, ready).await;
+    assert!(!television.code.has_changed().unwrap());
+    assert_eq!(read(&url, "extensions", &cookie).await[0]["status"], "running");
+
+    // Le téléviseur oublie la maison, qui demande un nouveau code.
+    television.trusted.send_replace(None);
+    state(&url, &cookie, |message| progress(message, "android-tv") == "needs_code").await;
+    let own = pairing.trim_end_matches("/code");
+    assert_eq!(http(&url, "DELETE", own, &cookie, &Value::Null).await.0, 204);
+    assert_eq!(http(&url, "DELETE", own, &cookie, &Value::Null).await.0, 404);
+    assert_eq!(http(&url, "DELETE", "extensions/cast", &cookie, &Value::Null).await.0, 204);
+    let left = state(&url, &cookie, |message| message["home"]["devices"] == json!([])).await;
+    assert_eq!(left["linked"], json!([{"extension": "android-tv", "name": "Android TV", "nodes": []}]));
+}

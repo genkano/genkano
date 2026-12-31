@@ -7,6 +7,7 @@ import type {
 	ExtensionScreen,
 	HeatingMode,
 	LastAction,
+	LinkedNetwork,
 	MatterNetwork,
 	Network,
 	Node,
@@ -36,6 +37,8 @@ export interface LiveHome extends Snapshot {
 	matter: MatterNetwork | null;
 	/** Les appareils ESPHome, si la maison peut en avoir. */
 	esphome: EsphomeNetwork | null;
+	/** Les extensions qui relient des appareils du réseau, et ces appareils. */
+	linked: LinkedNetwork[];
 	/** L'apparence de la maison, inconnue avant la première réponse. */
 	theme: Theme | null;
 	/** Ce que montrent les extensions. */
@@ -74,6 +77,7 @@ export function emptyHome(): LiveHome {
 		network: null,
 		matter: null,
 		esphome: null,
+		linked: [],
 		theme: null,
 		cards: [],
 		screens: [],
@@ -91,6 +95,7 @@ export function apply(live: LiveHome, message: ServerMessage): void {
 			Object.assign(live, { simulated, offline, revision, home, states, unavailable, actions });
 			live.matter = matter;
 			live.esphome = message.esphome;
+			live.linked = message.linked;
 			live.theme = message.theme;
 			live.cards = message.cards;
 			live.screens = message.screens;
@@ -110,6 +115,9 @@ export function apply(live: LiveHome, message: ServerMessage): void {
 			return;
 		case 'esphome':
 			live.esphome = message.esphome;
+			return;
+		case 'linked':
+			live.linked = message.linked;
 			return;
 		case 'theme':
 			live.theme = message.theme;
@@ -171,26 +179,42 @@ function applyEvent(live: LiveHome, event: Extract<ServerMessage, { type: 'event
 
 /** Un appareil physique et le réseau où il se trouve. */
 export interface Member extends Node {
-	source: Source;
+	/** `linked` : l'extension nommée par `extension` le relie. */
+	source: Source | 'linked';
+	extension?: string;
 	/** Unique dans toute la maison, contrairement à l'adresse. */
 	key: string;
 }
 
 /** Les appareils physiques de tous les réseaux. */
-export function membersOf({ network, matter, esphome }: LiveHome): Member[] {
+export function membersOf({ network, matter, esphome, linked }: LiveHome): Member[] {
 	const from = (source: Source, nodes: Node[] = []) =>
 		nodes.map((node) => ({ ...node, source, key: `${source}/${node.address}` }));
 	return [
 		...from('zigbee', network?.nodes),
 		...from('matter', matter?.nodes),
-		...from('esphome', esphome?.nodes)
+		...from('esphome', esphome?.nodes),
+		...linked.flatMap(({ extension, nodes }) =>
+			nodes.map((node) => ({
+				...node,
+				source: 'linked' as const,
+				extension,
+				key: `${extension}/${node.address}`
+			}))
+		)
 	];
 }
 
 /** Au moins une partie de la maison répond. */
-export function reachable({ simulated, offline, network, matter, esphome }: LiveHome): boolean {
+export function reachable(live: LiveHome): boolean {
+	const { simulated, offline, network, matter, esphome, linked } = live;
 	// Toute maison peut avoir des appareils ESPHome : sans eux, rien n'est à joindre.
-	const networks = [network, matter, esphome?.nodes.length].filter(Boolean).length;
+	const networks = [
+		network,
+		matter,
+		esphome?.nodes.length,
+		...linked.map(({ nodes }) => nodes.length)
+	].filter(Boolean).length;
 	return (
 		simulated ||
 		// Sans réseau, les appareils peuvent venir d’extensions.

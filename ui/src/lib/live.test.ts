@@ -21,6 +21,7 @@ function lampHome(): LiveHome {
 		network: null,
 		matter: null,
 		esphome: null,
+		linked: [],
 		theme: ORIGINAL,
 		cards: [],
 		screens: [],
@@ -91,6 +92,9 @@ describe('état en direct', () => {
 		apply(live, { type: 'esphome', esphome: { nodes } });
 		expect(reachable(live)).toBe(true);
 		expect(membersOf(live).at(-1)?.key).toBe('esphome/1');
+		// Une extension relie un appareil qui porte le même numéro.
+		apply(live, { type: 'linked', linked: [{ extension: 'cast', name: 'Google Cast', nodes }] });
+		expect(membersOf(live).at(-1)).toMatchObject({ key: 'cast/1', extension: 'cast' });
 	});
 
 	it('compte le temps d’ouverture du réseau avec l’horloge du navigateur', () => {
@@ -131,6 +135,7 @@ describe('état en direct', () => {
 			network: null,
 			matter: null,
 			esphome: null,
+			linked: [],
 			theme: ORIGINAL
 		});
 		expect(live.pending).toEqual({});

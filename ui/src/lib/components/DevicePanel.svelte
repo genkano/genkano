@@ -79,6 +79,13 @@
 		send: (value) => connection.send(device.id, { command: 'set_cover_position', value }),
 		mode: 'end'
 	});
+	const volume = new Setting({
+		reported: () => numberOf(live, device.id, 'volume') ?? 0,
+		busy,
+		send: (value) => connection.send(device.id, { command: 'set_volume', value }),
+		mode: 'end'
+	});
+	const playing = $derived(switchOf(live, device.id, 'playing') === true);
 	const heating = new Setting({
 		reported: () => numberOf(live, device.id, 'target_temperature') ?? 200,
 		busy,
@@ -186,6 +193,16 @@
 		/>
 	{/if}
 
+	{#if has('volume')}
+		<Slider
+			label={t('Volume')}
+			value={volume.value}
+			text={volume.value === 0 ? t('Muet') : t('{value} %', { value: volume.value })}
+			disabled={disabled || (has('power') && !on)}
+			onchange={(value) => volume.set(value)}
+		/>
+	{/if}
+
 	{#if has('lock')}
 		<p role="status">
 			{#if jammed}
@@ -202,6 +219,15 @@
 		{#if has('power')}
 			<Button variant="outlined" {disabled} onclick={() => connection.power(device.id, !on)}>
 				{on ? t('Éteindre') : t('Allumer')}
+			</Button>
+		{/if}
+		{#if has('playing')}
+			<Button
+				variant="light"
+				{disabled}
+				onclick={() => connection.send(device.id, { command: 'set_playing', value: !playing })}
+			>
+				{playing ? t('Pause') : t('Lecture')}
 			</Button>
 		{/if}
 		{#if has('brightness')}

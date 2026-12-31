@@ -12,9 +12,10 @@ use genkano::extension::host::{Level, log, save, saved, wake_in};
 use genkano::extension::matter;
 use genkano::extension::mqtt;
 use genkano::extension::network::{Method, Refusal, Request, fetch};
+use genkano::extension::peers;
 use genkano::extension::provider;
 use genkano::extension::screens::{self, Arrangement, Content, Figure, Page, Section};
-use genkano::extension::types::{Capability, Command, Header, RequestFailure, State, Visit};
+use genkano::extension::types::{Capability, Command, Header, PeerLine, RequestFailure, State, Visit};
 
 wit_bindgen::generate!({ path: "../../wit" });
 
@@ -154,6 +155,7 @@ impl Guest for Trial {
                         mqtt::publish("a/b", b"1") == Err(mqtt::Refusal::NotAllowed),
                         matter::send("{}") == Err(matter::Refusal::NotAllowed),
                         esphome::send("7c:9e:bd:00:11:22", 7, &[]) == Err(esphome::Refusal::NotAllowed),
+                        peers::open(&PeerLine { peer: "1".into(), port: 80 }) == Err(peers::Refusal::NotAllowed),
                         automation::tell("{}") == Err(automation::Refusal::NotAllowed),
                     ];
                     answer(refused.into_iter().filter(|refused| *refused).count());
@@ -192,6 +194,10 @@ impl Guest for Trial {
             | Event::EsphomeBoards(_)
             | Event::Esphome(_)
             | Event::EsphomeMessage(_)
+            | Event::Peers(_)
+            | Event::PeerOpened(_)
+            | Event::PeerClosed(_)
+            | Event::PeerData(_)
             | Event::Ordered(_)
             | Event::Asked(_)
             | Event::Automation(_) => {}

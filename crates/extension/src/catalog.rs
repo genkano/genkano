@@ -12,7 +12,7 @@ use crate::{MAX_PROGRAM, Manifest};
 
 /// L'interface que cet hôte offre aux extensions, celle de `wit/extension.wit`.
 /// Tant qu'elle commence par 0, chaque deuxième nombre est incompatible.
-pub const INTERFACE: &str = "0.9";
+pub const INTERFACE: &str = "0.10";
 
 /// Une version publiée : trois nombres.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

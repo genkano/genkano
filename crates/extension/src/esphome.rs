@@ -192,10 +192,10 @@ fn spelled(mac: &str) -> Option<String> {
 }
 
 /// La découverte des noms en `.local`, arrêtée avec cette valeur.
-struct Finder(ServiceDaemon);
+pub(crate) struct Finder(pub(crate) ServiceDaemon);
 
 impl Finder {
-    fn new() -> Option<Self> {
+    pub(crate) fn new() -> Option<Self> {
         ServiceDaemon::new().inspect_err(|error| tracing::debug!(%error, "découverte impossible")).ok().map(Self)
     }
 }
@@ -208,7 +208,7 @@ impl Drop for Finder {
 
 /// Les adresses d'un appareil. Un système sans découverte ne connaît pas les
 /// noms en `.local` : Genkano les cherche alors lui-même.
-async fn resolved(host: &str, port: u16) -> Vec<SocketAddr> {
+pub(crate) async fn resolved(host: &str, port: u16) -> Vec<SocketAddr> {
     if host.ends_with(".local")
         && let Some(finder) = Finder::new()
         && let Ok(events) = finder.0.resolve_hostname(&format!("{host}."), None)
@@ -419,7 +419,7 @@ async fn greeted(board: &EsphomeBoard) -> Result<(Channel, EsphomeIdentity), Esp
 }
 
 /// Une tâche arrêtée avec cette valeur.
-struct Task(JoinHandle<()>);
+pub(crate) struct Task(pub(crate) JoinHandle<()>);
 
 impl Drop for Task {
     fn drop(&mut self) {

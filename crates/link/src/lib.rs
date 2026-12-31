@@ -5,12 +5,14 @@
 
 mod code;
 mod commands;
+pub mod local;
 mod network;
 mod node;
+pub mod wire;
 
 use std::fmt;
 
-pub use code::Code;
+pub use code::{Code, ShownCode};
 pub use commands::Commands;
 use genkano_model::{Device, Event};
 pub use network::{Network, Request};

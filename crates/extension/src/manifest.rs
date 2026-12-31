@@ -16,6 +16,9 @@ const MAX_FILTERS: usize = 10;
 /// La navigation reste courte.
 const MAX_SCREENS: usize = 3;
 const MAX_TITLE: usize = 20;
+const MAX_PORTS: usize = 4;
+/// La règle est de quinze caractères, mais Android TV en utilise seize.
+const MAX_SERVICE: usize = 30;
 /// La section du programme qui contient sa fiche, en JSON.
 const SECTION: &str = "genkano:manifest";
 
@@ -45,6 +48,9 @@ pub enum InvalidManifest {
         "une extension a {MAX_SCREENS} écrans au plus, avec chacun son identifiant et un titre de 1 à {MAX_TITLE} caractères"
     )]
     Screens,
+    /// Un genre d'appareils ne se trouverait pas, ou aurait trop de portes ouvertes.
+    #[error("des appareils locaux ont un service comme « _nom._tcp », et de 1 à {MAX_PORTS} ports")]
+    Local,
     /// Un capteur ne se commande pas.
     #[error("rien ne se commande avec la capacité {0:?}")]
     NotControllable(Capability),
@@ -85,6 +91,55 @@ impl From<ExtensionId> for String {
     }
 }
 
+/// Un genre d'appareils du réseau de la maison, et les ports où leur parler.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "RawLocal")]
+pub struct Local {
+    service: String,
+    ports: BTreeSet<u16>,
+    identity: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawLocal {
+    service: String,
+    ports: BTreeSet<u16>,
+    #[serde(default)]
+    identity: bool,
+}
+
+impl TryFrom<RawLocal> for Local {
+    type Error = InvalidManifest;
+
+    fn try_from(RawLocal { service, ports, identity }: RawLocal) -> Result<Self, InvalidManifest> {
+        let known = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
+        let name = service.strip_prefix('_').and_then(|rest| rest.strip_suffix("._tcp"));
+        let named = name.is_some_and(|name| (1..=MAX_SERVICE).contains(&name.len()) && name.chars().all(known));
+        if !named || ports.is_empty() || ports.len() > MAX_PORTS || ports.contains(&0) {
+            return Err(InvalidManifest::Local);
+        }
+        Ok(Self { service, ports, identity })
+    }
+}
+
+impl Local {
+    /// Le nom sous lequel ces appareils s'annoncent, comme `_googlecast._tcp`.
+    pub fn service(&self) -> &str {
+        &self.service
+    }
+
+    /// Les seuls ports où leur parler.
+    pub fn ports(&self) -> &BTreeSet<u16> {
+        &self.ports
+    }
+
+    /// L'extension leur montre un certificat, toujours le même.
+    pub fn identity(&self) -> bool {
+        self.identity
+    }
+}
+
 /// Ce qu'une extension demande, par capacité. Tout le reste lui est caché.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "RawPermissions")]
@@ -104,6 +159,8 @@ pub struct Permissions {
     automation: bool,
     /// Absent des accords donnés avant l'interface 0.9.
     esphome: bool,
+    /// Absent des accords donnés avant l'interface 0.10.
+    local: Option<Local>,
 }
 
 #[derive(Deserialize)]
@@ -129,13 +186,27 @@ struct RawPermissions {
     automation: bool,
     #[serde(default)]
     esphome: bool,
+    #[serde(default)]
+    local: Option<Local>,
 }
 
 impl TryFrom<RawPermissions> for Permissions {
     type Error = InvalidManifest;
 
     fn try_from(raw: RawPermissions) -> Result<Self, InvalidManifest> {
-        let RawPermissions { read, control, network, place, mqtt, provide, matter, history, automation, esphome } = raw;
+        let RawPermissions {
+            read,
+            control,
+            network,
+            place,
+            mqtt,
+            provide,
+            matter,
+            history,
+            automation,
+            esphome,
+            local,
+        } = raw;
         if network.len() > MAX_ADDRESSES {
             return Err(InvalidManifest::TooManyAddresses);
         }
@@ -144,7 +215,9 @@ impl TryFrom<RawPermissions> for Permissions {
         }
         match control.iter().find(|capability| !controllable(**capability)) {
             Some(&capability) => Err(InvalidManifest::NotControllable(capability)),
-            None => Ok(Self { read, control, network, place, mqtt, provide, matter, history, automation, esphome }),
+            None => {
+                Ok(Self { read, control, network, place, mqtt, provide, matter, history, automation, esphome, local })
+            }
         }
     }
 }
@@ -160,7 +233,9 @@ fn controllable(capability: Capability) -> bool {
         | C::CoverPosition
         | C::TargetTemperature
         | C::HeatingMode
-        | C::Lock => true,
+        | C::Lock
+        | C::Playing
+        | C::Volume => true,
         C::Heating
         | C::LockJammed
         | C::Temperature
@@ -227,6 +302,11 @@ impl Permissions {
         self.esphome
     }
 
+    /// Les appareils du réseau de la maison qu'elle sait relier.
+    pub fn local(&self) -> Option<&Local> {
+        self.local.as_ref()
+    }
+
     /// Tout ce qui est demandé ici est déjà permis par `other`.
     pub fn within(&self, other: &Self) -> bool {
         self.place <= other.place
@@ -235,6 +315,7 @@ impl Permissions {
             && self.history <= other.history
             && self.automation <= other.automation
             && self.esphome <= other.esphome
+            && (self.local.is_none() || self.local == other.local)
             && self.mqtt.is_subset(&other.mqtt)
             && self.read.is_subset(&other.read)
             && self.control.is_subset(&other.control)
@@ -460,6 +541,11 @@ mod tests {
             (r#""read""#, r#""files""#),
             (r#""read":["temperature"]"#, r#""network":["ftp://a.example"]"#),
             (r#""read":["temperature"]"#, r##""mqtt":["a/#/b"]"##),
+            (r#""read":["temperature"]"#, r#""local":{"service":"_a._udp","ports":[80]}"#),
+            (r#""read":["temperature"]"#, r#""local":{"service":"_a._tcp","ports":[]}"#),
+            (r#""read":["temperature"]"#, r#""local":{"service":"_a._tcp","ports":[0]}"#),
+            (r#""read":["temperature"]"#, r#""local":{"service":"_a._tcp","ports":[1,2,3,4,5]}"#),
+            (r#""read":["temperature"]"#, r#""local":{"service":"_a._tcp.local","ports":[80]}"#),
             (r#""temperature""#, r#""everything""#),
             (r#""permissions""#, r#""screens":[{"id":"a","title":"A"},{"id":"a","title":"B"}],"permissions""#),
             (r#""permissions""#, r#""screens":[{"id":"a","title":"Un titre bien trop long"}],"permissions""#),

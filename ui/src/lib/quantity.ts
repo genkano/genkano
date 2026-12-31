@@ -75,7 +75,8 @@ export const QUANTITIES: Record<NumberCapability, Quantity> = {
 		usual: 100,
 		...same
 	},
-	battery: { noun: t('une pile'), ...percent, usual: 15 }
+	battery: { noun: t('une pile'), ...percent, usual: 15 },
+	volume: { noun: t('un volume'), ...percent, usual: 20 }
 };
 
 const number = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 1 });

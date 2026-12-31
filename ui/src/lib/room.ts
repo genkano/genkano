@@ -10,6 +10,8 @@ const CONTROLS: [Capability, IconName][] = [
 	['cover_position', 'cover'],
 	['target_temperature', 'heating'],
 	['lock', 'lock'],
+	['volume', 'media'],
+	['playing', 'media'],
 	['power', 'plug']
 ];
 
@@ -37,13 +39,14 @@ export function dangersOf({ home, states }: Pick<LiveHome, 'home' | 'states'>): 
 	});
 }
 
-/** L'appareil est ouvert, allumé, chauffe ou est déverrouillé : son icône s'éclaire. */
+/** L'appareil est ouvert, allumé, chauffe, joue ou est déverrouillé : son icône s'éclaire. */
 export function isActive(live: LiveHome, device: Device): boolean {
 	if (device.capabilities.includes('power')) return isOn(live, device.id);
 	return (
 		(numberOf(live, device.id, 'cover_position') ?? 0) > 0 ||
 		switchOf(live, device.id, 'heating') === true ||
-		switchOf(live, device.id, 'lock') === false
+		switchOf(live, device.id, 'lock') === false ||
+		switchOf(live, device.id, 'playing') === true
 	);
 }
 

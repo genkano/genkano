@@ -84,6 +84,10 @@ export function describe(state: State): string {
 			return amount(UNITS[state.capability], state.value);
 		case 'humidity':
 			return t('Humidité {amount}', { amount: amount('humidity', state.value) });
+		case 'playing':
+			return state.value ? t('En lecture') : t('En pause');
+		case 'volume':
+			return t('Volume {value} %', { value: state.value });
 		case 'battery':
 			return t('Pile {value} %', { value: state.value });
 	}

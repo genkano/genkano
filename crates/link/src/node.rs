@@ -37,6 +37,8 @@ pub struct Call {
 pub enum Progress {
     /// L'appareil est interrogé.
     Joining,
+    /// L'appareil affiche un code, à donner pour le relier.
+    NeedsCode,
     /// L'appareil est prêt.
     Ready,
     /// L'appareil a cessé de répondre pendant la reconnaissance.

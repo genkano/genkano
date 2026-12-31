@@ -10,6 +10,8 @@ Une extension est un crate Rust compilé en WebAssembly. Elle voit la maison à 
 | `zigbee` | Livrée avec Genkano : relie les appareils de Zigbee2MQTT. Elle montre comment apporter des appareils. |
 | `matter` | Livrée avec Genkano : relie les appareils de matterjs-server. |
 | `esphome` | Livrée avec Genkano : relie les appareils ESPHome, et répond à leurs écrans. |
+| `cast` | Dans le magasin : relie les Chromecast, téléviseurs et enceintes Google Cast. |
+| `android-tv` | Dans le magasin : relie les téléviseurs et boîtiers Android TV. Elle montre comment relier un appareil qui affiche un code. |
 | `automation` | Livrée avec Genkano : exécute les automatisations. |
 | `energy` | Livrée avec Genkano : l'écran Énergie. Elle montre comment décrire un écran avec un total, des barres et un classement. |
 | `history` | Livrée avec Genkano : l'écran Historique. Elle montre comment comparer des courbes. |
@@ -64,6 +66,7 @@ Copier `window-heating`, l'ajouter aux `members` de `Cargo.toml`, puis changer t
 | `mqtt` | Les sujets du courtier MQTT qu'elle peut suivre et écrire, comme `zigbee2mqtt/#`, 10 au plus |
 | `matter` | Avec `true`, elle peut parler au serveur Matter de la maison, donc à tous ses appareils |
 | `esphome` | Avec `true`, elle peut parler aux appareils ESPHome ajoutés par un administrateur |
+| `local` | Un genre d'appareils du réseau de la maison, ajoutés un par un par un administrateur : `{"service": "_googlecast._tcp", "ports": [8009]}`, 4 ports au plus. Avec `"identity": true`, l'extension leur montre toujours le même certificat |
 | `provide` | Avec `true`, elle peut apporter ses propres appareils |
 | `automation` | Avec `true`, elle exécute les automatisations, donc elle voit et commande toute la maison, serrures comprises. Une seule extension en marche à la fois |
 
@@ -156,6 +159,8 @@ Avec la permission `provide`, une extension relie des appareils que Genkano ne c
 Avec la permission `mqtt`, l'extension parle au courtier de la maison sans en connaître le mot de passe. `Event::Broker(true)` annonce qu'il est joint : c'est le moment d'appeler `mqtt::subscribe`, à chaque fois. Les messages arrivent dans `Event::Message`.
 
 Avec la permission `matter`, elle parle au serveur Matter en JSON, sans en connaître l'adresse. `Event::Matter(true)` annonce qu'il est joint, ses messages arrivent dans `Event::MatterMessage`, et `matter::send` lui en envoie. Un message reçu fait 8 Mo au plus : lire celui d'une grande maison appareil par appareil, comme `crates/matter`, pour tenir dans les 32 Mo.
+
+Avec la permission `local`, elle parle en TLS aux appareils que l'administrateur ajoute, sans connaître leur adresse ni la clé montrée. `Event::Peers` donne leur liste, au démarrage puis à chaque changement. `peers::open` ouvre une connexion sur un des ports de la fiche, `Event::PeerOpened` apporte le certificat de l'appareil, `Event::PeerData` ses messages, et `peers::send` lui répond. L'hôte ne vérifie pas ce certificat, que ces appareils signent eux-mêmes : c'est à l'extension de retenir celui qu'elle a reconnu, comme `crates/android-tv`. Le plus simple est d'écrire un `Controller` (`crates/link/src/local.rs`), sans réseau, et de le relier par `local::handle`.
 
 ## Exécuter les automatisations
 

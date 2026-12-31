@@ -222,7 +222,7 @@ impl Bridge {
         }
         let known = |address: &str| self.network.nodes.iter().any(|node| node.address == address);
         match request {
-            Request::Open(_) | Request::Add(_) | Request::Link { .. } => Ok(()),
+            Request::Open(_) | Request::Add(_) | Request::Pair { .. } | Request::Link { .. } => Ok(()),
             Request::Rename { address, .. } | Request::Remove { address, .. } if !known(address) => {
                 Err(RequestError::UnknownNode)
             }

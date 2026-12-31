@@ -34,6 +34,30 @@ impl fmt::Debug for Code {
     }
 }
 
+/// Le code qu'un appareil affiche pendant quelques minutes, comme une télévision.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ShownCode(String);
+
+impl ShownCode {
+    /// Lit de 1 à 20 lettres et chiffres, sans tenir compte des espaces ni des tirets.
+    pub fn new(text: &str) -> Result<Self, RequestError> {
+        let code: String = text.chars().filter(|c| !c.is_whitespace() && *c != '-').collect();
+        let valid = (1..=20).contains(&code.len()) && code.bytes().all(|byte| byte.is_ascii_alphanumeric());
+        if valid { Ok(Self(code)) } else { Err(RequestError::InvalidCode) }
+    }
+
+    /// Le code, sans séparateurs. Il ne doit aller qu'à l'extension qui relie l'appareil.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for ShownCode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("ShownCode(…)")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -50,6 +74,15 @@ mod tests {
             assert_eq!(Code::new(code), Err(RequestError::InvalidCode), "{code}");
         }
         assert_eq!(Code::new("3497-011-2332").unwrap().as_str(), "34970112332");
+    }
+
+    #[test]
+    fn a_shown_code_is_short() {
+        assert_eq!(ShownCode::new(" 4a-B3 f1 ").unwrap().as_str(), "4aB3f1");
+        for code in ["", " - ", "4a\"b3f1", "é12345", &"1".repeat(21)] {
+            assert_eq!(ShownCode::new(code), Err(RequestError::InvalidCode), "{code}");
+        }
+        assert_eq!(format!("{:?}", ShownCode::new("4AB3F1").unwrap()), "ShownCode(…)");
     }
 
     #[test]

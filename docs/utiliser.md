@@ -18,6 +18,7 @@ Dans « Appareils » :
 - **Zigbee** : « Ajouter un appareil » ouvre le réseau pendant 4 minutes. Mettre l'appareil en mode d'association, souvent en gardant son bouton appuyé. Il apparaît dès qu'il entre, puis se renomme.
 - **Matter** : saisir le code de l'appareil, 11 ou 21 chiffres à côté du logo Matter, ou un texte qui commence par `MT:`. Garder l'appareil allumé, cela peut prendre 3 minutes.
 - **ESPHome** : chercher l'appareil sur le réseau ou écrire son adresse, comme `192.168.1.40` ou `ecran-salon.local`, puis sa clé de chiffrement s'il en a une. Elle est dans son fichier ESPHome, sous `api`, puis `encryption`. Lampes, prises, volets, chauffages, serrures et capteurs sont reconnus. Son nom se change dans ce fichier, pas ici.
+- **Google Cast** et **Android TV** : installer d'abord leur extension depuis le magasin. Voir plus bas.
 
 Cet écran signale aussi un appareil muet, une pile faible ou une liaison fragile.
 
@@ -29,6 +30,21 @@ Un écran ou un bouton ESPHome fait pour Home Assistant marche aussi ici, sans c
 - Un nom peut n'apparaître qu'au premier appui sur son bouton.
 - Un écran peut montrer une serrure, jamais l'ouvrir.
 - Un écran programmé pour MQTT, ou sans ESPHome, ne passe pas par ici.
+
+### Téléviseurs et enceintes
+
+Deux extensions du magasin parlent aux appareils directement, sur le réseau de la maison, sans compte en ligne :
+
+- **Android TV**, pour les téléviseurs et boîtiers Android TV ou Google TV : allumer, éteindre, régler le volume. Sa carte ajoute Accueil, Retour et Lecture ou pause.
+- **Google Cast**, pour les Chromecast, les téléviseurs et les enceintes Google : régler le volume, mettre en pause et reprendre. Sa carte montre le titre en cours, et passe au suivant si l'application le permet.
+
+Une fois l'extension acceptée, « Appareils » propose d'en ajouter un : allumer l'appareil, le chercher sur le réseau ou écrire son adresse. Un Android TV affiche alors un code, à recopier dans Genkano. S'il a disparu, « Afficher un nouveau code » en demande un autre.
+
+- Réserver l'adresse de l'appareil dans la box : s'il en change, il faut l'ajouter de nouveau.
+- Genkano ne peut pas allumer un téléviseur qui coupe son réseau en veille. Sur certains, un réglage le garde joignable.
+- Le volume d'un Android TV se règle par appuis successifs, comme avec sa télécommande.
+- Un groupe d'enceintes Google ne se relie pas, chaque enceinte si.
+- Depuis un conteneur Docker, la recherche ne trouve rien : écrire l'adresse.
 
 ## Dessiner le plan
 

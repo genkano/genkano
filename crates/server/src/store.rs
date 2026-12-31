@@ -8,7 +8,7 @@ use genkano_model::{Plan, Theme};
 use rusqlite::{Connection, ErrorCode, OptionalExtension};
 use thiserror::Error;
 
-pub(crate) const VERSION: i64 = 12;
+pub(crate) const VERSION: i64 = 13;
 
 /// La sauvegarde ne peut pas être lue ou écrite.
 #[derive(Debug, Error)]
@@ -236,6 +236,26 @@ impl Store {
             )?;
             change.commit()?;
         }
+        if version < 13 {
+            let change = connection.transaction()?;
+            // Un numéro ne resert pas : il ne désigne jamais un autre appareil.
+            change.execute_batch(
+                "CREATE TABLE peer (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    extension TEXT NOT NULL,
+                    host TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    UNIQUE (extension, host)
+                ) STRICT;
+                CREATE TABLE identity (
+                    extension TEXT PRIMARY KEY,
+                    certificate BLOB NOT NULL,
+                    key BLOB NOT NULL
+                ) STRICT;
+                PRAGMA user_version = 13;",
+            )?;
+            change.commit()?;
+        }
         Ok(Self(Mutex::new(connection)))
     }
 
@@ -364,6 +384,8 @@ mod tests {
             .execute_batch(
                 "DROP TABLE energy;
                 DROP TABLE esphome;
+                DROP TABLE peer;
+                DROP TABLE identity;
                 INSERT INTO series VALUES (1, 'prise', 'consumption'), (2, 'climat', 'temperature');
                 INSERT INTO measure VALUES (7200, 1, 0, 9, 5), (7500, 1, 0, 9, 7), (10800, 1, 0, 9, 1), (7200, 2, 0, 9, 200);
                 PRAGMA user_version = 10;",

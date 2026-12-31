@@ -9,13 +9,14 @@ use tokio::time::{Instant, MissedTickBehavior, interval, sleep, sleep_until, tim
 use crate::esphome::Connection as EsphomeConnection;
 use crate::matter::Connection as MatterConnection;
 use crate::mqtt::Connection;
+use crate::peers::Connection as PeersConnection;
 use crate::provider::Provider;
 use crate::runtime::bindings::genkano::extension::types;
 use crate::runtime::{Connections, Instance, VISIT_TIME};
 use crate::screens::Visit;
 use crate::{
-    Broker, CardId, Courier, EsphomeBoards, Failure, Grant, House, MatterServer, Page, Program, Rules, Runtime,
-    Settings,
+    Broker, CardId, Courier, EsphomeBoards, Failure, Grant, House, MatterServer, Page, PeersSetup, Program, Rules,
+    Runtime, Settings,
 };
 
 /// Évènements gardés pour une extension lente. Au-delà, elle en perd.
@@ -66,6 +67,8 @@ pub struct Setup {
     pub matter: Option<MatterServer>,
     /// Les appareils ESPHome de la maison, dont la liste peut changer.
     pub esphome: Option<watch::Receiver<EsphomeBoards>>,
+    /// Ses appareils du réseau de la maison.
+    pub peers: Option<PeersSetup>,
     /// Les automatisations, données seulement à qui peut les exécuter.
     pub rules: Option<Arc<dyn Rules>>,
     /// Le début des identifiants de ses propres appareils.
@@ -86,7 +89,7 @@ impl Extension {
     ///
     /// Rend `None` si elle demande plus que ce qui a été accepté.
     pub fn spawn(runtime: Runtime, program: Program, setup: Setup, house: Arc<dyn House>) -> Option<Self> {
-        let Setup { grant, broker, matter, esphome, rules, prefix } = setup;
+        let Setup { grant, broker, matter, esphome, peers, rules, prefix } = setup;
         let manifest = program.manifest();
         if !manifest.permissions().within(&grant.permissions) {
             return None;
@@ -98,6 +101,7 @@ impl Extension {
         let broker = broker.filter(|_| !grant.permissions.mqtt().is_empty());
         let matter = matter.filter(|_| grant.permissions.matter());
         let esphome = esphome.filter(|_| grant.permissions.esphome());
+        let peers = peers.filter(|_| grant.permissions.local().is_some());
         let rules = rules.filter(|_| grant.permissions.automation());
         let (events, received) = mpsc::channel(BACKLOG);
         let (report, health) = watch::channel(Health::Starting);
@@ -112,6 +116,7 @@ impl Extension {
             broker,
             matter,
             esphome,
+            peers,
             rules: rules.clone(),
             report,
         };
@@ -185,6 +190,7 @@ struct Life {
     broker: Option<Broker>,
     matter: Option<MatterServer>,
     esphome: Option<watch::Receiver<EsphomeBoards>>,
+    peers: Option<PeersSetup>,
     rules: Option<Arc<dyn Rules>>,
     report: watch::Sender<Health>,
 }
@@ -228,7 +234,8 @@ impl Life {
         let broker = self.broker.clone().map(|broker| Connection::open(broker, name, sender.clone()));
         let matter = self.matter.clone().map(|server| MatterConnection::open(server, sender.clone()));
         let esphome = self.esphome.clone().map(|boards| EsphomeConnection::open(boards, sender));
-        let connections = Connections { broker, matter, esphome, rules: self.rules.clone() };
+        let peers = self.peers.clone().map(PeersConnection::new);
+        let connections = Connections { broker, matter, esphome, peers, rules: self.rules.clone() };
         let provider = Arc::clone(&self.provider);
         let mut instance: Instance =
             self.runtime.launch(&self.program, label, grant, house, provider, connections).await?;
@@ -251,7 +258,7 @@ impl Life {
                 Some(news) = news(self.rules.as_deref()) => instance.news(news).await?,
                 Some(event) = messages.recv() => instance.direct(event).await?,
                 _ = clock.tick(), if self.provider.is_waiting() => self.provider.tick(),
-                Some(answer) = instance.answer() => instance.answered(answer).await?,
+                Some(event) = instance.heard() => instance.direct(event).await?,
                 () = sleep_until(wake.unwrap_or_else(Instant::now)), if wake.is_some() => instance.timer().await?,
             }
         }

@@ -105,6 +105,7 @@ fn nudged(state: State, by: i64) -> State {
     let near = match state {
         State::Brightness(value) => Percent::try_from(i64::from(value.get()) + by).map(State::Brightness),
         State::CoverPosition(value) => Percent::try_from(i64::from(value.get()) + by).map(State::CoverPosition),
+        State::Volume(value) => Percent::try_from(i64::from(value.get()) + by).map(State::Volume),
         State::Humidity(value) => Percent::try_from(i64::from(value.get()) + by).map(State::Humidity),
         State::Battery(value) => Percent::try_from(i64::from(value.get()) + by).map(State::Battery),
         State::ColorTemperature(value) => Mired::try_from(i64::from(value.get()) + by).map(State::ColorTemperature),

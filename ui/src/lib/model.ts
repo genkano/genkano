@@ -22,7 +22,8 @@ export type State =
 				| 'contact'
 				| 'smoke'
 				| 'carbon_monoxide'
-				| 'water_leak';
+				| 'water_leak'
+				| 'playing';
 			value: boolean;
 	  }
 	| { capability: 'heating_mode'; value: HeatingMode }
@@ -37,7 +38,8 @@ export type State =
 				| 'humidity'
 				| 'illuminance'
 				| 'consumption'
-				| 'battery';
+				| 'battery'
+				| 'volume';
 			value: number;
 	  };
 
@@ -99,7 +101,7 @@ export interface Snapshot {
 }
 
 export type Command =
-	| { command: 'set_power' | 'set_lock'; value: boolean }
+	| { command: 'set_power' | 'set_lock' | 'set_playing'; value: boolean }
 	| { command: 'set_heating_mode'; value: HeatingMode }
 	| { command: 'set_color'; value: Color }
 	| {
@@ -107,7 +109,8 @@ export type Command =
 				| 'set_brightness'
 				| 'set_color_temperature'
 				| 'set_cover_position'
-				| 'set_target_temperature';
+				| 'set_target_temperature'
+				| 'set_volume';
 			value: number;
 	  };
 
@@ -131,8 +134,8 @@ export interface Plan {
 /** Ce qui relie des appareils : Zigbee2MQTT, le serveur Matter, ou les appareils ESPHome eux-mêmes. */
 export type Source = 'zigbee' | 'matter' | 'esphome';
 
-/** L'avancement de la reconnaissance d'un appareil. */
-export type Progress = 'joining' | 'ready' | 'failed' | 'unsupported';
+/** L'avancement de la reconnaissance d'un appareil. `needs_code` : il affiche un code à recopier. */
+export type Progress = 'joining' | 'needs_code' | 'ready' | 'failed' | 'unsupported';
 
 /** La santé d'un appareil physique. */
 export interface Health {
@@ -186,6 +189,22 @@ export interface EsphomeNetwork {
 	nodes: Node[];
 }
 
+/** Une extension qui relie des appareils du réseau de la maison, ajoutés un par un. */
+export interface LinkedNetwork {
+	extension: string;
+	name: string;
+	nodes: Node[];
+}
+
+/** Un appareil trouvé pour une extension, écrit aussi dans `crates/server/src/peers.rs`. */
+export interface FoundPeer {
+	name: string;
+	model: string | null;
+	host: string;
+	/** Il est déjà relié à cette adresse. */
+	added: boolean;
+}
+
 /** Un appareil ESPHome qui se présente sur le réseau, écrit aussi dans `crates/server/src/esphome.rs`. */
 export interface FoundBoard {
 	/** Absente si l'appareil ne la dit pas. */
@@ -219,6 +238,7 @@ export type ServerMessage =
 			matter: MatterNetwork | null;
 			/** Absent dans la maison simulée, ou si l'extension est arrêtée. */
 			esphome: EsphomeNetwork | null;
+			linked: LinkedNetwork[];
 			theme: Theme;
 			cards: ExtensionCard[];
 			screens: ExtensionScreen[];
@@ -233,6 +253,8 @@ export type ServerMessage =
 	| { type: 'network'; network: Network }
 	| { type: 'matter'; matter: MatterNetwork }
 	| { type: 'esphome'; esphome: EsphomeNetwork }
+	/** Toutes les extensions en marche qui relient des appareils du réseau. */
+	| { type: 'linked'; linked: LinkedNetwork[] }
 	| { type: 'offline'; offline: Source[] }
 	| { type: 'event'; event: HomeEvent }
 	| { type: 'rejected'; reason: string }
@@ -567,6 +589,8 @@ export interface Permissions {
 	matter: boolean;
 	/** Relier les appareils ESPHome et répondre à leurs écrans. */
 	esphome: boolean;
+	/** Relier un genre d'appareils du réseau, par exemple `_googlecast._tcp`. */
+	local: { service: string; ports: number[]; identity: boolean } | null;
 	/** Apporter ses propres appareils à la maison. */
 	provide: boolean;
 }

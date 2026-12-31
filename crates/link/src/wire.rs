@@ -1,4 +1,4 @@
-//! Le peu de protobuf qu'ESPHome utilise.
+//! Le peu de protobuf que des appareils utilisent.
 
 /// La valeur d'un champ, telle qu'elle est écrite.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,7 +64,7 @@ pub fn fields(mut bytes: &[u8]) -> Option<Vec<(u32, Value<'_>)>> {
         let (tag, rest) = varint(bytes)?;
         let (value, rest) = match tag & 7 {
             0 => varint(rest).map(|(number, rest)| (Value::Number(number), rest))?,
-            // Huit octets : ESPHome n'en envoie pas, une version future peut-être.
+            // Huit octets : aucun appareil relié n'en envoie, une version future peut-être.
             1 => {
                 bytes = rest.get(8..)?;
                 continue;
@@ -99,6 +99,23 @@ impl Writer {
             put_varint(&mut self.0, u64::from(field) << 3);
             put_varint(&mut self.0, value);
         }
+        self
+    }
+
+    /// Ajoute un nombre même nul : d'anciens messages l'exigent.
+    #[must_use]
+    pub fn required(mut self, field: u32, value: impl Into<u64>) -> Self {
+        put_varint(&mut self.0, u64::from(field) << 3);
+        put_varint(&mut self.0, value.into());
+        self
+    }
+
+    /// Ajoute des octets ou un message, même vides.
+    #[must_use]
+    pub fn bytes(mut self, field: u32, value: &[u8]) -> Self {
+        put_varint(&mut self.0, u64::from(field) << 3 | 2);
+        put_varint(&mut self.0, value.len() as u64);
+        self.0.extend(value);
         self
     }
 
@@ -157,6 +174,12 @@ mod tests {
         assert_eq!(read[2].1.float(), 0.5);
         assert_eq!(read[3].1.text(), "é");
         assert_eq!(read.len(), 4);
+    }
+
+    #[test]
+    fn required_fields_are_written_empty() {
+        let written = Writer::default().required(1, 0_u32).bytes(2, &[]).done();
+        assert_eq!(fields(&written).unwrap(), [(1, Value::Number(0)), (2, Value::Bytes(&[]))]);
     }
 
     #[test]

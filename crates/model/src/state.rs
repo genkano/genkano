@@ -25,6 +25,10 @@ pub enum Capability {
     HeatingMode,
     /// Verrouiller.
     Lock,
+    /// Lancer la lecture et la mettre en pause.
+    Playing,
+    /// Régler le volume du son.
+    Volume,
     /// Savoir si le radiateur chauffe en ce moment.
     Heating,
     /// Détecter un pêne bloqué.
@@ -83,6 +87,10 @@ pub enum State {
     HeatingMode(HeatingMode),
     /// `true` si la serrure est verrouillée.
     Lock(bool),
+    /// `true` si l'appareil joue quelque chose, `false` en pause ou à l'arrêt.
+    Playing(bool),
+    /// Volume du son.
+    Volume(Percent),
     /// `true` si le radiateur chauffe en ce moment.
     Heating(bool),
     /// `true` si le pêne est bloqué entre deux positions.
@@ -121,6 +129,8 @@ impl State {
             Self::TargetTemperature(_) => Capability::TargetTemperature,
             Self::HeatingMode(_) => Capability::HeatingMode,
             Self::Lock(_) => Capability::Lock,
+            Self::Playing(_) => Capability::Playing,
+            Self::Volume(_) => Capability::Volume,
             Self::Heating(_) => Capability::Heating,
             Self::LockJammed(_) => Capability::LockJammed,
             Self::Temperature(_) => Capability::Temperature,

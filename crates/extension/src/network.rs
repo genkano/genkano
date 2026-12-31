@@ -103,7 +103,7 @@ fn local(host: &str) -> bool {
 }
 
 /// Cette adresse n'existe pas sur Internet.
-fn private(ip: IpAddr) -> bool {
+pub(crate) fn private(ip: IpAddr) -> bool {
     let ip = ip.to_canonical();
     let v4 = |ip: Ipv4Addr| {
         let [a, b, ..] = ip.octets();
@@ -155,7 +155,7 @@ impl Resolve for Resolver {
 /// Le même chiffrement que l'interface du serveur. L'autre choix de rustls,
 /// aws-lc, demande un compilateur C et CMake à qui compile Genkano.
 #[expect(deprecated, reason = "rustls déconseille ring, qui n'a pas d'algorithme post-quantique")]
-fn cryptography() -> Arc<CryptoProvider> {
+pub(crate) fn cryptography() -> Arc<CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }
 

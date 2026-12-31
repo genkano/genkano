@@ -23,6 +23,10 @@ pub enum Command {
     SetHeatingMode(HeatingMode),
     /// Verrouille avec `true`, déverrouille avec `false`.
     SetLock(bool),
+    /// Lance la lecture avec `true`, la met en pause avec `false`.
+    SetPlaying(bool),
+    /// Règle le volume du son.
+    SetVolume(Percent),
 }
 
 impl Command {
@@ -37,6 +41,8 @@ impl Command {
             Self::SetTargetTemperature(target) => State::TargetTemperature(target),
             Self::SetHeatingMode(mode) => State::HeatingMode(mode),
             Self::SetLock(locked) => State::Lock(locked),
+            Self::SetPlaying(playing) => State::Playing(playing),
+            Self::SetVolume(level) => State::Volume(level),
         }
     }
 }

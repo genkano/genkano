@@ -66,15 +66,19 @@ fn explained(error: EsphomeError) -> &'static str {
     }
 }
 
+/// Le nom ou l'adresse d'un appareil, tel qu'une personne l'écrit.
+pub(crate) fn host(written: &str) -> Option<String> {
+    let host = written.trim().trim_end_matches('.');
+    let known = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ':');
+    let valid = !host.is_empty() && host.len() <= 253 && host.chars().all(known);
+    valid.then(|| host.to_ascii_lowercase())
+}
+
 impl TryFrom<NewBoard> for EsphomeBoard {
     type Error = BoardRefused;
 
     fn try_from(NewBoard { host, port, key }: NewBoard) -> Result<Self, BoardRefused> {
-        let host = host.trim().trim_end_matches('.');
-        let known = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ':');
-        if host.is_empty() || host.len() > 253 || !host.chars().all(known) {
-            return Err(BoardRefused::InvalidHost);
-        }
+        let host = self::host(&host).ok_or(BoardRefused::InvalidHost)?;
         let port = port.unwrap_or(ESPHOME_PORT);
         if port == 0 {
             return Err(BoardRefused::InvalidHost);
@@ -82,7 +86,7 @@ impl TryFrom<NewBoard> for EsphomeBoard {
         let key = key.trim();
         let key =
             if key.is_empty() { None } else { Some(key.parse::<EsphomeKey>().map_err(|_| BoardRefused::InvalidKey)?) };
-        Ok(Self { host: host.to_ascii_lowercase(), port, key })
+        Ok(Self { host, port, key })
     }
 }
 

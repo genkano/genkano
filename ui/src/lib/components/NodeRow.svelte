@@ -21,6 +21,7 @@
 
 	const PROGRESS = {
 		joining: t('Reconnaissance en cours, garde l’appareil éveillé'),
+		needs_code: t('Attend le code affiché sur son écran'),
 		ready: '',
 		failed: t('Reconnaissance échouée. Retire-le, puis recommence près du coordinateur.'),
 		unsupported: t('Aucune fonction reconnue')
@@ -35,8 +36,13 @@
 
 	const matter = $derived(node.source === 'matter');
 	const esphome = $derived(node.source === 'esphome');
-	const PATHS = { zigbee: 'network', matter: 'matter', esphome: 'esphome' };
-	const path = $derived(`${PATHS[node.source]}/${encodeURIComponent(node.address)}`);
+	/** Relié par une extension du magasin, donc oublié et non réinitialisé. */
+	const linked = $derived(node.source === 'linked');
+	const PATHS = { zigbee: 'network', matter: 'matter', esphome: 'esphome', linked: '' };
+	const path = $derived.by(() => {
+		const root = linked ? `extensions/${node.extension}/peers` : PATHS[node.source];
+		return `${root}/${encodeURIComponent(node.address)}`;
+	});
 	/** La place qu'un appareil Matter garde pour son nom. */
 	const longest = $derived(matter ? 32 : 100);
 	const details = $derived(
@@ -68,6 +74,22 @@
 		return refused;
 	}
 
+	let code = $state('');
+	let asking = $state(false);
+
+	async function pair() {
+		const refused = await request('PUT', `${path}/code`, { code });
+		code = '';
+		return refused;
+	}
+
+	/** L'appareil affiche un nouveau code : l'ancien ne sert plus. */
+	async function askCode() {
+		asking = true;
+		problem = await request('PUT', `${path}/code`, { code: null });
+		asking = false;
+	}
+
 	async function remove() {
 		busy = true;
 		problem = await request('DELETE', stuck ? `${path}?force=true` : path);
@@ -89,8 +111,8 @@
 		</div>
 		{#if mode === 'closed'}
 			<div class="actions">
-				<!-- Un appareil ESPHome garde le nom écrit dans son programme. -->
-				{#if !esphome}
+				<!-- Le nom d'un appareil ESPHome est dans son programme, un autre se choisit à l'ajout. -->
+				{#if !esphome && !linked}
 					<Button
 						variant="outlined"
 						{disabled}
@@ -113,6 +135,33 @@
 	</div>
 
 	{#if node.calls?.length}<ScreenLinks {node} {path} {disabled} />{/if}
+
+	{#if node.progress === 'needs_code' && mode === 'closed'}
+		<div class="code" data-agent-hidden>
+			<Form action={t('Relier')} onsubmit={pair}>
+				<Field
+					label={t('Code affiché sur {name}', { name: node.name })}
+					hint={t('Allume-le s’il n’affiche rien, puis demande un nouveau code.')}
+					autocomplete="off"
+					autocapitalize="characters"
+					spellcheck="false"
+					maxlength={20}
+					bind:value={code}
+				/>
+			</Form>
+			{#if problem}<p role="alert">{problem}</p>{/if}
+			<div>
+				<Button
+					variant="outlined"
+					aria-busy={asking}
+					disabled={disabled || asking}
+					onclick={askCode}
+				>
+					{t('Afficher un nouveau code')}
+				</Button>
+			</div>
+		</div>
+	{/if}
 
 	{#if mode === 'rename'}
 		<Form action={t('Enregistrer le nom')} onsubmit={rename}>
@@ -138,6 +187,14 @@
 				{t(
 					'{problem} {name} quittera la maison, avec sa clé et ce que son écran commande. Pour le reprendre, il faudra l’ajouter de nouveau.',
 					{ problem: problem ?? '', name: node.name }
+				)}
+			{:else if linked}
+				{t(
+					'{problem} {name} quittera la maison. Pour le reprendre, il faudra l’ajouter de nouveau.',
+					{
+						problem: problem ?? '',
+						name: node.name
+					}
 				)}
 			{:else}
 				{t('{name} quittera le réseau Zigbee. Pour le reprendre, il faudra l’ajouter de nouveau.', {
@@ -174,6 +231,11 @@
 	.fresh {
 		background: var(--light);
 		color: var(--on-light);
+	}
+
+	.code {
+		display: grid;
+		gap: var(--space-3);
 	}
 
 	.summary {
