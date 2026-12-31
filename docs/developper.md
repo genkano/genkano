@@ -105,10 +105,12 @@ cargo test -p rusty-home-server --test failures -- --ignored
 
 ## Publier une version
 
-1. Changer la version dans `Cargo.toml`, puis relancer `cargo check` ici et dans `extensions` pour les deux `Cargo.lock`.
-2. Pousser une étiquette `v1.2.3`, égale à cette version.
+1. Changer la version dans `Cargo.toml`, puis relancer `cargo check` ici et dans `extensions` pour les deux `Cargo.lock`. Fusionner dans `main`.
+2. Sur GitHub, lancer le workflow « Publier » sur `main`, avec l'étiquette `v1.2.3`, égale à cette version.
 
-GitHub compile alors et publie les archives, l'image de conteneur et les paquets Debian. Pour changer la version de Zigbee2MQTT, modifier `installer/zigbee2mqtt/package.json`, lancer `npm install --package-lock-only --ignore-scripts` dans ce dossier, puis changer aussi `installer/container/compose.yaml`.
+GitHub compile, puis publie les archives, l'image de conteneur et les paquets Debian, et crée l'étiquette à la fin. Relancer le workflow avec une étiquette qui existe déjà reprend sa publication.
+
+Pour changer la version de Zigbee2MQTT, modifier `installer/zigbee2mqtt/package.json`, lancer `npm install --package-lock-only --ignore-scripts` dans ce dossier, puis changer aussi `installer/container/compose.yaml`.
 
 ## Performance
 
