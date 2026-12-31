@@ -25,7 +25,13 @@ async fn start() -> String {
 async fn start_with(accounts: Option<Arc<Accounts>>) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("ws://{}/api/v1/live", listener.local_addr().unwrap());
-    let api = Api { hub: simulate(Site::default()).unwrap(), accounts, backups: None, encrypted: false };
+    let api = Api {
+        hub: simulate(Site::default()).unwrap(),
+        accounts,
+        backups: None,
+        updates: Arc::default(),
+        encrypted: false,
+    };
     let app = router(api, Path::new("absent")).into_make_service_with_connect_info::<SocketAddr>();
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     url
@@ -70,6 +76,9 @@ async fn accounts_protect_the_home() {
         ("PUT", "extensions/essai", &bob),
         ("DELETE", "extensions/essai", &bob),
         ("GET", "backups", &bob),
+        ("GET", "updates", &bob),
+        ("GET", "updates/published", &bob),
+        ("POST", "updates", &json!({"wanted": "rollback"})),
         ("POST", "backups", &bob),
         ("POST", "backups/import", &bob),
         ("GET", "backups/20261230-030000-manual", &bob),

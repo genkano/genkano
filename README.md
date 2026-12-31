@@ -22,6 +22,7 @@ L'installateur ajoute les dépendances absentes, compile Rusty Home, trouve la c
 | Commande | Effet |
 | --- | --- |
 | `rusty-homectl update` | Prend la dernière version. Si elle ne répond pas, remet la précédente avec ses données |
+| `rusty-homectl rollback` | Revient à la version d'avant la dernière mise à jour |
 | `rusty-homectl status` | Version, services et adresse |
 | `rusty-homectl logs rusty-home-zigbee` | Derniers messages d'un service |
 | `rusty-homectl coordinator` | Choisit la clé Zigbee branchée après l'installation |
@@ -123,6 +124,10 @@ La connexion est alors chiffrée avec un certificat créé une seule fois à cô
 La température, l'humidité et la consommation sont relevées toutes les 10 secondes et résumées toutes les 5 minutes : minimum, moyenne et maximum. Après 31 jours, une ligne par heure suffit, et tout s'efface après 2 ans. Une coupure perd 5 minutes de mesures au plus.
 
 L'écran « Apparence » change le thème de toute la maison : la teinte des fonds, son intensité, la couleur des pièces allumées et la forme des coins. Un administrateur essaie sur son écran, puis enregistre pour tous. Les textes restent lisibles dans chaque thème, un test le vérifie. Le choix du jour ou de la nuit appartient à chaque écran.
+
+L'écran « Mises à jour », réservé aux administrateurs, signale une nouvelle version, l'installe et montre chaque étape. Pour le savoir, Rusty Home demande une fois par jour à GitHub le numéro de la dernière version, sans rien envoyer sur la maison. La version d'avant reste gardée : l'écran ou `rusty-homectl rollback` y revient. Si elle ne lit pas les données actuelles, la maison redevient celle d'avant la mise à jour, et l'état quitté reste copié sur la machine. L'installation par un bouton demande `rusty-homectl` et systemd ; ailleurs, l'écran signale la nouvelle version et rappelle la commande.
+
+Avec Docker ou le paquet Debian, une copie est aussi faite avant chaque changement de format des données. Pour revenir en arrière, remettre l'ancienne image ou l'ancien paquet, puis restaurer la copie dont le nom finit par `-update.db` si l'ancienne version refuse les données.
 
 Une tablette fixée au mur a son propre mode, dans « Apparence », sur cette tablette seulement : un accueil sans menu avec l'heure, le plan ou un tableau, et les scènes. Sans geste, elle passe au noir et ne montre que l'heure, qui se déplace pour ne pas marquer l'écran. Le premier appui la réveille sans rien commander, et une alarme de fumée, de gaz ou d'eau la réveille aussi. Elle garde l'écran allumé si le navigateur le permet, ce qui demande une connexion chiffrée, et recharge l'interface après une mise à jour du serveur. Chacun peut la toucher : la connecter avec un compte de membre. Si le navigateur accepte le certificat du serveur, Rusty Home peut aussi s'ajouter à l'écran d'accueil d'un téléphone ou d'une tablette.
 

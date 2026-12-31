@@ -29,6 +29,7 @@ USAGE="Usage : rusty-homectl COMMANDE [options]   (ou sh installer/install.sh CO
   install                installe Rusty Home, ou applique de nouveaux réglages
   check                  montre ce qui est présent et ce qui manque, sans rien changer
   update                 passe à la dernière version, et revient en arrière si elle ne démarre pas
+  rollback               revient à la version d'avant la dernière mise à jour
   status                 version, services et adresse
   code                   code qui crée le premier compte
   logs [SERVICE]         derniers messages (rusty-home, rusty-home-mqtt ou rusty-home-zigbee)
@@ -99,6 +100,7 @@ detect_system() {
     esac
     SETTINGS=$ETC/install.conf
     BACKUPS=$VAR/sauvegardes
+    UPDATES=$VAR/mises-a-jour
     SYSFS=${RUSTY_HOME_SYSFS:-/sys}
     MQTT_CONFIG=$ETC
 }
@@ -204,6 +206,46 @@ service_file() {
         openrc) echo "/etc/init.d/$1" ;;
         launchd) echo "/Library/LaunchDaemons/home.$1.plist" ;;
     esac
+}
+
+# Un administrateur demande une mise à jour dans l'interface. Le serveur n'a pas
+# le droit de se remplacer : systemd surveille sa demande et la traite en root.
+watches_updates() { [ "$INIT" = systemd ] && [ "$MODE" != simulation ]; }
+
+write_update_watch() {
+    if ! watches_updates; then
+        remove_update_watch
+        return
+    fi
+    mkdir -p "$UPDATES/request"
+    chown "$SERVER_USER" "$UPDATES/request"
+    chmod 700 "$UPDATES/request"
+    cat >/etc/systemd/system/rusty-home-update.service <<EOF
+[Unit]
+Description=Mise à jour de Rusty Home demandée dans l'interface
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh $CONTROL requested
+EOF
+    cat >/etc/systemd/system/rusty-home-update.path <<EOF
+[Unit]
+Description=Demandes de mise à jour de Rusty Home
+
+[Path]
+PathExists=$UPDATES/request/wanted
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    systemctl daemon-reload
+}
+
+remove_update_watch() {
+    [ "$INIT" = systemd ] && [ -f /etc/systemd/system/rusty-home-update.path ] || return 0
+    systemctl disable --quiet --now rusty-home-update.path
+    rm -f /etc/systemd/system/rusty-home-update.path /etc/systemd/system/rusty-home-update.service
+    systemctl daemon-reload
 }
 
 service_known() { [ -f "$(service_file "$1")" ]; }
@@ -881,7 +923,10 @@ write_configuration() {
         rc-service syslog start
     fi
     write_server_script
-    write_service rusty-home "Rusty Home" "$SERVER_USER" "$VAR/serveur" "${ZIGBEE_AFTER:-}" "$VAR/copies"
+    write_update_watch
+    writable=$VAR/copies
+    ! watches_updates || writable="$writable $UPDATES/request"
+    write_service rusty-home "Rusty Home" "$SERVER_USER" "$VAR/serveur" "${ZIGBEE_AFTER:-}" "$writable"
     if [ "$MODE" = zigbee ]; then
         write_mqtt
         write_zigbee
@@ -906,6 +951,7 @@ write_server_script() {
     esac
     [ "$MODE" = simulation ] ||
         set -- "$@" --data "$VAR/serveur/rusty-home.db" --backups "$VAR/copies" --code-file "$VAR/serveur/code"
+    ! watches_updates || set -- "$@" --updates "$UPDATES"
     file=$ETC/rusty-home.sh
     (
         umask 077
@@ -1152,10 +1198,38 @@ remove_unused_services() {
     fi
 }
 
+# Le format des données, écrit par SQLite au début du fichier.
+data_format() { od -An -tu1 -j60 -N4 "$1/rusty-home.db" 2>/dev/null | tr -d ' '; }
+
+# Retient la version d'avant, sauf si seuls les réglages ont changé.
+remember_previous() {
+    if [ -n "$PREVIOUS" ] && [ "$(cat "$PREVIOUS/VERSION")" != "$VERSION" ]; then
+        forget_previous
+        # Cette copie ne suit pas les autres : elle dure autant que cette version.
+        if ! cp -Rp "$COPY" "$BACKUPS/avant-mise-a-jour"; then
+            note "pas de place pour garder la version précédente"
+            forget_previous
+            return
+        fi
+        ln -sfn "$PREVIOUS" "$OPT/previous"
+        restores=0
+        [ "$(data_format "$COPY/serveur")" = "$(data_format "$VAR/serveur")" ] || restores=1
+        mkdir -p "$UPDATES"
+        printf 'version=%s\nrestores=%s\n' "$(cat "$PREVIOUS/VERSION")" "$restores" >"$UPDATES/previous"
+        chmod 644 "$UPDATES/previous"
+    fi
+}
+
+forget_previous() {
+    rm -f "$OPT/previous" "$UPDATES/previous"
+    rm -rf "$BACKUPS/avant-mise-a-jour"
+}
+
 # Garde la version précédente et les dernières sauvegardes.
 prune() {
     for version in "$OPT"/versions/*; do
-        [ "$version" = "$NEW" ] || [ "$version" = "$PREVIOUS" ] || rm -rf "$version"
+        [ "$version" = "$NEW" ] || [ "$version" = "$PREVIOUS" ] ||
+            [ "$version" = "$(readlink "$OPT/previous" 2>/dev/null)" ] || rm -rf "$version"
     done
     for folder in "$OPT"/zigbee2mqtt/* "$OPT"/node/*; do
         [ -e "$folder" ] || continue
@@ -1169,8 +1243,8 @@ prune() {
     done
     # Les noms sont des dates : l'ordre alphabétique est celui du temps.
     count=0
-    for copy in "$BACKUPS"/*; do [ ! -d "$copy" ] || count=$((count + 1)); done
-    for copy in "$BACKUPS"/*; do
+    for copy in "$BACKUPS"/[0-9]*; do [ ! -d "$copy" ] || count=$((count + 1)); done
+    for copy in "$BACKUPS"/[0-9]*; do
         [ "$count" -gt "$KEPT_BACKUPS" ] || break
         rm -rf "$copy"
         count=$((count - 1))
@@ -1220,6 +1294,7 @@ cmd_install() {
         esac
     fi
     step "Préparation de Rusty Home"
+    advance prepare
     obtain_package
     create_user "$SERVER_USER"
     [ "$MODE" != zigbee ] || create_user "$ZIGBEE_USER"
@@ -1245,12 +1320,16 @@ cmd_install() {
         service_stop rusty-home-zigbee
         service_stop rusty-home-mqtt
     fi
+    advance backup
     [ -z "$PREVIOUS" ] || save_copy || roll_back "la sauvegarde a échoué"
+    advance restart
     switch_to "$NEW"
     remove_unused_services
     if ! { start_all && wait_healthy; }; then roll_back "la nouvelle version ne répond pas"; fi
     mkdir -p "$(dirname "$CONTROL")"
     ln -sf "$OPT/current/install.sh" "$CONTROL"
+    [ ! -f /etc/systemd/system/rusty-home-update.path ] || systemctl enable --quiet --now rusty-home-update.path
+    remember_previous
     prune
     ok "Rusty Home répond"
     if [ "$MODE" = zigbee ] && [ -n "$COORDINATOR" ] && [ -n "$RESTART_ZIGBEE" ]; then explain_zigbee "$line_before"; fi
@@ -1313,9 +1392,79 @@ cmd_update() {
         say "Rusty Home est à jour : $RELEASE"
         return
     fi
+    advance download
     fetch_release
     sh "$PACKAGE/install.sh" install --yes --package "$PACKAGE"
 }
+
+# La version d'avant s'installe elle-même : elle seule connaît ses réglages.
+cmd_rollback() {
+    installed "$@"
+    older=$(readlink "$OPT/previous" 2>/dev/null || true)
+    [ -n "$older" ] && [ -d "$older" ] || die "aucune version précédente n'est gardée"
+    current=$(readlink "$OPT/current")
+    kept=$BACKUPS/avant-mise-a-jour
+    question="Revenir à Rusty Home $(cat "$older/VERSION") ?"
+    restores=
+    if grep -q '^restores=1' "$UPDATES/previous" 2>/dev/null; then
+        [ -f "$kept/serveur/rusty-home.db" ] || die "la copie faite avant la mise à jour a disparu : $kept"
+        restores=1
+        question="$question Elle ne lit pas les données actuelles : la maison redeviendra celle d'avant la mise à jour."
+    fi
+    confirm "$question"
+    COPY=
+    if [ -n "$restores" ]; then
+        # La maison actuelle reste à côté, pour la retrouver avec la version récente.
+        PREVIOUS=$current
+        RESTART_ZIGBEE=
+        service_stop rusty-home
+        save_copy || { service_start rusty-home; die "la sauvegarde a échoué, rien n'a changé"; }
+        rm -rf "${VAR:?}/serveur"
+        cp -Rp "$kept/serveur" "$VAR/serveur"
+    fi
+    if ! sh "$older/install.sh" install --yes --package "$older"; then
+        if [ -n "$restores" ]; then
+            service_stop rusty-home
+            restore_copy
+            service_start rusty-home
+        fi
+        die "la version précédente ne démarre pas. Rusty Home $(installed_version) est resté en place."
+    fi
+    # Une version d'avant les demandes de l'interface ne les surveille pas.
+    grep -q write_update_watch "$OPT/current/install.sh" 2>/dev/null || remove_update_watch
+    forget_previous
+    [ -z "$COPY" ] || note "la maison d'avant ce retour est gardée dans $COPY"
+}
+
+# Traite la demande déposée par le serveur. Il peut écrire n'importe quoi dans
+# ce dossier : un seul mot est lu, et rien d'autre n'en est cru.
+cmd_requested() {
+    installed
+    asked=$UPDATES/request/wanted
+    wanted=
+    if [ -f "$asked" ] && [ ! -L "$asked" ]; then wanted=$(head -c 20 "$asked" | tr -cd '[:lower:]'); fi
+    rm -rf "$asked"
+    case $wanted in
+        update | rollback) ;;
+        *) die "demande inconnue" ;;
+    esac
+    export UPDATE_REQUEST="$wanted"
+    tell_updates running
+    if sh "$OPT/current/install.sh" "$wanted" --yes; then tell_updates "done"; else
+        tell_updates failed
+        exit 1
+    fi
+}
+
+# tell_updates ÉTAT [ÉTAPE] : ce que l'interface montre.
+tell_updates() {
+    printf 'wanted=%s\nstate=%s\nstep=%s\n' "$UPDATE_REQUEST" "$1" "${2:-}" >"$UPDATES/status.nouveau"
+    chmod 644 "$UPDATES/status.nouveau"
+    mv "$UPDATES/status.nouveau" "$UPDATES/status"
+}
+
+# L'étape en cours, si l'interface a demandé ce travail.
+advance() { [ -z "${UPDATE_REQUEST:-}" ] || tell_updates running "$1"; }
 
 exec_installer() {
     unpack "$1"
@@ -1439,9 +1588,10 @@ cmd_uninstall() {
     else
         confirm "Retirer Rusty Home ? Les données restent dans $VAR."
     fi
+    remove_update_watch
     for service in rusty-home rusty-home-zigbee rusty-home-mqtt; do service_remove "$service"; done
     rm -rf "$OPT"
-    rm -f "$CONTROL"
+    rm -f "$CONTROL" "$UPDATES/previous" "$UPDATES/status"
     if [ -n "$PURGE" ]; then
         rm -rf "$VAR" "$ETC"
         rm -f /etc/mosquitto/rusty-home.conf /etc/mosquitto/rusty-home.passwd
@@ -1475,7 +1625,7 @@ main() {
     case $command in
         help | --help) say "$USAGE"; return ;;
         check) ;;
-        install | update | status | code | logs | start | stop | restart | coordinator | uninstall)
+        install | update | rollback | requested | status | code | logs | start | stop | restart | coordinator | uninstall)
             need_root "$command" "$@"
             ;;
         *) die "commande inconnue : $command (« help » les liste)" ;;
@@ -1483,7 +1633,7 @@ main() {
     YES=
     detect_system
     case $command in
-        install | update)
+        install | update | rollback)
             # /tmp est parfois en mémoire, ou interdit aux programmes.
             mkdir -p "$OPT"
             WORK=$(mktemp -d "$OPT/travail.XXXXXX")
@@ -1497,6 +1647,8 @@ main() {
         install) cmd_install "$@" ;;
         check) cmd_check "$@" ;;
         update) cmd_update "$@" ;;
+        rollback) cmd_rollback "$@" ;;
+        requested) cmd_requested ;;
         status) cmd_status ;;
         code)
             installed

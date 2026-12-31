@@ -31,6 +31,7 @@ use crate::extensions::ExtensionRefused;
 use crate::history::{Period, now_s, recorded};
 use crate::hub::{Hub, PlanRefused, Source, alive, rejected};
 use crate::store::{Store, StoreError};
+use crate::updates::{UpdateError, Updates, Wanted as WantedVersion};
 
 const COOKIE: &str = "rusty_home_session";
 /// La durée la plus longue que les navigateurs acceptent : 400 jours. Le serveur
@@ -69,6 +70,8 @@ pub struct Api {
     pub accounts: Option<Arc<Accounts>>,
     /// Les copies de la maison. Une maison simulée n'en a pas.
     pub backups: Option<Arc<Backups>>,
+    /// Les mises à jour de Rusty Home.
+    pub updates: Arc<Updates>,
     /// La connexion est chiffrée.
     pub encrypted: bool,
 }
@@ -103,6 +106,8 @@ pub fn router(api: Api, interface: &Path) -> Router {
         .route("/backups/import", post(import_backup))
         .route("/backups/{id}", get(download_backup).delete(remove_backup))
         .route("/backups/{id}/restore", post(restore_backup))
+        .route("/updates", get(installed_version).post(change_version))
+        .route("/updates/published", get(published_version))
         .route("/place", get(get_place).put(set_place))
         .route("/theme", put(set_theme))
         .route("/presence", get(get_presence).put(set_presence))
@@ -226,6 +231,20 @@ impl From<BackupError> for Refused {
             BackupError::Incomplete => StatusCode::BAD_REQUEST,
             BackupError::File(_) | BackupError::Store(_) | BackupError::Interrupted => {
                 tracing::error!(?error, "copie impossible");
+                StatusCode::INTERNAL_SERVER_ERROR
+            }
+        };
+        Self(status, error.to_string())
+    }
+}
+
+impl From<UpdateError> for Refused {
+    fn from(error: UpdateError) -> Self {
+        let status = match &error {
+            UpdateError::Unreachable | UpdateError::Unreadable => StatusCode::BAD_GATEWAY,
+            UpdateError::Manual | UpdateError::Running | UpdateError::NoPrevious => StatusCode::CONFLICT,
+            UpdateError::File(_) => {
+                tracing::error!(%error, "demande de mise à jour impossible");
                 StatusCode::INTERNAL_SERVER_ERROR
             }
         };
@@ -796,6 +815,33 @@ async fn restore_backup(
 ) -> Result<StatusCode, Refused> {
     let backups = api.backups(&headers).await?;
     backups.restore(backup(&id)?).await?;
+    Ok(StatusCode::ACCEPTED)
+}
+
+async fn installed_version(State(api): State<Api>, headers: HeaderMap) -> Result<Response, Refused> {
+    api.visitor(&headers).await?.admin()?;
+    Ok(json(&api.updates.installed()))
+}
+
+async fn published_version(State(api): State<Api>, headers: HeaderMap) -> Result<Response, Refused> {
+    api.visitor(&headers).await?.admin()?;
+    Ok(json(&api.updates.published().await?))
+}
+
+#[derive(Deserialize)]
+struct VersionChange {
+    wanted: WantedVersion,
+}
+
+/// Rusty Home s'arrête et redémarre un peu après cette réponse.
+async fn change_version(State(api): State<Api>, headers: HeaderMap, body: Bytes) -> Result<StatusCode, Refused> {
+    api.visitor(&headers).await?.admin()?;
+    // Une maison simulée est ouverte à tous : personne n'y change le programme.
+    if api.accounts.is_none() {
+        return Err(UpdateError::Manual.into());
+    }
+    let VersionChange { wanted } = read(&body)?;
+    api.updates.ask(wanted)?;
     Ok(StatusCode::ACCEPTED)
 }
 

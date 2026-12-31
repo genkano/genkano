@@ -863,5 +863,52 @@ export const en = {
 	Couleurs: 'Colors',
 	Typographie: 'Typography',
 	Espacements: 'Spacing',
-	Commandes: 'Controls'
+	Commandes: 'Controls',
+
+	// Mises à jour
+	'Mises à jour': 'Updates',
+	'nouvelle version': 'new version',
+	'Juste avant une mise à jour': 'Just before an update',
+	'Télécharger la nouvelle version': 'Download the new version',
+	'Préparer la nouvelle version': 'Prepare the new version',
+	'Copier la maison': 'Back up the home',
+	'Redémarrer Rusty Home': 'Restart Rusty Home',
+	'Rusty Home n’a pas pu joindre GitHub. Vérifie sa connexion à Internet.':
+		'Rusty Home could not reach GitHub. Check its Internet connection.',
+	'La maison simulée ne se met pas à jour d’ici.':
+		'The simulated home cannot be updated from here.',
+	'Seul un administrateur peut mettre Rusty Home à jour.':
+		'Only an administrator can update Rusty Home.',
+	'La version de Rusty Home n’a pas pu être lue.': 'The version of Rusty Home could not be read.',
+	Avancement: 'Progress',
+	'Retour à la version d’avant': 'Going back to the previous version',
+	'Mise à jour en cours': 'Update in progress',
+	'Rusty Home redémarre. Cette page revient toute seule.':
+		'Rusty Home is restarting. This page will come back on its own.',
+	'La maison reste en marche jusqu’au redémarrage. Si la nouvelle version ne démarre pas, l’ancienne revient avec ses données.':
+		'The home keeps running until the restart. If the new version does not start, the old one comes back with its data.',
+	'Version installée': 'Installed version',
+	'Le changement de version a échoué. Rusty Home {version} est toujours en marche.':
+		'The version change failed. Rusty Home {version} is still running.',
+	'Rusty Home {version} est disponible.': 'Rusty Home {version} is available.',
+	'Ce qui change': 'What changes',
+	'C’est la dernière version.': 'This is the latest version.',
+	'Rusty Home cherche une nouvelle version une fois par jour sur GitHub.':
+		'Rusty Home looks for a new version on GitHub once a day.',
+	'Cette installation se met à jour depuis sa machine : « sudo rusty-homectl update », la nouvelle image avec Docker, ou le nouveau paquet sous Debian.':
+		'This installation is updated from its machine: “sudo rusty-homectl update”, the new image with Docker, or the new package on Debian.',
+	'La maison est d’abord copiée, puis Rusty Home redémarre. L’interface et les automatisations s’arrêtent quelques secondes.':
+		'The home is backed up first, then Rusty Home restarts. The interface and automations stop for a few seconds.',
+	'Installer Rusty Home {version} et redémarrer.': 'Install Rusty Home {version} and restart.',
+	'Installer et redémarrer': 'Install and restart',
+	'Mettre à jour': 'Update',
+	'Chercher maintenant': 'Search now',
+	'Version d’avant': 'Previous version',
+	'Rusty Home {version} est gardé, au cas où la nouvelle version ne convient pas.':
+		'Rusty Home {version} is kept, in case the new version does not suit you.',
+	'Il ne lit pas les données actuelles : la maison redeviendra celle d’avant la mise à jour. L’état actuel reste copié sur la machine.':
+		'It cannot read the current data: the home will go back to what it was before the update. The current state stays backed up on the machine.',
+	'Revenir à Rusty Home {version} et redémarrer.': 'Go back to Rusty Home {version} and restart.',
+	'Revenir et redémarrer': 'Go back and restart',
+	'Revenir à la version {version}': 'Go back to version {version}'
 } as const;

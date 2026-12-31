@@ -22,7 +22,7 @@ const ERRORS = /#\[error\(\s*"([^"]+)"/g;
 const SENTENCES = /"([A-ZÉ][^"\n]* [^"\n]*\.)"/g;
 
 const SOURCES: [string, RegExp][] = [
-	...['accounts', 'automations', 'backups', 'boards', 'extensions', 'store'].map(
+	...['accounts', 'automations', 'backups', 'boards', 'extensions', 'store', 'updates'].map(
 		(name): [string, RegExp] => [`crates/server/src/${name}.rs`, ERRORS]
 	),
 	['crates/server/src/api.rs', SENTENCES],
