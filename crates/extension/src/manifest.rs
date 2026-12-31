@@ -19,6 +19,7 @@ const MAX_TITLE: usize = 20;
 const MAX_PORTS: usize = 4;
 /// La règle est de quinze caractères, mais Android TV en utilise seize.
 const MAX_SERVICE: usize = 30;
+const MAX_MAKER: usize = 30;
 /// La section du programme qui contient sa fiche, en JSON.
 const SECTION: &str = "genkano:manifest";
 
@@ -98,6 +99,21 @@ pub struct Local {
     service: String,
     ports: BTreeSet<u16>,
     identity: bool,
+    // Ce qui suit n'est écrit que s'il est demandé : une version plus ancienne
+    // relit ainsi les accords donnés aux autres extensions.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    maker: Option<String>,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    clear: BTreeSet<u16>,
+    #[serde(skip_serializing_if = "is_false")]
+    wake: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    consent: bool,
+}
+
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde donne une référence")]
+fn is_false(value: &bool) -> bool {
+    !value
 }
 
 #[derive(Deserialize)]
@@ -107,19 +123,33 @@ struct RawLocal {
     ports: BTreeSet<u16>,
     #[serde(default)]
     identity: bool,
+    #[serde(default)]
+    maker: Option<String>,
+    #[serde(default)]
+    clear: BTreeSet<u16>,
+    #[serde(default)]
+    wake: bool,
+    #[serde(default)]
+    consent: bool,
 }
 
 impl TryFrom<RawLocal> for Local {
     type Error = InvalidManifest;
 
-    fn try_from(RawLocal { service, ports, identity }: RawLocal) -> Result<Self, InvalidManifest> {
+    fn try_from(raw: RawLocal) -> Result<Self, InvalidManifest> {
+        let RawLocal { service, ports, identity, maker, clear, wake, consent } = raw;
         let known = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
         let name = service.strip_prefix('_').and_then(|rest| rest.strip_suffix("._tcp"));
         let named = name.is_some_and(|name| (1..=MAX_SERVICE).contains(&name.len()) && name.chars().all(known));
-        if !named || ports.is_empty() || ports.len() > MAX_PORTS || ports.contains(&0) {
+        let made = maker.as_ref().is_none_or(|maker| {
+            (1..=MAX_MAKER).contains(&maker.len()) && maker.chars().all(|c| c.is_ascii_alphanumeric())
+        });
+        let all = ports.len() + clear.len();
+        let usable = !ports.is_empty() && all <= MAX_PORTS && ports.is_disjoint(&clear);
+        if !named || !made || !usable || ports.contains(&0) || clear.contains(&0) {
             return Err(InvalidManifest::Local);
         }
-        Ok(Self { service, ports, identity })
+        Ok(Self { service, ports, identity, maker, clear, wake, consent })
     }
 }
 
@@ -129,9 +159,35 @@ impl Local {
         &self.service
     }
 
-    /// Les seuls ports où leur parler.
+    /// Les seuls ports où leur parler, en TLS.
     pub fn ports(&self) -> &BTreeSet<u16> {
         &self.ports
+    }
+
+    /// Les seuls ports où leur parler sans chiffrement.
+    pub fn clear(&self) -> &BTreeSet<u16> {
+        &self.clear
+    }
+
+    /// Ce port est permis, avec ou sans chiffrement.
+    pub fn reaches(&self, port: u16) -> bool {
+        self.ports.contains(&port) || self.clear.contains(&port)
+    }
+
+    /// Le début du nom du fabricant, quand d'autres appareils s'annoncent sous le
+    /// même nom. Le port annoncé n'est alors pas un des leurs.
+    pub fn maker(&self) -> Option<&str> {
+        self.maker.as_deref()
+    }
+
+    /// L'extension peut réveiller un appareil en veille.
+    pub fn wake(&self) -> bool {
+        self.wake
+    }
+
+    /// L'appareil demande un accord sur son écran, au lieu d'afficher un code.
+    pub fn consent(&self) -> bool {
+        self.consent
     }
 
     /// L'extension leur montre un certificat, toujours le même.
@@ -568,6 +624,9 @@ mod tests {
             (r#""read":["temperature"]"#, r#""local":{"service":"_a._tcp","ports":[0]}"#),
             (r#""read":["temperature"]"#, r#""local":{"service":"_a._tcp","ports":[1,2,3,4,5]}"#),
             (r#""read":["temperature"]"#, r#""local":{"service":"_a._tcp.local","ports":[80]}"#),
+            (r#""read":["temperature"]"#, r#""local":{"service":"_a._tcp","ports":[80],"clear":[80]}"#),
+            (r#""read":["temperature"]"#, r#""local":{"service":"_a._tcp","ports":[1,2],"clear":[3,4,5]}"#),
+            (r#""read":["temperature"]"#, r#""local":{"service":"_a._tcp","ports":[80],"maker":"a b"}"#),
             (r#""temperature""#, r#""everything""#),
             (r#""permissions""#, r#""screens":[{"id":"a","title":"A"},{"id":"a","title":"B"}],"permissions""#),
             (r#""permissions""#, r#""screens":[{"id":"a","title":"Un titre bien trop long"}],"permissions""#),

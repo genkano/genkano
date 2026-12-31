@@ -105,6 +105,7 @@
 				{#key linking.extension}
 					<PeerForm
 						extension={linking.extension}
+						consent={linking.consent}
 						name={linking.name}
 						onstart={() => (known = present())}
 						onclose={() => (pairing = undefined)}

@@ -528,8 +528,9 @@ interface esphome {
 
 /// Les appareils du réseau de la maison, avec la permission `local`. Un
 /// administrateur les ajoute un par un. Genkano garde leurs adresses, et ouvre
-/// des connexions chiffrées (TLS) vers les seuls ports acceptés. Il ne vérifie pas
-/// qui répond : ces appareils signent eux-mêmes leur certificat.
+/// des connexions vers les seuls ports acceptés, chiffrées (TLS) sauf ceux que la
+/// fiche range dans `clear`. Il ne vérifie pas qui répond : ces appareils signent
+/// eux-mêmes leur certificat.
 interface peers {
     use types.{peer-line};
 
@@ -550,6 +551,10 @@ interface peers {
     send: func(line: peer-line, data: list<u8>) -> result<_, refusal>;
     /// Ferme une connexion. Aucun évènement ne suit.
     close: func(line: peer-line);
+    /// Réveille un appareil en veille, si la fiche le demande. `hardware` est
+    /// l'adresse matérielle de sa carte réseau, en 6 octets. Rien ne dit s'il a
+    /// entendu.
+    wake: func(peer: string, hardware: list<u8>) -> result<_, refusal>;
     /// Le certificat que l'extension montre aux appareils, en DER. Genkano garde
     /// sa clé. Vide si la fiche n'en demande pas.
     identity: func() -> list<u8>;

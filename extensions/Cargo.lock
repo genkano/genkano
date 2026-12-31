@@ -230,6 +230,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "genkano-samsung-tv"
+version = "0.3.1"
+dependencies = [
+ "genkano-link",
+ "genkano-model",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "genkano-zigbee"
 version = "0.3.1"
 dependencies = [
@@ -441,6 +451,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001"
 dependencies = [
  "proc-macro2",
+]
+
+[[package]]
+name = "samsung-tv"
+version = "0.1.0"
+dependencies = [
+ "genkano-kit",
+ "genkano-link",
+ "genkano-samsung-tv",
 ]
 
 [[package]]

@@ -10,12 +10,14 @@
 		/** L'extension qui relie ces appareils, et son nom. */
 		extension: string;
 		name: string;
+		/** Ces appareils demandent un accord sur leur écran. */
+		consent: boolean;
 		/** L'ajout commence : ce qui est déjà là n'est pas nouveau. */
 		onstart: () => void;
 		onclose: () => void;
 	}
 
-	let { extension, name, onstart, onclose }: Props = $props();
+	let { extension, name, consent, onstart, onclose }: Props = $props();
 
 	let host = $state('');
 	/** Vide, l'appareil porte le nom de son adresse. */
@@ -52,7 +54,10 @@
 </script>
 
 <h2>{t('Ajoute un appareil {name}', { name })}</h2>
-<p>{t('Il doit être allumé et sur le réseau de la maison.')}</p>
+<p>
+	{t('Il doit être allumé et sur le réseau de la maison.')}
+	{#if consent}{t('Il demandera ensuite ton accord sur son écran.')}{/if}
+</p>
 <div>
 	<Button variant="outlined" aria-busy={searching} disabled={searching} onclick={search}>
 		{searching ? t('Recherche en cours') : t('Chercher sur le réseau')}

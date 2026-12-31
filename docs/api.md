@@ -86,7 +86,7 @@ Son avancement revient dans `command_updated` : `requested`, `sent`, puis `confi
 | `PUT esphome/{adresse}/links` | Choisir l'appareil qui répond à un nom demandé par un écran : `{"name": "light.salon", "device": "salon.plafonnier"}`, ou `null` pour aucun | administrateur |
 | `GET extensions/{extension}/peers/found` | Chercher pendant 4 secondes les appareils qu'une extension sait relier : `[{"name", "model", "host", "added"}]` | administrateur |
 | `POST extensions/{extension}/peers` | Relier un de ces appareils : `{"host": "192.168.1.40", "name": "Télé du salon"}`, le nom facultatif. La réponse donne son adresse : `{"address", "name"}` | administrateur |
-| `PUT extensions/{extension}/peers/{adresse}/code` | Donner le code affiché par l'appareil : `{"code": "4AB3F1"}`, ou `null` pour qu'il en affiche un nouveau | administrateur |
+| `PUT extensions/{extension}/peers/{adresse}/code` | Donner le code affiché par l'appareil : `{"code": "4AB3F1"}`, ou `null` pour qu'il affiche un nouveau code, ou une nouvelle demande d'accord | administrateur |
 | `DELETE extensions/{extension}/peers/{adresse}` | Oublier l'appareil | administrateur |
 | `GET history?device=…&capability=…&period=…` | Une courbe de `temperature`, `humidity` ou `consumption`, sur `day`, `week` ou `month` | membre |
 | `GET place`, `PUT place` | Le lieu : `{"latitude": 48.86, "longitude": 2.35, "time_zone": "Europe/Paris"}` | lire : membre, changer : administrateur |

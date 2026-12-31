@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use axum::extract::ws::Utf8Bytes;
 use genkano_automation::{Automation, AutomationId, Known, News, Origin, Pending, Place, Scene, SceneId, Surroundings};
 use genkano_extension::ExtensionId;
-use genkano_link::{Network, Node, Update};
+use genkano_link::{Network, Node, Progress, Update};
 use genkano_model::{
     Command, CommandId, CommandStatus, Device, DeviceId, DeviceStates, Event, EventKind, Home, Plan, State, Theme,
 };
@@ -129,6 +129,7 @@ struct EsphomeView<'a> {
 /// Une extension qui relie des appareils du réseau, et ces appareils.
 struct Linked {
     name: String,
+    consent: bool,
     nodes: Vec<Node>,
 }
 
@@ -137,11 +138,17 @@ struct Linked {
 struct LinkedView<'a> {
     extension: &'a ExtensionId,
     name: &'a str,
+    /// Ces appareils demandent un accord sur leur écran, au lieu d'un code.
+    consent: bool,
     nodes: &'a [Node],
 }
 
 fn linked_views(linked: &BTreeMap<ExtensionId, Linked>) -> Vec<LinkedView<'_>> {
-    linked.iter().map(|(extension, Linked { name, nodes })| LinkedView { extension, name, nodes }).collect()
+    let mut views = Vec::new();
+    for (extension, Linked { name, consent, nodes }) in linked {
+        views.push(LinkedView { extension, name, consent: *consent, nodes });
+    }
+    views
 }
 
 impl<'a> From<&'a Network> for EsphomeView<'a> {
@@ -476,11 +483,26 @@ impl Hub {
         let _ = self.messages.send(message);
     }
 
-    /// Une extension commence à relier des appareils du réseau, ou s'arrête.
-    pub(crate) fn link(&self, id: &ExtensionId, name: Option<String>) {
+    /// Un appareil ajouté à la main vient d'être relié.
+    pub(crate) fn joins(&self, source: &Source, network: &Network) -> bool {
+        let Source::Extension(id) = source else { return false };
+        let world = self.world();
+        let Some(linked) = world.linked.get(id) else { return false };
+        let ready = |nodes: &[Node], address: &str| {
+            nodes.iter().any(|node| node.address == address && node.progress == Progress::Ready)
+        };
+        let mut joined = network.nodes.iter().filter(|node| node.progress == Progress::Ready);
+        joined.any(|node| !ready(&linked.nodes, &node.address))
+    }
+
+    /// Une extension commence à relier des appareils du réseau, ou s'arrête. Son
+    /// nom vient avec la façon de les relier : par un accord à l'écran, ou non.
+    pub(crate) fn link(&self, id: &ExtensionId, running: Option<(String, bool)>) {
         let mut world = self.world();
-        match name {
-            Some(name) => drop(world.linked.insert(id.clone(), Linked { name, nodes: Vec::new() })),
+        match running {
+            Some((name, consent)) => {
+                world.linked.insert(id.clone(), Linked { name, consent, nodes: Vec::new() });
+            }
             None if world.linked.remove(id).is_none() => return,
             None => {}
         }

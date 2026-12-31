@@ -93,8 +93,15 @@ describe('état en direct', () => {
 		expect(reachable(live)).toBe(true);
 		expect(membersOf(live).at(-1)?.key).toBe('esphome/1');
 		// Une extension relie un appareil qui porte le même numéro.
-		apply(live, { type: 'linked', linked: [{ extension: 'cast', name: 'Google Cast', nodes }] });
-		expect(membersOf(live).at(-1)).toMatchObject({ key: 'cast/1', extension: 'cast' });
+		apply(live, {
+			type: 'linked',
+			linked: [{ extension: 'cast', name: 'Google Cast', consent: false, nodes }]
+		});
+		expect(membersOf(live).at(-1)).toMatchObject({
+			key: 'cast/1',
+			extension: 'cast',
+			consent: false
+		});
 	});
 
 	it('compte le temps d’ouverture du réseau avec l’horloge du navigateur', () => {

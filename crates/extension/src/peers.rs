@@ -1,11 +1,12 @@
 //! Les appareils du réseau de la maison ajoutés pour une extension, comme un
 //! téléviseur. L'hôte garde leurs adresses et la clé montrée : l'extension ne
-//! leur parle que par des connexions chiffrées, vers les ports acceptés.
+//! leur parle que par des connexions vers les ports acceptés, chiffrées sauf ceux
+//! que sa fiche nomme.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
 use std::io;
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -19,8 +20,8 @@ use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, Server
 use rustls::crypto::{CryptoProvider, verify_tls12_signature, verify_tls13_signature};
 use rustls::{ClientConfig, DigitallySignedStruct, SignatureScheme};
 use rustls_pki_types::{CertificateDer, PrivatePkcs8KeyDer, ServerName, UnixTime};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::net::{TcpStream, UdpSocket};
 use tokio::sync::{mpsc, watch};
 use tokio::time::timeout;
 use tokio_rustls::TlsConnector;
@@ -45,6 +46,8 @@ const PIECE: usize = 16 * 1024;
 /// La taille que les appareils attendent, et que les moteurs de chiffrement lisent tous.
 const KEY_BITS: usize = 2048;
 const MAX_FOUND: usize = 200;
+/// Le port où une carte réseau en veille attend, par habitude.
+const WAKE_PORT: u16 = 9;
 
 /// Un appareil ajouté par un administrateur.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -121,7 +124,11 @@ pub async fn peers_found(local: &Local, time: Duration) -> Vec<PeerFound> {
         while let Ok(event) = events.recv_async().await {
             let ServiceEvent::ServiceResolved(seen) = event else { continue };
             // Un groupe d'enceintes répond sur un port qui change : ce n'est pas un appareil.
-            if !local.ports().contains(&seen.get_port()) || found.len() >= MAX_FOUND {
+            let ours = match local.maker() {
+                Some(maker) => seen.get_property_val_str("manufacturer").is_some_and(|name| made_by(name, maker)),
+                None => local.ports().contains(&seen.get_port()),
+            };
+            if !ours || found.len() >= MAX_FOUND {
                 continue;
             }
             let host = seen.get_hostname().trim_end_matches('.').to_owned();
@@ -133,11 +140,15 @@ pub async fn peers_found(local: &Local, time: Duration) -> Vec<PeerFound> {
             };
             let own = seen.get_fullname().strip_suffix(&format!(".{service}")).unwrap_or(&host).to_owned();
             let name = text("fn").unwrap_or(own);
-            found.insert(host.clone(), PeerFound { name, model: text("md"), host });
+            found.insert(host.clone(), PeerFound { name, model: text("md").or_else(|| text("model")), host });
         }
     })
     .await;
     found.into_values().collect()
+}
+
+fn made_by(name: &str, maker: &str) -> bool {
+    name.trim_start().get(..maker.len()).is_some_and(|start| start.eq_ignore_ascii_case(maker))
 }
 
 /// Quelqu'un répond à cette adresse sur un des ports de ce genre d'appareils.
@@ -169,6 +180,41 @@ async fn joined(host: &str, port: u16) -> io::Result<(TcpStream, IpAddr)> {
 fn reached(host: String, address: Option<String>) -> Option<String> {
     let common = host.to_ascii_lowercase().starts_with("android");
     if common || host.is_empty() || host.len() > 253 { address } else { Some(host) }
+}
+
+/// L'adresse matérielle d'une seule carte réseau.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Hardware([u8; 6]);
+
+impl TryFrom<&[u8]> for Hardware {
+    type Error = ();
+
+    fn try_from(bytes: &[u8]) -> Result<Self, ()> {
+        let bytes: [u8; 6] = bytes.try_into().map_err(drop)?;
+        // Un premier octet impair désigne un groupe, ou toutes les cartes.
+        if bytes == [0; 6] || bytes[0] & 1 == 1 { Err(()) } else { Ok(Self(bytes)) }
+    }
+}
+
+impl Hardware {
+    /// Ce qu'une carte en veille attend : six octets pleins, puis seize fois son adresse.
+    fn call(self) -> Vec<u8> {
+        [[0xff; 6]].into_iter().chain([self.0; 16]).flatten().collect()
+    }
+}
+
+/// Appelle une carte réseau en veille. Un appareil endormi ne répond plus à son
+/// nom : l'appel va aussi à tout le réseau de la maison.
+async fn call(host: String, hardware: Hardware) -> io::Result<()> {
+    let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).await?;
+    socket.set_broadcast(true)?;
+    let message = hardware.call();
+    let everyone = socket.send_to(&message, (Ipv4Addr::BROADCAST, WAKE_PORT)).await;
+    let known = resolved(&host, WAKE_PORT).await.into_iter().find(|to| to.is_ipv4() && private(to.ip()));
+    match known {
+        Some(address) => socket.send_to(&message, address).await.map(drop),
+        None => everyone.map(drop),
+    }
 }
 
 /// Une connexion : l'appareil et le port.
@@ -225,8 +271,9 @@ impl Connection {
         self.identity.as_ref().map(|identity| identity.certificate.clone()).unwrap_or_default()
     }
 
-    /// Ouvre une connexion. Rend faux si l'appareil n'est pas connu.
-    pub(crate) fn open(&mut self, line: types::PeerLine) -> bool {
+    /// Ouvre une connexion, sans chiffrement si `clear`. Rend faux si l'appareil
+    /// n'est pas connu.
+    pub(crate) fn open(&mut self, line: types::PeerLine, clear: bool) -> bool {
         let Some(peer) = self.known.as_ref().and_then(|known| known.get(&line.peer)) else { return false };
         let at = (line.peer, line.port);
         // L'ancienne connexion se ferme d'abord : un appareil n'en accepte parfois qu'une.
@@ -235,7 +282,7 @@ impl Connection {
         let (outgoing, messages) = mpsc::channel(OUTGOING);
         let talk = talk(
             peer.host.clone(),
-            self.identity.clone(),
+            if clear { Guise::Clear } else { Guise::Encrypted(self.identity.clone()) },
             Reporter { at: at.clone(), turn: self.turn, sender: self.sender.clone() },
             messages,
         );
@@ -255,6 +302,17 @@ impl Connection {
     /// Rend faux si trop de messages attendent déjà.
     pub(crate) fn send(&self, line: types::PeerLine, data: Vec<u8>) -> bool {
         self.lines.get(&(line.peer, line.port)).is_some_and(|line| line.outgoing.try_send(data).is_ok())
+    }
+
+    /// Appelle un appareil en veille.
+    pub(crate) fn wake(&self, peer: &str, hardware: Hardware) {
+        let Some(peer) = self.known.as_ref().and_then(|known| known.get(peer)) else { return };
+        let host = peer.host.clone();
+        tokio::spawn(async move {
+            if let Err(error) = call(host, hardware).await {
+                tracing::debug!(%error, "appareil en veille non appelé");
+            }
+        });
     }
 
     pub(crate) fn close(&mut self, line: types::PeerLine) {
@@ -328,12 +386,27 @@ impl Reporter {
     }
 }
 
+/// Comment se présenter à un appareil.
+enum Guise {
+    Clear,
+    Encrypted(Option<PeerIdentity>),
+}
+
 /// Fait vivre une connexion, de son ouverture à sa coupure.
-async fn talk(host: String, identity: Option<PeerIdentity>, reporter: Reporter, outgoing: mpsc::Receiver<Vec<u8>>) {
+async fn talk(host: String, guise: Guise, reporter: Reporter, outgoing: mpsc::Receiver<Vec<u8>>) {
     let ended = async {
-        let (stream, certificate) = greeted(&host, reporter.at.1, identity).await?;
-        reporter.tell(Heard::Opened(certificate)).await?;
-        exchange(stream, &reporter, outgoing).await
+        match guise {
+            Guise::Clear => {
+                let (stream, _) = joined(&host, reporter.at.1).await?;
+                reporter.tell(Heard::Opened(Vec::new())).await?;
+                exchange(stream, &reporter, outgoing).await
+            }
+            Guise::Encrypted(identity) => {
+                let (stream, certificate) = greeted(&host, reporter.at.1, identity).await?;
+                reporter.tell(Heard::Opened(certificate)).await?;
+                exchange(stream, &reporter, outgoing).await
+            }
+        }
     };
     if let Err(error) = ended.await {
         tracing::debug!(appareil = reporter.at.0, port = reporter.at.1, %error, "connexion locale fermée");
@@ -355,7 +428,7 @@ async fn greeted(host: &str, port: u16, identity: Option<PeerIdentity>) -> io::R
 }
 
 async fn exchange(
-    stream: TlsStream<TcpStream>,
+    stream: impl AsyncRead + AsyncWrite,
     reporter: &Reporter,
     mut outgoing: mpsc::Receiver<Vec<u8>>,
 ) -> io::Result<()> {
@@ -515,11 +588,11 @@ mod tests {
         let (sender, list) = watch::channel(peers(&[("1", "127.0.0.1")]));
         let mut connection = Connection::new(PeersSetup { list, identity: None });
         // Rien ne s'ouvre avant que l'extension connaisse ses appareils.
-        assert!(!connection.open(line("1", port)));
+        assert!(!connection.open(line("1", port), false));
         assert!(matches!(next(&mut connection).await, types::Event::Peers(all) if all[0].name == "Télé 1"));
-        assert!(!connection.open(line("2", port)));
+        assert!(!connection.open(line("2", port), false));
 
-        assert!(connection.open(line("1", port)));
+        assert!(connection.open(line("1", port), false));
         assert!(!connection.is_open(&line("1", port)));
         let types::Event::PeerOpened(opened) = next(&mut connection).await else { panic!() };
         assert_eq!(opened.certificate, certificate);
@@ -531,12 +604,12 @@ mod tests {
         assert!(!connection.is_open(&line("1", port)));
 
         // Une autre adresse coupe la connexion, un retrait la ferme sans rien dire.
-        assert!(connection.open(line("1", port)));
+        assert!(connection.open(line("1", port), false));
         assert!(matches!(next(&mut connection).await, types::Event::PeerOpened(_)));
         sender.send(peers(&[("1", "127.0.0.2"), ("2", "127.0.0.1")])).unwrap();
         assert!(matches!(next(&mut connection).await, types::Event::Peers(all) if all.len() == 2));
         assert!(matches!(next(&mut connection).await, types::Event::PeerClosed(_)));
-        assert!(connection.open(line("2", port)));
+        assert!(connection.open(line("2", port), false));
         assert!(matches!(next(&mut connection).await, types::Event::PeerOpened(_)));
         sender.send(peers(&[])).unwrap();
         assert!(matches!(next(&mut connection).await, types::Event::Peers(all) if all.is_empty()));
@@ -551,7 +624,7 @@ mod tests {
         let mut connection = Connection::new(PeersSetup { list, identity: None });
         assert!(matches!(next(&mut connection).await, types::Event::Peers(_)));
         for id in ["1", "2", "3"] {
-            assert!(connection.open(line(id, 1)));
+            assert!(connection.open(line(id, 1), false));
             assert!(matches!(next(&mut connection).await, types::Event::PeerClosed(closed) if closed.peer == id));
         }
     }
@@ -565,10 +638,48 @@ mod tests {
         let mut connection = Connection::new(PeersSetup { list, identity: Some(identity.clone()) });
         assert_eq!(connection.certificate(), identity.certificate);
         assert!(matches!(next(&mut connection).await, types::Event::Peers(_)));
-        assert!(connection.open(line("1", port)));
+        assert!(connection.open(line("1", port), false));
         assert!(matches!(next(&mut connection).await, types::Event::PeerOpened(_)));
         assert!(connection.send(line("1", port), b"oui".to_vec()));
         assert!(matches!(next(&mut connection).await, types::Event::PeerData(heard) if heard.data == b"oui"));
+    }
+
+    #[tokio::test]
+    async fn a_clear_line_shows_no_certificate() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut piece = [0; 3];
+            stream.read_exact(&mut piece).await.unwrap();
+            stream.write_all(&piece).await.unwrap();
+        });
+        let (_sender, list) = watch::channel(peers(&[("1", "127.0.0.1")]));
+        let mut connection = Connection::new(PeersSetup { list, identity: None });
+        assert!(matches!(next(&mut connection).await, types::Event::Peers(_)));
+        assert!(connection.open(line("1", port), true));
+        assert!(matches!(next(&mut connection).await, types::Event::PeerOpened(seen) if seen.certificate.is_empty()));
+        assert!(connection.send(line("1", port), b"oui".to_vec()));
+        assert!(matches!(next(&mut connection).await, types::Event::PeerData(heard) if heard.data == b"oui"));
+        assert!(matches!(next(&mut connection).await, types::Event::PeerClosed(_)));
+    }
+
+    #[test]
+    fn only_one_card_is_called() {
+        let call = Hardware::try_from(&[0x64, 0x1c, 0xb0, 1, 2, 3][..]).unwrap().call();
+        assert_eq!(
+            (call.len(), &call[..8], &call[96..]),
+            (102, &[255, 255, 255, 255, 255, 255, 0x64, 0x1c][..], &[0x64, 0x1c, 0xb0, 1, 2, 3][..])
+        );
+        for wrong in [&[0; 6][..], &[255; 6], &[1, 0, 0, 0, 0, 1], &[2, 3]] {
+            assert!(Hardware::try_from(wrong).is_err());
+        }
+    }
+
+    #[test]
+    fn a_maker_is_read_from_its_start() {
+        assert!(made_by("Samsung Electronics", "samsung"));
+        assert!(!made_by("LG", "Samsung") && !made_by("éé", "Samsung"));
     }
 
     #[test]

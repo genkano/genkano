@@ -118,6 +118,20 @@ describe('permissions d’une extension', () => {
 			fresh: false
 		});
 		expect(asked({ ...none, local: { ...local, ports: [80] } })?.rights[0]?.fresh).toBe(true);
+		const samsung = { ...local, maker: 'Samsung', clear: [8001], wake: true };
+		expect(asked({ ...none, local })?.rights).toHaveLength(1);
+		const rights = rightsOf(
+			extension({
+				permissions: { ...none, local: samsung },
+				granted: { permissions: { ...none, local }, devices: 'all' }
+			})
+		)[0]?.rights;
+		expect(rights?.map(({ key, fresh }) => [key, fresh])).toEqual([
+			['local', true],
+			['clear', true],
+			['wake', true]
+		]);
+		expect(rights?.[0]?.text).toContain('« googlecast Samsung »');
 		expect(leaks({ ...none, network: ['https://api.example.com'], local })).toBe(true);
 	});
 

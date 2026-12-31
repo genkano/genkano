@@ -1151,6 +1151,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "genkano-samsung-tv"
+version = "0.3.1"
+dependencies = [
+ "genkano-link",
+ "genkano-model",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "genkano-server"
 version = "0.3.1"
 dependencies = [

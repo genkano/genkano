@@ -1,5 +1,5 @@
-//! Le programme réel, les extensions Google Cast et Android TV, et deux appareils
-//! simulés qui parlent par de vraies connexions chiffrées.
+//! Le programme réel, les extensions Google Cast, Android TV et Samsung TV, et des
+//! appareils simulés qui parlent par de vraies connexions.
 #![allow(clippy::unwrap_used)]
 
 mod support;
@@ -7,7 +7,7 @@ mod support;
 use std::sync::Arc;
 use std::time::Duration;
 
-use futures_util::SinkExt;
+use futures_util::{SinkExt, StreamExt};
 use genkano_extension::PeerIdentity;
 use genkano_link::wire::{Writer, fields, put_varint, varint};
 use rustls::client::danger::HandshakeSignatureValid;
@@ -24,6 +24,7 @@ use tokio::time::timeout;
 use tokio_rustls::TlsAcceptor;
 use tokio_rustls::server::TlsStream;
 use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
 
 /// Un téléviseur demande un certificat sans connaître celui qui viendra.
 #[derive(Debug)]
@@ -397,5 +398,154 @@ async fn televisions_are_joined_and_driven() {
     assert_eq!(http(&url, "DELETE", own, &cookie, &Value::Null).await.0, 404);
     assert_eq!(http(&url, "DELETE", "extensions/cast", &cookie, &Value::Null).await.0, 204);
     let left = state(&url, &cookie, |message| message["home"]["devices"] == json!([])).await;
-    assert_eq!(left["linked"], json!([{"extension": "android-tv", "name": "Android TV", "nodes": []}]));
+    assert_eq!(
+        left["linked"],
+        json!([{"extension": "android-tv", "name": "Android TV", "consent": false, "nodes": []}])
+    );
+}
+
+/// Un téléviseur Samsung, tel que la personne devant lui le voit.
+#[derive(Clone)]
+struct Samsung {
+    /// La personne accepte ce qui s'affiche.
+    accepts: watch::Sender<bool>,
+    on: watch::Sender<bool>,
+    level: watch::Sender<u8>,
+    /// Les adresses demandées à la télécommande.
+    asked: mpsc::UnboundedSender<String>,
+}
+
+/// Répond à une question par connexion, comme ces téléviseurs.
+async fn pages(port: u16, answer: impl Fn(&str) -> String) {
+    let listener = TcpListener::bind(("127.0.0.1", port)).await.unwrap();
+    loop {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut received = Vec::new();
+        while !matches!(received.windows(4).position(|end| end == b"\r\n\r\n"), Some(end)
+            if !received.starts_with(b"POST") || received.len() > end + 4 && received.ends_with(b"Envelope>"))
+        {
+            if !matches!(stream.read_buf(&mut received).await, Ok(1..)) {
+                break;
+            }
+        }
+        // La maison a raccroché avant de demander.
+        if received.is_empty() {
+            continue;
+        }
+        let body = answer(&String::from_utf8(received).unwrap());
+        let page = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+        let _ = stream.write_all(page.as_bytes()).await;
+    }
+}
+
+impl Samsung {
+    fn start() -> (Self, mpsc::UnboundedReceiver<String>) {
+        let (asked, heard) = mpsc::unbounded_channel();
+        let tv = Self {
+            accepts: watch::Sender::new(false),
+            on: watch::Sender::new(true),
+            level: watch::Sender::new(12),
+            asked,
+        };
+        let on = tv.on.clone();
+        tokio::spawn(pages(8001, move |_| {
+            let power = if *on.borrow() { "on" } else { "standby" };
+            json!({"device": {"PowerState": power, "modelName": "QN65Q60RAFXZA", "wifiMac": "64:1c:b0:01:02:03"}})
+                .to_string()
+        }));
+        let level = tv.level.clone();
+        tokio::spawn(pages(9197, move |question| {
+            if let Some((_, wanted)) = question.split_once("<DesiredVolume>") {
+                level.send_replace(wanted.split('<').next().unwrap().parse().unwrap());
+            }
+            if question.starts_with("GET /dmr ") {
+                let kind = "urn:schemas-upnp-org:service:RenderingControl:1";
+                return format!("<service><serviceType>{kind}</serviceType><controlURL>/son</controlURL></service>");
+            }
+            assert!(question.starts_with("POST /son "), "{question}");
+            format!("<CurrentVolume>{}</CurrentVolume><CurrentMute>0</CurrentMute>", *level.borrow())
+        }));
+        tokio::spawn(tv.clone().remote());
+        (tv, heard)
+    }
+
+    async fn remote(self) {
+        let own = PeerIdentity::create().unwrap();
+        let (listener, acceptor) = listen(8002, &own, false).await;
+        loop {
+            let (stream, _) = listener.accept().await.unwrap();
+            let Ok(stream) = acceptor.accept(stream).await else { continue };
+            let tv = self.clone();
+            tokio::spawn(async move {
+                let mut path = String::new();
+                let read = |request: &Request, response: Response| {
+                    path = request.uri().to_string();
+                    Ok(response)
+                };
+                let mut socket = tokio_tungstenite::accept_hdr_async(stream, read).await.unwrap();
+                let known = path.ends_with("&token=20261231");
+                let _ = tv.asked.send(path);
+                // Il parle d'autre chose avant de savoir.
+                socket.send(Message::text(json!({"event": "ed.edenTV.update"}).to_string())).await.unwrap();
+                if !known && tv.accepts.subscribe().wait_for(|yes| *yes).await.is_err() {
+                    return;
+                }
+                let welcome = json!({"event": "ms.channel.connect", "data": {"token": "20261231", "clients": []}});
+                socket.send(Message::text(welcome.to_string())).await.unwrap();
+                while let Some(Ok(message)) = socket.next().await {
+                    let Message::Text(text) = message else { continue };
+                    let sent: Value = serde_json::from_str(&text).unwrap();
+                    if sent["params"]["DataOfCmd"] == "KEY_POWER" {
+                        tv.on.send_modify(|on| *on = !*on);
+                    }
+                }
+            });
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore = "demande la cible wasm32-wasip2, et les ports 8001, 8002 et 9197"]
+async fn a_samsung_television_is_accepted_and_driven() {
+    let folder = Folder::new("samsung");
+    let (television, mut asked) = Samsung::start();
+    let (server, url, code) = start_server_with(&["--esphome"], &folder, true);
+    let person = json!({"code": code, "name": "Alice", "password": "mot de passe"});
+    let (_, cookie) = http(&url, "POST", "setup", "", &person).await;
+    install(&url, &cookie, &built("extensions/samsung-tv", "samsung_tv")).await;
+
+    let peers = "extensions/samsung-tv/peers";
+    let own = json!({"host": "127.0.0.1", "name": "Salon"});
+    assert_eq!(http(&url, "POST", peers, &cookie, &own).await.0, 201);
+    let waiting = state(&url, &cookie, |message| progress(message, "samsung-tv") == "needs_code").await;
+    assert_eq!((&waiting["linked"][0]["consent"], device(&waiting, "Salon")), (&json!(true), None));
+    // La demande a disparu de l'écran : elle peut revenir.
+    let again = format!("{peers}/{}/code", waiting["linked"][0]["nodes"][0]["address"].as_str().unwrap());
+    assert_eq!(http(&url, "PUT", &again, &cookie, &json!({"code": null})).await.0, 204);
+    television.accepts.send_replace(true);
+    let ready = |message: &Value| {
+        let tv = device(message, "Salon");
+        tv.is_some_and(|tv| message["states"][&tv].as_array().is_some_and(|states| states.len() == 2))
+    };
+    let home = state(&url, &cookie, ready).await;
+    let tv = device(&home, "Salon").unwrap();
+    let mut screen = open(&url, &cookie).await.unwrap();
+    run(&mut screen, &tv, "set_volume", json!(30)).await;
+    assert_eq!(*television.level.borrow(), 30);
+    run(&mut screen, &tv, "set_power", json!(false)).await;
+    run(&mut screen, &tv, "set_power", json!(true)).await;
+    assert!(*television.on.borrow());
+
+    // Après un redémarrage, le jeton suffit : rien ne s'affiche.
+    drop(server);
+    television.accepts.send_replace(false);
+    while asked.try_recv().is_ok() {}
+    let (_server, url, _) = start_server_with(&["--esphome"], &folder, false);
+    state(&url, &cookie, ready).await;
+    let mut screen = open(&url, &cookie).await.unwrap();
+    let path = timeout(Duration::from_secs(20), asked.recv()).await.unwrap().unwrap();
+    assert!(path.contains("name=R2Vua2Fubw==&token="), "{path}");
+    run(&mut screen, &tv, "set_volume", json!(5)).await;
+    assert_eq!(http(&url, "DELETE", again.trim_end_matches("/code"), &cookie, &Value::Null).await.0, 204);
+    state(&url, &cookie, |message| message["home"]["devices"] == json!([])).await;
 }

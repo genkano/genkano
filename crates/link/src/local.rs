@@ -56,6 +56,8 @@ pub enum Output {
     Close(Line),
     /// Envoie des octets.
     Send(Line, Vec<u8>),
+    /// Réveille l'appareil dont la carte réseau porte cette adresse matérielle.
+    Wake(String, [u8; 6]),
     /// La commande est partie, et l'appareil devrait annoncer cette valeur.
     Sent(u64, State),
     /// La commande ne peut pas partir, ou l'appareil l'a refusée.

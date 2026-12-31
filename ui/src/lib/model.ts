@@ -134,7 +134,7 @@ export interface Plan {
 /** Ce qui relie des appareils : Zigbee2MQTT, le serveur Matter, ou les appareils ESPHome eux-mêmes. */
 export type Source = 'zigbee' | 'matter' | 'esphome';
 
-/** L'avancement de la reconnaissance d'un appareil. `needs_code` : il affiche un code à recopier. */
+/** L'avancement de la reconnaissance d'un appareil. `needs_code` : il affiche un code à recopier, ou demande un accord. */
 export type Progress = 'joining' | 'needs_code' | 'ready' | 'failed' | 'unsupported';
 
 /** La santé d'un appareil physique. */
@@ -193,6 +193,8 @@ export interface EsphomeNetwork {
 export interface LinkedNetwork {
 	extension: string;
 	name: string;
+	/** Ces appareils demandent un accord sur leur écran, au lieu d'un code. */
+	consent: boolean;
 	nodes: Node[];
 }
 
@@ -609,7 +611,19 @@ export interface Permissions {
 	/** Relier les appareils ESPHome et répondre à leurs écrans. */
 	esphome: boolean;
 	/** Relier un genre d'appareils du réseau, par exemple `_googlecast._tcp`. */
-	local: { service: string; ports: number[]; identity: boolean } | null;
+	local: {
+		service: string;
+		ports: number[];
+		identity: boolean;
+		/** Le fabricant, quand d'autres appareils s'annoncent pareil. */
+		maker?: string;
+		/** Des ports joints sans chiffrement. */
+		clear?: number[];
+		/** Réveiller un appareil en veille. */
+		wake?: boolean;
+		/** L'appareil demande un accord sur son écran, au lieu d'un code. */
+		consent?: boolean;
+	} | null;
 	/** Ouvrir la maison à Internet, derrière un second facteur. */
 	tunnel: boolean;
 	/** Apporter ses propres appareils à la maison. */

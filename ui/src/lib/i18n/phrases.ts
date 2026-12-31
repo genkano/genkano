@@ -91,10 +91,10 @@ const PHRASES: Record<string, string> = {
 		'No device of this kind answers at this address. Check that it is on and connected to the same network.',
 	"Ce n'est pas le code affiché en ce moment. Relis-le sur l'écran de l'appareil.":
 		'This is not the code currently shown. Read it again on the screen of the device.',
-	"L'appareil ne répond pas. Vérifie qu'il est allumé, puis demande un nouveau code.":
-		'The device is not responding. Check that it is on, then ask for a new code.',
-	"L'appareil a refusé la demande. Demande un nouveau code.":
-		'The device refused the request. Ask for a new code.',
+	"L'appareil ne répond pas. Vérifie qu'il est allumé, puis recommence.":
+		'The device is not responding. Check that it is on, then start again.',
+	"L'appareil a refusé la demande. Recommence, et accepte-la s'il la montre à l'écran.":
+		'The device refused the request. Start again, and accept it if it is shown on its screen.',
 	'des appareils locaux ont un service comme « _nom._tcp », et de 1 à {max} ports':
 		'local devices need a service such as “_name._tcp”, and 1 to {max} ports',
 	"l'appareil s'est déconnecté": 'the device disconnected',

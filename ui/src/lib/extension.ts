@@ -154,14 +154,39 @@ export function rightsOf({
 						{
 							key: 'local',
 							text: t('les appareils « {service} » que tu ajoutes, et eux seuls', {
-								service: permissions.local.service.replace(/^_|\._tcp$/g, '')
+								service: [
+									permissions.local.service.replace(/^_|\._tcp$/g, ''),
+									permissions.local.maker
+								]
+									.filter(Boolean)
+									.join(' ')
 							}),
 							// Un accord donné par une version plus ancienne n'en dit rien.
 							fresh:
 								known !== undefined &&
 								JSON.stringify(known.local ?? null) !== JSON.stringify(permissions.local),
 							serious: false
-						}
+						},
+						...(permissions.local.clear?.length
+							? [
+									{
+										key: 'clear',
+										text: t('leur parler en partie sans chiffrement'),
+										fresh: known !== undefined && !known.local?.clear?.length,
+										serious: false
+									}
+								]
+							: []),
+						...(permissions.local.wake
+							? [
+									{
+										key: 'wake',
+										text: t('les réveiller quand ils sont en veille'),
+										fresh: known !== undefined && !known.local?.wake,
+										serious: false
+									}
+								]
+							: [])
 					]
 				: []
 		},

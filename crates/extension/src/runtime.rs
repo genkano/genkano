@@ -15,10 +15,11 @@ use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 use crate::catalog::fingerprint;
 use crate::esphome::{Connection as EsphomeConnection, MAX_SENT};
 use crate::kept::{self, Kept};
+use crate::manifest::Local;
 use crate::matter::Connection as MatterConnection;
 use crate::mqtt::{Connection, Filter};
 use crate::network::{Prepared, client, public_roots};
-use crate::peers::Connection as PeersConnection;
+use crate::peers::{Connection as PeersConnection, Hardware};
 use crate::provider::Provider;
 use crate::screens::{Visit, Visits};
 use crate::signature::{self, Author};
@@ -673,7 +674,7 @@ impl esphome::Host for Guest {
 impl Guest {
     /// Les appareils locaux, si ce port est permis.
     fn peers(&mut self, port: u16) -> Result<&mut PeersConnection, peers::Refusal> {
-        let permitted = self.grant.permissions.local().is_some_and(|local| local.ports().contains(&port));
+        let permitted = self.grant.permissions.local().is_some_and(|local| local.reaches(port));
         self.connections.peers.as_mut().filter(|_| permitted).ok_or(peers::Refusal::NotAllowed)
     }
 }
@@ -687,7 +688,8 @@ impl peers::Host for Guest {
         if !self.published.spend() {
             return Err(peers::Refusal::TooMany);
         }
-        if self.peers(line.port)?.open(line) { Ok(()) } else { Err(peers::Refusal::Unknown) }
+        let clear = self.grant.permissions.local().is_some_and(|local| local.clear().contains(&line.port));
+        if self.peers(line.port)?.open(line, clear) { Ok(()) } else { Err(peers::Refusal::Unknown) }
     }
 
     fn send(&mut self, line: types::PeerLine, data: Vec<u8>) -> Result<(), peers::Refusal> {
@@ -706,6 +708,20 @@ impl peers::Host for Guest {
         if let Ok(peers) = self.peers(line.port) {
             peers.close(line);
         }
+    }
+
+    fn wake(&mut self, peer: String, hardware: Vec<u8>) -> Result<(), peers::Refusal> {
+        let permitted = self.grant.permissions.local().is_some_and(Local::wake);
+        let peers = self.connections.peers.as_ref().filter(|_| permitted).ok_or(peers::Refusal::NotAllowed)?;
+        if !peers.knows(&peer) {
+            return Err(peers::Refusal::Unknown);
+        }
+        let hardware = Hardware::try_from(hardware.as_slice()).map_err(|_| peers::Refusal::Unknown)?;
+        if !self.published.spend() {
+            return Err(peers::Refusal::TooMany);
+        }
+        peers.wake(&peer, hardware);
+        Ok(())
     }
 
     fn identity(&mut self) -> Vec<u8> {

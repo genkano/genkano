@@ -19,13 +19,15 @@
 
 	let { node, fresh = false, unplaced = false, disabled }: Props = $props();
 
-	const PROGRESS = {
+	const PROGRESS = $derived({
 		joining: t('Reconnaissance en cours, garde l’appareil éveillé'),
-		needs_code: t('Attend le code affiché sur son écran'),
+		needs_code: node.consent
+			? t('Attend ton accord sur son écran')
+			: t('Attend le code affiché sur son écran'),
 		ready: '',
 		failed: t('Reconnaissance échouée. Retire-le, puis recommence près du coordinateur.'),
 		unsupported: t('Aucune fonction reconnue')
-	};
+	});
 
 	let mode = $state<'closed' | 'rename' | 'remove'>('closed');
 	let name = $state('');
@@ -83,7 +85,7 @@
 		return refused;
 	}
 
-	/** L'appareil affiche un nouveau code : l'ancien ne sert plus. */
+	/** L'appareil affiche un nouveau code, ou une nouvelle demande : l'ancien ne sert plus. */
 	async function askCode() {
 		asking = true;
 		problem = await request('PUT', `${path}/code`, { code: null });
@@ -136,7 +138,27 @@
 
 	{#if node.calls?.length}<ScreenLinks {node} {path} {disabled} />{/if}
 
-	{#if node.progress === 'needs_code' && mode === 'closed'}
+	{#if node.progress === 'needs_code' && node.consent && mode === 'closed'}
+		<div class="code">
+			<p>
+				{t(
+					'Allume-le et choisis Autoriser sur son écran, avec sa télécommande. La demande y reste peu de temps.'
+				)}
+			</p>
+			{#if problem}<p role="alert">{problem}</p>{/if}
+			<div>
+				<Button
+					variant="outlined"
+					aria-label={t('Redemander l’accord à {name}', { name: node.name })}
+					aria-busy={asking}
+					disabled={disabled || asking}
+					onclick={askCode}
+				>
+					{t('Redemander l’accord')}
+				</Button>
+			</div>
+		</div>
+	{:else if node.progress === 'needs_code' && mode === 'closed'}
 		<div class="code" data-agent-hidden>
 			<Form action={t('Relier')} onsubmit={pair}>
 				<Field

@@ -44,7 +44,7 @@ const SOURCES: [string, RegExp][] = [
 	['crates/server/src/peers.rs', SENTENCES],
 	['crates/server/src/tunnel.rs', SENTENCES],
 	['crates/extension/src/tunnel.rs', ERRORS],
-	...['cast', 'android-tv'].map((name): [string, RegExp] => [
+	...['cast', 'android-tv', 'samsung-tv'].map((name): [string, RegExp] => [
 		`crates/${name}/src/controller.rs`,
 		/(?:failed\("|Output::Failed\(order, ")([^"]+)"/g
 	]),

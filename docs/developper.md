@@ -57,7 +57,7 @@ flowchart LR
 2. Le serveur la confie à l'extension qui apporte l'appareil. Elle la traduit, et l'hôte l'envoie : l'extension ne connaît ni l'adresse ni le mot de passe du courtier.
 3. L'appareil annonce sa nouvelle valeur. La commande devient confirmée, et tous les écrans la voient. Sans réponse à temps, elle échoue et l'écran le dit.
 
-L'essai des téléviseurs, dans `crates/server/tests/televisions.rs`, relie un faux Android TV et un faux Chromecast par de vraies connexions chiffrées, sur les ports 6466, 6467 et 8009 de cette machine :
+L'essai des téléviseurs, dans `crates/server/tests/televisions.rs`, relie un faux Android TV, un faux Chromecast et un faux téléviseur Samsung par de vraies connexions, sur les ports 6466, 6467, 8001, 8002, 8009 et 9197 de cette machine :
 
 ```sh
 cargo test -p genkano-server --test televisions -- --ignored
@@ -76,10 +76,11 @@ cargo test -p genkano-server --test televisions -- --ignored
 | `crates/link` | Ce que partagent les extensions qui relient des appareils : changements, appareils physiques, santé, suivi des commandes, et `Controller`, pour un appareil joint sur le réseau |
 | `crates/matter` | Ce que dit matterjs-server : appareils, ponts, valeurs, commandes, ajout et retrait. L'extension `extensions/matter` le relie à la maison |
 | `crates/model` | Plan, pièces, appareils, capacités, états, commandes et événements |
+| `crates/samsung-tv` | La télécommande réseau des téléviseurs Samsung : accord à l'écran, touches, état, volume et réveil. L'extension `extensions/samsung-tv` le relie à la maison |
 | `crates/server` | Programme `genkano` : état de la maison, comptes, sauvegarde SQLite, historique, connexion chiffrée, API `/api/v1` et interface |
 | `crates/sim` | Maison simulée de 20 pièces et 569 entités, toujours identique pour une même graine |
 | `crates/zigbee` | Ce que dit Zigbee2MQTT : appareils, valeurs, commandes, ajout et retrait, santé du réseau. L'extension `extensions/zigbee` le relie à la maison |
-| `extensions` | Kit Rust pour écrire une extension, les extensions livrées (Zigbee, Matter, ESPHome, Automatisations, Énergie, Historique, Cloudflare Tunnel), celles du magasin (Google Cast, Android TV), et deux exemples : chauffage et fenêtres, volets et chaleur |
+| `extensions` | Kit Rust pour écrire une extension, les extensions livrées (Zigbee, Matter, ESPHome, Automatisations, Énergie, Historique, Cloudflare Tunnel), celles du magasin (Google Cast, Android TV, Samsung TV), et deux exemples : chauffage et fenêtres, volets et chaleur |
 | `installer` | Installateur, commande `genkanoctl`, création des archives, image de conteneur, paquet Debian et version de Zigbee2MQTT |
 | `ui` | Interface SvelteKit, composants UI SDK et système visuel Plan vivant |
 

@@ -182,6 +182,8 @@ export interface Member extends Node {
 	/** `linked` : l'extension nommée par `extension` le relie. */
 	source: Source | 'linked';
 	extension?: string;
+	/** Il demande un accord sur son écran, au lieu d'un code. */
+	consent?: boolean;
 	/** Unique dans toute la maison, contrairement à l'adresse. */
 	key: string;
 }
@@ -194,11 +196,12 @@ export function membersOf({ network, matter, esphome, linked }: LiveHome): Membe
 		...from('zigbee', network?.nodes),
 		...from('matter', matter?.nodes),
 		...from('esphome', esphome?.nodes),
-		...linked.flatMap(({ extension, nodes }) =>
+		...linked.flatMap(({ extension, consent, nodes }) =>
 			nodes.map((node) => ({
 				...node,
 				source: 'linked' as const,
 				extension,
+				consent,
 				key: `${extension}/${node.address}`
 			}))
 		)

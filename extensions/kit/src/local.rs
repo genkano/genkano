@@ -74,6 +74,11 @@ fn act(controller: &impl Controller, output: Output) {
                 log::warning(&format!("message non envoyé : {refusal:?}"));
             }
         }
+        Output::Wake(peer, hardware) => {
+            if let Err(refusal) = peers::wake(&peer, &hardware) {
+                log::warning(&format!("appareil non réveillé : {refusal:?}"));
+            }
+        }
         Output::Sent(order, expected) => provider::sent(order, expected.into()),
         Output::Failed(order, reason) => provider::failed(order, &reason),
         Output::Answer(ask, result) => provider::answer(ask, result.map_err(Into::into)),

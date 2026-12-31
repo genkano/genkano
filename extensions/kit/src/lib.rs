@@ -127,7 +127,7 @@ pub mod esphome {
 /// arrive dans [`Event::Peers`](crate::Event::Peers). Chaque connexion s'ouvre
 /// avec [`open`](peers::open).
 pub mod peers {
-    pub use crate::bindings::genkano::extension::peers::{Refusal, close, identity, open, send};
+    pub use crate::bindings::genkano::extension::peers::{Refusal, close, identity, open, send, wake};
 }
 
 /// L'accès depuis Internet, avec la permission `tunnel`. Chaque demande arrive

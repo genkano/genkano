@@ -1092,7 +1092,16 @@ export const en = {
 	Pause: 'Pause',
 	'Pause, {name}': 'Pause, {name}',
 	'Lecture, {name}': 'Play, {name}',
+	'leur parler en partie sans chiffrement': 'talk to them partly without encryption',
+	'les réveiller quand ils sont en veille': 'wake them when they are on standby',
 	'Attend le code affiché sur son écran': 'Waiting for the code shown on its screen',
+	'Attend ton accord sur son écran': 'Waiting for your approval on its screen',
+	'Allume-le et choisis Autoriser sur son écran, avec sa télécommande. La demande y reste peu de temps.':
+		'Turn it on and choose Allow on its screen, with its remote. The request only stays there briefly.',
+	'Redemander l’accord': 'Ask for approval again',
+	'Redemander l’accord à {name}': 'Ask for approval again on {name}',
+	'Il demandera ensuite ton accord sur son écran.':
+		'It will then ask for your approval on its screen.',
 	Relier: 'Connect',
 	'Code affiché sur {name}': 'Code shown on {name}',
 	'Allume-le s’il n’affiche rien, puis demande un nouveau code.':

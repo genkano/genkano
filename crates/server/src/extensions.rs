@@ -630,7 +630,13 @@ impl Hub {
         let provides = |grant: &Grant| grant.permissions.provide() && program.manifest().permissions().provide();
         let starts = *enabled && granted.as_ref().is_some_and(provides);
         self.supplied(&source, starts);
-        self.link(&id, peers.as_ref().map(|_| manifest.name().to_owned()));
+        self.link(
+            &id,
+            peers.as_ref().and_then(|_| {
+                let consent = manifest.permissions().local()?.consent();
+                Some((manifest.name().to_owned(), consent))
+            }),
+        );
         let mut all = self.extensions.all();
         // Un ancien programme qui finit son dernier geste garde ses propres cartes, que personne ne montre.
         let cards = Shelf::default();
@@ -839,8 +845,17 @@ impl House for Residence {
     }
 
     fn update(&self, update: Update) {
-        if let Some(hub) = self.hub.upgrade() {
-            hub.apply(&self.source, update);
+        let Some(hub) = self.hub.upgrade() else { return };
+        let joined = matches!(&update, Update::Network(network) if hub.joins(&self.source, network));
+        hub.apply(&self.source, update);
+        // L'accord donné devant un téléviseur ne se redemande pas après une coupure.
+        if joined {
+            let source = self.source.clone();
+            tokio::spawn(async move {
+                if let Err(error) = hub.keep_memory(&source).await {
+                    tracing::error!(%error, "mémoire d'une extension non enregistrée");
+                }
+            });
         }
     }
 

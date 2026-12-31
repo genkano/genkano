@@ -66,10 +66,10 @@ fn explained(error: RequestError) -> &'static str {
     match error {
         RequestError::InvalidCode => "Ce n'est pas le code affiché en ce moment. Relis-le sur l'écran de l'appareil.",
         RequestError::Offline | RequestError::NoAnswer => {
-            "L'appareil ne répond pas. Vérifie qu'il est allumé, puis demande un nouveau code."
+            "L'appareil ne répond pas. Vérifie qu'il est allumé, puis recommence."
         }
         RequestError::UnknownNode => "Cet appareil n'est plus dans la maison.",
-        _ => "L'appareil a refusé la demande. Demande un nouveau code.",
+        _ => "L'appareil a refusé la demande. Recommence, et accepte-la s'il la montre à l'écran.",
     }
 }
 
