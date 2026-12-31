@@ -36,7 +36,7 @@ L'installateur ajoute les dépendances absentes, compile Rusty Home, trouve la c
 - Une clé à puce EFR32MG21 et CH9102F, comme la Sonoff ZBDongle-E et ses copies, est reconnue à sa puce USB et réglée en `ember`. Son micrologiciel doit être EmberZNet 7.4 ou plus : l'installateur le dit s'il est trop ancien.
 - Le port n'est pas ouvert dans le pare-feu : l'installateur donne la commande.
 
-Une étiquette `v1.2.3`, égale à la version de `Cargo.toml`, publie sur GitHub des archives prêtes à l'emploi. Une seule ligne installe alors la dernière version, sans rien compiler :
+Le workflow « Publier », lancé sur `main` avec une étiquette comme `v1.2.3`, égale à la version de `Cargo.toml`, publie sur GitHub des archives prêtes à l'emploi. Une seule ligne installe alors la dernière version, sans rien compiler :
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/vtalbot/rusty-home/main/installer/install.sh | bash

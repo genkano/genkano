@@ -2,7 +2,8 @@ name: Publier
 
 # Une étiquette v1.2.3 publie les archives que l'installateur télécharge, les
 # paquets Debian et l'image de conteneur.
-# Lancé à la main, il reprend la publication d'une étiquette qui existe déjà.
+# Lancé à la main sur main, il publie la version de Cargo.toml et crée son étiquette
+# à la fin. Si l'étiquette existe déjà, il reprend sa publication.
 # Sur une branche, il construit et essaie le tout, sans rien publier.
 on:
   workflow_dispatch:
@@ -22,8 +23,37 @@ env:
   TAG: ${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name || '') }}
 
 jobs:
+  source:
+    name: Source
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: source
+        env:
+          BY_HAND: ${{ github.event_name == 'workflow_dispatch' }}
+          MAIN: ${{ github.event.repository.default_branch }}
+        run: |
+          if [ "$BY_HAND" = true ] && git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+              git checkout -q "refs/tags/$TAG"
+          elif [ "$BY_HAND" = true ] && [ "$GITHUB_REF" != "refs/heads/$MAIN" ]; then
+              echo "::error::Une nouvelle version se publie depuis $MAIN"
+              exit 1
+          fi
+          version=v$(sh installer/package.sh --release --version-only)
+          if [ -n "$TAG" ] && [ "$TAG" != "$version" ]; then
+              echo "::error::Étiquette $TAG demandée, mais Cargo.toml dit $version"
+              exit 1
+          fi
+          echo "commit=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
+
   compiler:
     name: Archive ${{ matrix.target }}
+    needs: source
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -36,10 +66,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
-      - name: Comparer l'étiquette à la version
-        if: env.TAG != ''
-        run: test "$TAG" = "v$(sh installer/package.sh --release --version-only)"
+          ref: ${{ needs.source.outputs.commit }}
       - run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }} && rustup default stable
       - uses: actions/setup-node@v7
         with:
@@ -74,7 +101,7 @@ jobs:
 
   publier:
     name: Publication
-    needs: compiler
+    needs: [source, compiler]
     if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -84,10 +111,11 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      COMMIT: ${{ needs.source.outputs.commit }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: refs/tags/${{ env.TAG }}
+          ref: ${{ needs.source.outputs.commit }}
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
@@ -104,4 +132,4 @@ jobs:
       - run: |
           cd paquets
           sha256sum rusty-home-*.tar.gz rusty-home-*.deb >SHA256SUMS
-          gh release create "$TAG" rusty-home-*.tar.gz rusty-home-*.deb SHA256SUMS --verify-tag --generate-notes
+          gh release create "$TAG" rusty-home-*.tar.gz rusty-home-*.deb SHA256SUMS --target "$COMMIT" --generate-notes
