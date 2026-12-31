@@ -1,0 +1,78 @@
+# Utiliser Rusty Home
+
+## Premier démarrage
+
+1. Ouvrir l'adresse affichée par l'installation, par exemple `https://192.168.1.20:8420`.
+2. Le navigateur prévient que le certificat est inconnu : il a été créé par la maison, pour elle seule. Comparer son empreinte avec celle affichée par l'installation, puis continuer.
+3. Saisir le code du premier compte. `rusty-homectl code` le redonne ; avec Docker, `docker compose logs rusty-home`.
+4. Choisir un nom et un mot de passe d'au moins 8 caractères. Ce compte est administrateur.
+
+Un administrateur dessine le plan, ajoute les appareils et gère les comptes. Un membre pilote la maison, lance les scènes et compose ses propres tableaux. « Comptes » permet d'ajouter une personne et de changer son propre mot de passe.
+
+La maison simulée montre tout cela sans compte et sans rien commander de réel.
+
+## Ajouter des appareils
+
+Dans « Appareils » :
+
+- **Zigbee** : « Ajouter un appareil » ouvre le réseau pendant 4 minutes. Mettre l'appareil en mode d'association, souvent en gardant son bouton appuyé. Il apparaît dès qu'il entre, puis se renomme.
+- **Matter** : saisir le code de l'appareil, 11 ou 21 chiffres à côté du logo Matter, ou un texte qui commence par `MT:`. Garder l'appareil allumé, cela peut prendre 3 minutes.
+
+Cet écran signale aussi un appareil muet, une pile faible ou une liaison fragile.
+
+## Dessiner le plan
+
+« Dessiner le plan » contient les étages, les pièces et la place de chaque appareil. Une pièce est un rectangle : on la glisse, on change sa taille et son nom. Passer ensuite à « Appareils » pour les poser dans leur pièce. Rien ne change pour la maison avant « Enregistrer ».
+
+L'accueil montre alors le plan : une pièce allumée prend la couleur de la lumière. Toucher la pièce l'ouvre, toucher sa lampe l'allume ou l'éteint.
+
+## Tableaux de bord
+
+« Nouveau tableau », sur l'accueil, crée une page de cartes : appareil, pièce, scène, courbe, étage ou carte d'une extension. Un tableau reste privé, même pour un administrateur, sauf si un administrateur le montre à toute la maison.
+
+## Automatisations et scènes
+
+Une automatisation se lit comme une phrase, et chaque mot se touche pour le changer :
+
+- **Quand** : une valeur, un bouton, un appareil muet, une heure, le soleil ou la présence.
+- **Seulement si** : des conditions, facultatives.
+- **Alors** : des commandes, des scènes, des attentes et des choix.
+
+« Essayer sans rien envoyer » raconte ce qui se passerait. « Ce qu'elle a fait » explique ensuite pourquoi elle a agi ou non : les 20 derniers lancements et les 20 derniers refus, jusqu'au prochain arrêt du serveur.
+
+Une scène applique plusieurs réglages d'un seul geste. Elle peut copier l'état actuel d'une pièce.
+
+Ce qu'il faut savoir :
+
+- Le soleil demande le lieu de la maison, à indiquer dans le même écran. Sans lui, les horaires suivent l'heure de la machine.
+- Personne ne détecte les départs : chacun annonce le sien avec « Je suis à la maison ».
+- Un horaire manqué pendant un arrêt est perdu.
+- Une attente survit à un redémarrage ou à une coupure de courant. Elle continue une fois les appareils revenus, et s'abandonne au-delà de 24 heures.
+
+## Énergie et historique
+
+L'écran Énergie additionne la puissance que donnent les prises et les appareils, par heure, jour, mois et année, et la compare à la durée d'avant. Une coupure n'est pas devinée : elle ne compte pas. Un compteur général s'ajouterait à ses propres appareils, car rien ne le distingue encore.
+
+L'écran Historique compare jusqu'à six courbes de température, d'humidité ou de consommation. Les détails sont gardés 31 jours, puis une valeur par heure pendant 2 ans.
+
+## Apparence et langue
+
+« Apparence » change le thème de toute la maison : la teinte des fonds, son intensité, la couleur des pièces allumées et la forme des coins. Un administrateur essaie sur son écran, puis enregistre pour tous. Le choix du jour ou de la nuit, et celui de la langue, appartiennent à chaque écran.
+
+L'interface parle français et anglais. Les noms donnés aux pièces, aux appareils et aux scènes ne sont jamais traduits.
+
+## Tablette murale
+
+« Tablette murale », dans « Apparence », ne concerne que l'écran où on l'active : un accueil sans menu avec l'heure, le plan ou un tableau, et les scènes. Sans geste, l'écran passe au noir et ne montre que l'heure, qui se déplace pour ne pas le marquer. Le premier appui le réveille sans rien commander. Une alarme de fumée, de gaz ou d'eau le réveille aussi.
+
+Chacun peut toucher cette tablette : la connecter avec un compte de membre. L'écran ne reste allumé que si la connexion est chiffrée et que le navigateur le permet.
+
+## Téléphone
+
+Si le navigateur accepte le certificat du serveur, Rusty Home s'ajoute à l'écran d'accueil comme une application. Hors de la maison, passer par un VPN vers son réseau : ne pas ouvrir le port 8420 sur Internet.
+
+## Extensions
+
+Un administrateur installe une extension depuis « Extensions », lit ce qu'elle demande, puis choisit ses appareils. Elle ne voit et ne commande rien d'autre. Zigbee, Matter, les automatisations, l'énergie et l'historique sont des extensions livrées : on peut les arrêter, pas les retirer.
+
+[Écrire une extension](../extensions/README.md) explique comment en créer une.

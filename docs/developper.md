@@ -1,0 +1,131 @@
+# Développer Rusty Home
+
+## Lancer depuis le code
+
+Avec Rust 1.100 et Node.js 22, ou plus récents :
+
+```sh
+npm --prefix ui ci && npm --prefix ui run build
+rustup target add wasm32-wasip2
+cargo build --release -p zigbee -p matter -p automation -p energy -p history --target wasm32-wasip2 --manifest-path extensions/Cargo.toml
+cargo run --release -p rusty-home-server
+```
+
+La maison simulée s'ouvre sur http://127.0.0.1:8420. Pour de vrais appareils, ajouter `-- --zigbee2mqtt courtier` ou `-- --matter serveur`. Pour l'ouvrir au réseau local, ajouter `--address 0.0.0.0:8420`.
+
+Pour travailler sur l'interface, laisser le serveur ouvert et lancer `npm run dev` dans `ui`. `cargo run -p rusty-home-sim -- events 50` montre les évènements de la maison simulée.
+
+## Options du serveur
+
+| Option | Effet |
+| --- | --- |
+| `--zigbee2mqtt COURTIER` | Relie les appareils de ce courtier MQTT. Compte dans `MQTT_USERNAME` et `MQTT_PASSWORD` |
+| `--matter SERVEUR` | Relie les appareils de ce serveur Matter. Sans ces deux options, la maison est simulée |
+| `--address IP:PORT` | Adresse d'écoute, `127.0.0.1:8420` par défaut |
+| `--data FICHIER` | La maison, `rusty-home.db` par défaut |
+| `--backups DOSSIER` | Les copies, `rusty-home.backups` à côté de la maison par défaut |
+| `--certificate FICHIER`, `--key FICHIER` | Un autre certificat que celui de la maison |
+| `--no-encryption` | N'en crée pas un quand le serveur est ouvert au réseau |
+| `--interface DOSSIER` | Interface compilée, `ui/build` par défaut |
+| `--extensions DOSSIER` | Extensions livrées, compilées |
+| `--code-file FICHIER` | Y écrit le code du premier compte au lieu de l'afficher |
+| `--updates DOSSIER` | Où demander une mise à jour à `rusty-homectl` |
+
+Les extensions compilées sont gardées dans `rusty-home.cache`, à côté de la maison. Ce dossier peut être effacé quand le serveur est arrêté. Seul le compte du serveur doit pouvoir y écrire, car son contenu est exécuté.
+
+## Comment ça marche
+
+Un seul programme Rust garde l'état de la maison et sert l'interface. Les services radio restent des processus séparés.
+
+```mermaid
+flowchart LR
+  ecrans[Écrans : navigateur, tablette, téléphone] <-->|API et WebSocket| serveur
+  subgraph programme[rusty-home]
+    serveur[Serveur : état, comptes, SQLite, copies] <--> hote[Hôte d'extensions, Wasmtime]
+    hote <--> livrees[Zigbee, Matter, Automatisations, Énergie, Historique]
+    hote <--> autres[Extensions installées]
+  end
+  hote <-->|MQTT| z2m[Zigbee2MQTT]
+  hote <-->|WebSocket| matter[matterjs-server]
+```
+
+1. Une personne touche une lampe. L'interface envoie la commande au serveur, qui vérifie la valeur et la session.
+2. Le serveur la confie à l'extension qui apporte l'appareil. Elle la traduit, et l'hôte l'envoie : l'extension ne connaît ni l'adresse ni le mot de passe du courtier.
+3. L'appareil annonce sa nouvelle valeur. La commande devient confirmée, et tous les écrans la voient. Sans réponse à temps, elle échoue et l'écran le dit.
+
+## Organisation
+
+| Dossier | Contenu |
+| --- | --- |
+| `crates/automation` | Moteur d'automatisations, sans horloge ni réseau : déclencheurs, conditions, actions, délais, modes, horaires, soleil et scènes. L'extension `extensions/automation` le relie à la maison |
+| `crates/extension` | Extensions WebAssembly : interface (`wit/extension.wit`), permissions, isolation et relance, connexions MQTT et Matter, appareils qu'elles apportent |
+| `crates/link` | Ce que partagent Zigbee et Matter : changements, appareils physiques, santé et suivi des commandes |
+| `crates/matter` | Ce que dit matterjs-server : appareils, ponts, valeurs, commandes, ajout et retrait. L'extension `extensions/matter` le relie à la maison |
+| `crates/model` | Plan, pièces, appareils, capacités, états, commandes et événements |
+| `crates/server` | Programme `rusty-home` : état de la maison, comptes, sauvegarde SQLite, historique, connexion chiffrée, API `/api/v1` et interface |
+| `crates/sim` | Maison simulée de 20 pièces et 549 entités, toujours identique pour une même graine |
+| `crates/zigbee` | Ce que dit Zigbee2MQTT : appareils, valeurs, commandes, ajout et retrait, santé du réseau. L'extension `extensions/zigbee` le relie à la maison |
+| `extensions` | Kit Rust pour écrire une extension, les extensions livrées (Zigbee, Matter, Automatisations, Énergie, Historique), et deux exemples : chauffage et fenêtres, volets et chaleur |
+| `installer` | Installateur, commande `rusty-homectl`, création des archives, image de conteneur, paquet Debian et version de Zigbee2MQTT |
+| `ui` | Interface SvelteKit, composants UI SDK et système visuel Plan vivant |
+
+Les distances du plan sont en centimètres et les températures en dixièmes de degré.
+
+Les règles à suivre dans le code sont dans [CLAUDE.md](../CLAUDE.md), l'API dans [api.md](api.md), et l'écriture d'une extension dans [son guide](../extensions/README.md).
+
+## Assistant IA
+
+Un assistant IA peut lire et piloter l'interface ouverte dans un navigateur, avec les droits de la personne connectée. L'agent d'un navigateur compatible trouve seul les outils de la page (WebMCP) ; un agent qui exécute du code dans la page appelle `await agent.snapshot()`, puis `agent.act(…)`. Déverrouiller, effacer, enregistrer une automatisation ou toucher au réseau et aux extensions demande l'accord d'une personne à l'écran, et les comptes lui sont cachés. C'est une protection contre les gestes involontaires, pas contre un programme hostile déjà présent dans le navigateur.
+
+## Vérifier
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo test --workspace -- --ignored # avec Mosquitto, les paquets de l'essai Matter et la cible wasm32-wasip2
+cd ui && npm run lint && npm run check && npm test && npm run build
+shellcheck -s sh installer/*.sh installer/*/*.sh installer/debian/p*
+```
+
+L'essai Matter, dans `crates/server/tests/matter.rs`, ajoute, pilote et retire des appareils virtuels avec le vrai matterjs-server. Il tourne aussi avec `--ignored`, une fois ses paquets installés :
+
+```sh
+npm ci --prefix crates/matter/tests/maison
+cargo test -p rusty-home-server --test matter -- --ignored
+```
+
+`installer/test.sh` installe, met à jour, casse et retire Rusty Home. Il efface tout : le lancer en root sur une machine jetable. GitHub le fait sur Ubuntu et macOS quand `installer` change.
+
+Les essais de panne, dans `crates/server/tests/failures.rs`, coupent le courtier, le réseau, Zigbee2MQTT et le courant, puis vérifient que la maison se rétablit seule. Ils demandent `mosquitto` :
+
+```sh
+cargo test -p rusty-home-server --test failures -- --ignored
+```
+
+## Publier une version
+
+1. Changer la version dans `Cargo.toml`, puis relancer `cargo check` ici et dans `extensions` pour les deux `Cargo.lock`.
+2. Pousser une étiquette `v1.2.3`, égale à cette version.
+
+GitHub compile alors et publie les archives, l'image de conteneur et les paquets Debian. Pour changer la version de Zigbee2MQTT, modifier `installer/zigbee2mqtt/package.json`, lancer `npm install --package-lock-only --ignore-scripts` dans ce dossier, puis changer aussi `installer/container/compose.yaml`.
+
+## Performance
+
+GitHub vérifie à chaque envoi que le programme réel reste sous ces limites, avec 600 entités, 5 écrans ouverts et un courtier Mosquitto. Les mesures viennent d'une machine x86-64 de 4 cœurs ; celles d'un Raspberry Pi 4 restent à faire.
+
+| Mesure | Objectif de la v1 | Limite vérifiée | Mesuré |
+| --- | --- | --- | --- |
+| Mémoire, au plus | 100 Mo | 50 Mo | 26 Mo |
+| dont mémoire propre | aucun | 20 Mo | 8 Mo |
+| Du lancement à l'écran complet | 2 s | 500 ms | 20 ms |
+| De l'appui à l'envoi de la commande, p95 | 20 ms | 5 ms | 0,3 à 0,7 ms |
+| De l'appui à la confirmation affichée, p95 | aucun | 10 ms | 0,6 à 1,4 ms |
+
+La mémoire propre est celle que le système ne peut pas reprendre. Le reste est surtout une copie du programme, que certains noyaux chargent en entier. L'extension Zigbee est comprise, les autres s'ajoutent. La version de développement, non optimisée, a une limite de 70 Mo.
+
+Vérifier un mot de passe prend 46 Mo de plus pendant un court instant.
+
+```sh
+cargo test --release -p rusty-home-server --test performance -- --ignored --nocapture
+```

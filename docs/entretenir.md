@@ -1,0 +1,72 @@
+# Entretenir Rusty Home
+
+## Mettre à jour
+
+L'écran « Mises à jour », réservé aux administrateurs, signale une nouvelle version, l'installe et montre chaque étape. Le menu porte une pastille quand il y en a une. Pour le savoir, Rusty Home demande une fois par jour à GitHub le numéro de la dernière version, sans rien envoyer sur la maison.
+
+| Installation | Mettre à jour | Revenir en arrière |
+| --- | --- | --- |
+| `rusty-homectl` avec systemd | Bouton de l'écran, ou `sudo rusty-homectl update` | Bouton de l'écran, ou `sudo rusty-homectl rollback` |
+| `rusty-homectl` sans systemd, macOS | `sudo rusty-homectl update` | `sudo rusty-homectl rollback` |
+| Docker | `docker compose pull && docker compose up --detach` | `VERSION=` avec l'ancien numéro dans `.env`, puis `docker compose up --detach` |
+| Paquet Debian | `sudo apt install ./` avec le nouveau fichier | Même commande avec l'ancien fichier et `--allow-downgrades` |
+
+Avec `rusty-homectl`, la maison est copiée avant chaque mise à jour. Si la nouvelle version ne répond pas, l'ancienne revient seule avec ses données. Si l'ancienne version ne lit pas les données actuelles, revenir en arrière rend la maison d'avant la mise à jour, et l'état quitté reste copié sur la machine.
+
+Avec Docker ou le paquet Debian, une copie est faite avant chaque changement de format des données. Si l'ancienne version refuse les données, remettre à leur place la copie dont le nom finit par `-update.db`, comme expliqué [plus bas](#restaurer-sans-linterface).
+
+## Sauvegardes
+
+Chaque nuit à partir de 3 h, la maison est copiée, puis la copie est relue en entier avant d'être gardée : les sept dernières nuits, puis la première copie de chaque semaine pendant cinq semaines. L'écran « Sauvegardes » en fait une à la demande, en télécharge, en ajoute et en restaure. Restaurer copie d'abord l'état actuel, puis redémarre : il faut se reconnecter.
+
+Une copie contient le plan, les comptes, les automatisations, les scènes, les tableaux et l'historique. Elle ne contient pas :
+
+- les sessions ouvertes et le certificat ;
+- les réseaux Zigbee et Matter, gardés par Zigbee2MQTT et matterjs-server. Sans leur propre copie, il faudrait associer de nouveau chaque appareil.
+
+Garder de temps en temps une copie ailleurs que sur cette machine. Elle contient les comptes, avec leurs mots de passe sous forme d'empreintes : la garder privée.
+
+### Où sont les fichiers
+
+| Installation | Maison | Copies |
+| --- | --- | --- |
+| `rusty-homectl`, Linux | `/var/lib/rusty-home/serveur/rusty-home.db` | `/var/lib/rusty-home/copies` |
+| `rusty-homectl`, macOS | `/usr/local/var/rusty-home/serveur/rusty-home.db` | `/usr/local/var/rusty-home/copies` |
+| Docker | `/data/rusty-home.db`, dans le volume `rusty-home_home` | `/data/backups` |
+| Paquet Debian | `/var/lib/rusty-home/rusty-home.db` | `/var/lib/rusty-home/backups` |
+
+Le réseau Zigbee installé par `rusty-homectl` est dans `zigbee`, à côté de `serveur`.
+
+### Restaurer sans l'interface
+
+1. Arrêter Rusty Home.
+2. Mettre de côté `rusty-home.db`, et avec lui `rusty-home.db-journal` s'il existe.
+3. Copier la sauvegarde choisie sous le nom `rusty-home.db`, avec le même propriétaire que l'ancien fichier.
+4. Relancer Rusty Home.
+
+## Quand quelque chose ne va pas
+
+Commencer par `rusty-homectl status`, puis `rusty-homectl logs rusty-home` ou `rusty-homectl logs rusty-home-zigbee`. Avec Docker : `docker compose logs`. Avec le paquet Debian : `journalctl -u rusty-home`.
+
+| Ce qu'on voit | Que faire |
+| --- | --- |
+| « Zigbee2MQTT ne répond pas » | Voir `rusty-homectl logs rusty-home-zigbee`. La clé est-elle branchée ? `rusty-homectl coordinator` la choisit de nouveau |
+| Un appareil est muet | Vérifier son courant ou sa pile, et le rapprocher d'une prise Zigbee qui relaie le réseau |
+| Une commande échoue | L'écran dit pourquoi. Rusty Home attend la confirmation de l'appareil, il ne suppose jamais qu'elle a réussi |
+| Le navigateur refuse la page | L'adresse commence-t-elle par `https` ? Le port 8420 est-il ouvert dans le pare-feu ? L'installateur donne la commande |
+| « Trop d'essais » | Attendre 30 secondes |
+| Une automatisation ne fait rien | « Ce qu'elle a fait » donne la raison. Une automatisation lancée 100 fois en 10 secondes est suspendue |
+| « Les automatisations sont arrêtées » | Remettre leur extension en marche, dans « Extensions » |
+| La mise à jour a échoué | L'ancienne version tourne toujours. Voir `journalctl -u rusty-home-update` |
+| « la sauvegarde … est illisible » | Le fichier est abîmé et n'a pas été modifié : [restaurer une copie](#restaurer-sans-linterface) |
+
+Un mot de passe oublié se remplace en supprimant puis en recréant le compte, par un autre administrateur. S'il n'y en a pas d'autre, restaurer une copie ne suffit pas : elle contient le même mot de passe. Garder deux administrateurs évite ce cas.
+
+## Sécurité
+
+- Hors de la machine, la connexion est chiffrée. `--no-encryption` laisse passer les mots de passe en clair : à garder pour un serveur placé derrière un proxy qui chiffre.
+- Cinq mots de passe faux imposent une attente. Une session inutilisée se ferme après 90 jours. Changer son mot de passe ferme les autres sessions.
+- Une copie, une extension et une mise à jour demandent un administrateur.
+- Une extension est isolée : elle n'a ni fichiers ni réseau, sauf les serveurs acceptés par un administrateur. Sa signature prouve que deux versions viennent du même auteur, pas qu'il est honnête.
+- Les archives téléchargées sont vérifiées par une empreinte publiée au même endroit, sur GitHub. Elles ne sont pas encore signées.
+- matterjs-server n'a pas de mot de passe : le garder sur la machine ou un réseau de confiance.
