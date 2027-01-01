@@ -254,6 +254,20 @@ const PHRASES: Record<string, string> = {
 	"le compte Tuya est à relier de nouveau, dans l'écran Extensions":
 		'the Tuya account must be connected again, in the Extensions screen',
 	'Tuya a refusé la commande ({code})': 'Tuya refused the command ({code})',
+	'Celui de ton compte dans l’application eufy Clean. Un compte ouvert avec Google ou Apple n’a pas de mot de passe et ne se relie pas ainsi.':
+		'The one for your account in the eufy Clean app. An account opened with Google or Apple has no password and cannot be connected this way.',
+	'Il sert une seule fois, à relier le compte. Genkano ne le garde pas.':
+		'It is used only once, to connect the account. Genkano does not keep it.',
+	'eufy ne répond pas. Réessaie plus tard.': 'eufy is not responding. Try again later.',
+	"eufy a répondu d'une façon que Genkano ne comprend pas encore.":
+		'eufy answered in a way Genkano does not understand yet.',
+	'eufy refuse ce courriel ou ce mot de passe.': 'eufy refuses this email or password.',
+	'le hasard manque sur cet appareil': 'this device has no source of randomness',
+	"cet aspirateur n'est plus dans le compte eufy": 'this vacuum is no longer in the eufy account',
+	'eufy ne répond pas': 'eufy is not responding',
+	"l'aspirateur ne répond pas": 'the vacuum is not responding',
+	"l'aspirateur refuse la commande": 'the vacuum refuses the command',
+	"l'aspirateur est à sa base": 'the vacuum is at its base',
 	'Hilo ne répond pas': 'Hilo is not responding',
 	"cet appareil n'est plus dans le compte Hilo": 'this device is no longer in the Hilo account',
 	'cette consigne est hors des bornes': 'this setpoint is out of range',
@@ -322,7 +336,6 @@ const PHRASES: Record<string, string> = {
 		'an MQTT topic has 1 to {max} characters, “+” stands for one level and “#” for all the last ones',
 	"une adresse s'écrit « https://nom », « https://nom:port » ou « tls://nom:port », sans chemin ; « *. » devant un domaine complet désigne ses sous-domaines":
 		'an address is written “https://name”, “https://name:port” or “tls://name:port”, without a path; “*.” before a full domain means its subdomains',
-	"l'interface demandée s'écrit en deux nombres, comme 0.12":
 		'the interface asked for is written as two numbers, like 0.12',
 	'une caméra se montre chez un site nommé en entier, comme « https://camera.example.com »':
 		'a camera is shown by a site named in full, like “https://camera.example.com”',
