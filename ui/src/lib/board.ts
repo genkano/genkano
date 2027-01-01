@@ -1,6 +1,7 @@
 import { t } from './i18n';
 import { measuresOf } from './history';
 import type { Board, Card, ExtensionCard, Numbered, Period, Scene, Snapshot } from './model';
+import { shownOf } from './live';
 import { controlIcon } from './room';
 
 /** Ce que les cartes d'un tableau peuvent montrer. */
@@ -62,7 +63,10 @@ export interface Choices {
 	choices: { name: string; card: Card }[];
 }
 
-/** Tout ce qui peut s'ajouter à un tableau, par sorte de carte. */
+/**
+ * Tout ce qui peut s'ajouter à un tableau, par sorte de carte. Un appareil masqué ne se
+ * propose plus, mais la carte qui le montre déjà reste.
+ */
 export function choicesOf({ home, scenes, cards }: Known): Choices[] {
 	const rooms = home.floors.flatMap((floor) => floor.rooms);
 	const place = (id: string) => {
@@ -70,10 +74,11 @@ export function choicesOf({ home, scenes, cards }: Known): Choices[] {
 		const name = rooms.find((known) => known.id === room)?.name;
 		return name ? `, ${name}` : '';
 	};
+	const devices = shownOf({ home });
 	const all: Choices[] = [
 		{
 			label: t('Appareil'),
-			choices: home.devices.map(({ id, name }) => ({
+			choices: devices.map(({ id, name }) => ({
 				name: name + place(id),
 				card: { card: 'device', device: id, full: false }
 			}))
@@ -88,7 +93,7 @@ export function choicesOf({ home, scenes, cards }: Known): Choices[] {
 		},
 		{
 			label: t('Courbe'),
-			choices: measuresOf(home.devices).map(({ device, capability, label }) => ({
+			choices: measuresOf(devices).map(({ device, capability, label }) => ({
 				name: label + place(device),
 				card: { card: 'curve', device, capability, period: 'day' }
 			}))

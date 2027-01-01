@@ -48,6 +48,8 @@ enum Message<'a> {
         home: &'a Home,
         states: BTreeMap<&'a str, Vec<State>>,
         unavailable: &'a BTreeSet<DeviceId>,
+        /// Les appareils que les écrans ne montrent pas.
+        hidden: &'a BTreeSet<DeviceId>,
         /// Les appareils à voir en direct.
         cameras: &'a BTreeSet<DeviceId>,
         /// Les réglages décrits par les extensions, et leur valeur.
@@ -83,6 +85,10 @@ enum Message<'a> {
     },
     Linked {
         linked: Vec<LinkedView<'a>>,
+    },
+    /// Tous les appareils que les écrans ne montrent pas.
+    Hidden {
+        hidden: &'a BTreeSet<DeviceId>,
     },
     /// Toutes les caméras de la maison.
     Cameras {
@@ -211,6 +217,8 @@ pub(crate) struct World {
     home: Home,
     states: BTreeMap<DeviceId, DeviceStates>,
     unavailable: BTreeSet<DeviceId>,
+    /// Masqués par un administrateur. Un appareil absent reste masqué à son retour.
+    hidden: BTreeSet<DeviceId>,
     cameras: BTreeSet<DeviceId>,
     controls: Panels,
     actions: BTreeMap<DeviceId, LastAction>,
@@ -270,6 +278,15 @@ pub(crate) enum PlanRefused {
     Store(#[from] StoreError),
 }
 
+/// Le choix des appareils à montrer n'a pas été enregistré.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum HideRefused {
+    #[error("L'appareil {0} n'existe pas.")]
+    Unknown(DeviceId),
+    #[error("Le changement n'a pas pu être enregistré sur le disque.")]
+    Store(#[from] StoreError),
+}
+
 impl Hub {
     /// Une maison simulée. Les commandes
     /// acceptées partent dans `commands`.
@@ -289,6 +306,7 @@ impl Hub {
             home,
             states,
             unavailable: BTreeSet::new(),
+            hidden: BTreeSet::new(),
             cameras: BTreeSet::new(),
             controls: Panels::new(),
             actions: BTreeMap::new(),
@@ -327,6 +345,7 @@ impl Hub {
             home: Home::default(),
             states: BTreeMap::new(),
             unavailable: BTreeSet::new(),
+            hidden: BTreeSet::new(),
             cameras: BTreeSet::new(),
             controls: Panels::new(),
             actions: BTreeMap::new(),
@@ -358,6 +377,7 @@ impl Hub {
         world.scenes = store.shelf(Shelf::Scenes)?.into_iter().map(|(id, scene)| (SceneId(id), scene)).collect();
         world.place = store.place()?;
         world.theme = store.theme()?;
+        world.hidden = store.hidden()?;
         world.automations = store
             .shelf(Shelf::Automations)?
             .into_iter()
@@ -409,6 +429,27 @@ impl Hub {
         let mut world = self.world();
         world.theme = theme;
         let _ = self.messages.send(encode(&Message::Theme { theme }));
+        Ok(())
+    }
+
+    /// Masque des appareils sur tous les écrans, ou les montre de nouveau. Rien d'autre ne
+    /// change pour eux : les automatisations les suivent et les commandent toujours.
+    pub(crate) async fn set_hidden(&self, devices: Vec<DeviceId>, hidden: bool) -> Result<(), HideRefused> {
+        let _saving = self.saving.lock().await;
+        if hidden {
+            let world = self.world();
+            if let Some(unknown) = devices.iter().find(|device| world.home.device(device).is_none()) {
+                return Err(HideRefused::Unknown(unknown.clone()));
+            }
+        }
+        self.store.save_hidden(devices.clone(), hidden).await?;
+        let mut world = self.world();
+        if hidden {
+            world.hidden.extend(devices);
+        } else {
+            world.hidden.retain(|device| !devices.contains(device));
+        }
+        let _ = self.messages.send(encode(&Message::Hidden { hidden: &world.hidden }));
         Ok(())
     }
 
@@ -751,6 +792,7 @@ impl World {
             home: &self.home,
             states: self.states.iter().map(|(id, states)| (id.as_str(), states.iter().collect())).collect(),
             unavailable: &self.unavailable,
+            hidden: &self.hidden,
             cameras: &self.cameras,
             controls: &self.controls,
             actions: &self.actions,
@@ -1016,6 +1058,32 @@ mod tests {
         let snapshot = json(&hub.subscribe().0);
         assert_eq!(snapshot["revision"], 2);
         assert_eq!(snapshot["home"]["devices"][0]["placement"]["room"], "bureau");
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_hidden_device_stays_hidden_and_keeps_working() {
+        let path = std::env::temp_dir().join(format!("genkano-{}-hidden.db", std::process::id()));
+        let open = || Hub::real(Arc::new(Store::open(&path).unwrap()), Site::default()).unwrap().0;
+        let id = |text: &str| DeviceId::new(text).unwrap();
+        let hub = open();
+        hub.apply(&Source::Zigbee, Update::Devices(vec![lamp("a", "A"), lamp("b", "B")]));
+        let (_, mut messages) = hub.subscribe();
+        hub.set_hidden(vec![id("a"), id("b")], true).await.unwrap();
+        assert_eq!(json(&messages.try_recv().unwrap()), json!({"type": "hidden", "hidden": ["a", "b"]}));
+        hub.set_hidden(vec![id("b")], false).await.unwrap();
+        // Une liste refusée ne change rien, même pour ses appareils connus.
+        assert!(matches!(hub.set_hidden(vec![id("b"), id("z")], true).await, Err(HideRefused::Unknown(_))));
+        drop(hub);
+
+        // Le choix attend le retour de l'appareil, qui reste dans la maison.
+        let hub = open();
+        assert_eq!(json(&hub.subscribe().0)["hidden"], json!(["a"]));
+        hub.apply(&Source::Zigbee, Update::Devices(vec![lamp("a", "A")]));
+        let snapshot = json(&hub.subscribe().0);
+        assert_eq!(snapshot["hidden"], json!(["a"]));
+        assert_eq!(snapshot["home"]["devices"][0]["id"], "a");
+        assert!(hub.world().accepts(&id("a"), Command::SetPower(true)).is_ok());
         std::fs::remove_file(path).unwrap();
     }
 

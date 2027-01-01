@@ -1,14 +1,15 @@
 //! La sauvegarde sur disque, dans un fichier SQLite.
 
+use std::collections::BTreeSet;
 use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use genkano_model::{Plan, Theme};
+use genkano_model::{DeviceId, Plan, Theme};
 use rusqlite::{Connection, ErrorCode, OptionalExtension};
 use thiserror::Error;
 
-pub(crate) const VERSION: i64 = 16;
+pub(crate) const VERSION: i64 = 17;
 
 /// La sauvegarde ne peut pas être lue ou écrite.
 #[derive(Debug, Error)]
@@ -296,6 +297,16 @@ impl Store {
             // pour que le retour en arrière rende la copie faite avant la mise à jour.
             connection.pragma_update(None, "user_version", 16)?;
         }
+        if version < 17 {
+            let change = connection.transaction()?;
+            change.execute_batch(
+                "CREATE TABLE hidden_device (
+                    device TEXT PRIMARY KEY
+                ) STRICT, WITHOUT ROWID;
+                PRAGMA user_version = 17;",
+            )?;
+            change.commit()?;
+        }
         Ok(Self(Mutex::new(connection)))
     }
 
@@ -355,6 +366,34 @@ impl Store {
         let data = serde_json::to_string(&theme)?;
         self.run(move |connection| {
             connection.execute("INSERT OR REPLACE INTO theme (id, data) VALUES (1, ?1)", [data])?;
+            Ok(())
+        })
+        .await
+    }
+
+    /// Les appareils que personne ne veut voir, même absents de la maison en ce moment.
+    pub(crate) fn hidden(&self) -> Result<BTreeSet<DeviceId>, StoreError> {
+        let connection = self.connection();
+        let mut query = connection.prepare("SELECT device FROM hidden_device")?;
+        let rows = query.query_map([], |row| row.get::<_, String>(0))?;
+        // Un identifiant illisible ne désigne aucun appareil : rien n'est à masquer.
+        Ok(rows.collect::<Result<Vec<_>, _>>()?.into_iter().filter_map(|id| DeviceId::new(id).ok()).collect())
+    }
+
+    pub(crate) async fn save_hidden(self: &Arc<Self>, devices: Vec<DeviceId>, hidden: bool) -> Result<(), StoreError> {
+        self.run(move |connection| {
+            let change = connection.transaction()?;
+            {
+                let mut query = change.prepare(if hidden {
+                    "INSERT OR IGNORE INTO hidden_device (device) VALUES (?1)"
+                } else {
+                    "DELETE FROM hidden_device WHERE device = ?1"
+                })?;
+                for device in &devices {
+                    query.execute([device.as_str()])?;
+                }
+            }
+            change.commit()?;
             Ok(())
         })
         .await
@@ -429,6 +468,7 @@ mod tests {
                 DROP TABLE second_factor;
                 DROP TABLE tunnel;
                 DROP TABLE online_account;
+                DROP TABLE hidden_device;
                 ALTER TABLE session DROP COLUMN verified;
                 INSERT INTO series VALUES (1, 'prise', 'consumption'), (2, 'climat', 'temperature');
                 INSERT INTO measure VALUES (7200, 1, 0, 9, 5), (7500, 1, 0, 9, 7), (10800, 1, 0, 9, 1), (7200, 2, 0, 9, 200);

@@ -33,7 +33,7 @@ use crate::cameras;
 use crate::esphome::BoardRefused as EsphomeRefused;
 use crate::extensions::ExtensionRefused;
 use crate::history::{Period, now_s, recorded};
-use crate::hub::{Hub, PlanRefused, Source, alive, rejected};
+use crate::hub::{HideRefused, Hub, PlanRefused, Source, alive, rejected};
 use crate::logs::Logs;
 use crate::online::{AccountRefused, Begun, Finished};
 use crate::peers::PeerRefused;
@@ -169,6 +169,7 @@ fn served(api: Api, interface: &Path, from: Recognize) -> Router {
     let routes = Router::new()
         .route("/live", get(live))
         .route("/devices/{id}/live", get(watch_camera))
+        .route("/devices/hidden", put(hide_devices))
         .route("/plan", put(save_plan))
         .route("/history", get(history))
         .route("/network", put(open_network))
@@ -290,6 +291,19 @@ impl From<PlanRefused> for Refused {
             PlanRefused::Outdated => StatusCode::CONFLICT,
             PlanRefused::Store(_) => {
                 tracing::error!(?error, "plan non enregistré");
+                StatusCode::INTERNAL_SERVER_ERROR
+            }
+        };
+        Self(status, error.to_string())
+    }
+}
+
+impl From<HideRefused> for Refused {
+    fn from(error: HideRefused) -> Self {
+        let status = match &error {
+            HideRefused::Unknown(_) => StatusCode::NOT_FOUND,
+            HideRefused::Store(_) => {
+                tracing::error!(?error, "appareils masqués non enregistrés");
                 StatusCode::INTERNAL_SERVER_ERROR
             }
         };
@@ -1154,6 +1168,20 @@ async fn set_place(State(api): State<Api>, headers: HeaderMap, body: Bytes) -> R
 async fn set_theme(State(api): State<Api>, headers: HeaderMap, body: Bytes) -> Result<StatusCode, Refused> {
     api.visitor(&headers).await?.admin()?;
     api.hub.set_theme(read(&body)?).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Des appareils à masquer sur tous les écrans, ou à montrer de nouveau.
+#[derive(Deserialize)]
+struct Hiding {
+    devices: Vec<DeviceId>,
+    hidden: bool,
+}
+
+async fn hide_devices(State(api): State<Api>, headers: HeaderMap, body: Bytes) -> Result<StatusCode, Refused> {
+    api.visitor(&headers).await?.admin()?;
+    let Hiding { devices, hidden } = read(&body)?;
+    api.hub.set_hidden(devices, hidden).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

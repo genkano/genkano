@@ -48,6 +48,7 @@ Hors de la maison, seule une session ouverte avec un code est reconnue. Une dema
 | --- | --- |
 | `event` | Dans `event` : `state_changed`, `action_triggered`, `availability_changed` ou `command_updated`, avec l'appareil et `data` |
 | `snapshot` | Toute la maison de nouveau, quand la liste des appareils ou le plan change, ou après un retard |
+| `hidden` | Les appareils que les écrans ne montrent pas. Ils restent dans `home`, avec leurs valeurs |
 | `cameras` | Les appareils à voir en direct |
 | `controls` | Les réglages que les extensions décrivent, par appareil : `id`, `name`, `kind` (`switch`, `choice`, `number`, `button` ou `text`), `value`, et parfois `confirm`, ce qu'il faut accepter avant |
 | `reading` | La nouvelle valeur d'un de ces réglages : `device`, `control` et `value` |
@@ -98,6 +99,7 @@ L'image ne passe pas par Genkano : après `answer`, elle continue même si cette
 | Demande | Effet | Rôle |
 | --- | --- | --- |
 | `PUT plan` | Remplacer le plan : `{"revision", "floors", "placements"}`. `revision` vient du dernier `snapshot`, et une autre valeur est refusée | administrateur |
+| `PUT devices/hidden` | Masquer des appareils sur tous les écrans, ou les montrer de nouveau : `{"devices": ["salon.prise"], "hidden": true}`. Ils se commandent toujours | administrateur |
 | `PUT network` | Ouvrir ou fermer le réseau Zigbee : `{"open": true}` | administrateur |
 | `PUT network/{adresse}`, `DELETE network/{adresse}` | Renommer (`{"name"}`) ou retirer un appareil Zigbee. `?force=true` retire un appareil qui ne répond plus | administrateur |
 | `POST matter` | Ajouter un appareil Matter : `{"code"}` | administrateur |

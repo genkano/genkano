@@ -3,6 +3,7 @@ import { said } from './i18n/phrases';
 import type {
 	Color,
 	Control,
+	Device,
 	EsphomeNetwork,
 	ExtensionCard,
 	ExtensionScreen,
@@ -94,6 +95,18 @@ function film(live: LiveHome, cameras: string[]) {
 	for (const device of live.home.devices) device.camera = cameras.includes(device.id);
 }
 
+/** Marque les appareils que les écrans ne montrent pas. */
+function hide(live: LiveHome, hidden: string[]) {
+	for (const device of live.home.devices) device.hidden = hidden.includes(device.id);
+}
+
+/**
+ * Les appareils à montrer. Un danger, une automatisation ou un total de la maison
+ * compte aussi les autres.
+ */
+export const shownOf = ({ home }: Pick<Snapshot, 'home'>): Device[] =>
+	home.devices.filter(({ hidden }) => !hidden);
+
 /** Donne à chaque appareil les réglages que son extension décrit. */
 function equip(live: LiveHome, controls: Record<string, Control[]>) {
 	for (const device of live.home.devices) device.controls = controls[device.id];
@@ -105,6 +118,7 @@ export function apply(live: LiveHome, message: ServerMessage): void {
 		case 'snapshot': {
 			const { simulated, offline, revision, home, states, unavailable, actions, matter } = message;
 			Object.assign(live, { simulated, offline, revision, home, states, unavailable, actions });
+			hide(live, message.hidden);
 			film(live, message.cameras);
 			equip(live, message.controls);
 			live.matter = matter;
@@ -118,6 +132,9 @@ export function apply(live: LiveHome, message: ServerMessage): void {
 			live.network = message.network && received(message.network);
 			return;
 		}
+		case 'hidden':
+			hide(live, message.hidden);
+			return;
 		case 'cameras':
 			film(live, message.cameras);
 			return;

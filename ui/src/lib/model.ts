@@ -104,6 +104,8 @@ export interface Device {
 	camera?: boolean;
 	/** Les réglages que son extension décrit. Ajoutés par `live.ts`. */
 	controls?: Control[];
+	/** Un administrateur ne veut pas le voir. Ajouté par `live.ts`. */
+	hidden?: boolean;
 }
 
 /** La valeur d'un réglage décrit par une extension, écrite aussi dans `crates/link/src/controls.rs`. */
@@ -275,6 +277,8 @@ export type ServerMessage =
 			offline: Source[];
 			revision: number;
 			unavailable: string[];
+			/** Les appareils que les écrans ne montrent pas. */
+			hidden: string[];
 			/** Les appareils à voir en direct. */
 			cameras: string[];
 			/** Les réglages décrits par les extensions, par appareil. */
@@ -296,6 +300,8 @@ export type ServerMessage =
 			phrases: number;
 	  } & Snapshot)
 	| { type: 'theme'; theme: Theme }
+	/** Tous les appareils que les écrans ne montrent pas. */
+	| { type: 'hidden'; hidden: string[] }
 	/** Toutes les caméras de la maison. */
 	| { type: 'cameras'; cameras: string[] }
 	/** Tous les réglages décrits par les extensions. */

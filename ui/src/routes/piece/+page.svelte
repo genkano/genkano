@@ -12,6 +12,7 @@
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import { lampsOf } from '#lib/lighting.ts';
 	import { measuresOf } from '#lib/history.ts';
+	import { shownOf } from '#lib/live.ts';
 	import { climateOf, controlIcon, valuesOf } from '#lib/room.ts';
 
 	const connection = getConnection();
@@ -22,7 +23,10 @@
 	const room = $derived(
 		live.home.floors.flatMap(({ rooms }) => rooms).find((room) => room.id === id)
 	);
-	const devices = $derived(live.home.devices.filter(({ placement }) => placement?.room === id));
+	const devices = $derived(shownOf(live).filter(({ placement }) => placement?.room === id));
+	const hiding = $derived(
+		live.home.devices.some(({ hidden, placement }) => hidden && placement?.room === id)
+	);
 	const lamps = $derived(lampsOf(live).filter((lamp) => lamp.room === id));
 	const climate = $derived(climateOf(live, devices));
 
@@ -54,7 +58,14 @@
 		{#each climate as line, index (index)}<span class="climate">{line}</span>{/each}
 	</PageHeader>
 	<Notices />
-	{#if room && devices.length === 0}
+	{#if room && devices.length === 0 && hiding}
+		<p>
+			{t('Les appareils de cette pièce sont masqués.')}
+			{#if connection.admin}
+				<a href="/appareils/affiches/">{t('Choisir les appareils affichés')}</a>
+			{/if}
+		</p>
+	{:else if room && devices.length === 0}
 		<p>{t('Aucun appareil dans cette pièce.')} <a href="/plan/">{t('Placer un appareil')}</a></p>
 	{:else if room}
 		<div class="columns">

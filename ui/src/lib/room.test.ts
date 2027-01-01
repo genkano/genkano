@@ -54,6 +54,9 @@ describe('pièce', () => {
 		expect(dangersOf({ ...live, states })).toEqual([
 			'Fuite d’eau détectée : Détecteur de fuite, Salle de bain'
 		]);
+		// Masquer un détecteur ne fait jamais taire son alerte.
+		const devices = live.home.devices.map((device) => ({ ...device, hidden: true }));
+		expect(dangersOf({ home: { ...live.home, devices }, states })).toHaveLength(1);
 	});
 
 	it('décrit un appareil absent ou muet', () => {

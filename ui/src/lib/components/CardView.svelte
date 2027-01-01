@@ -5,7 +5,7 @@
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import { lampsOf, lightShare, roomLight } from '#lib/lighting.ts';
 	import { unlocking } from '#lib/automation.ts';
-	import { isOn, numberOf, switchOf, vacuumOf } from '#lib/live.ts';
+	import { isOn, numberOf, shownOf, switchOf, vacuumOf } from '#lib/live.ts';
 	import type { Card } from '#lib/model.ts';
 	import { bound, climateOf, controlIcon, glanceOf, isActive, valuesOf } from '#lib/room.ts';
 	import CurveCard from './CurveCard.svelte';
@@ -90,7 +90,7 @@
 		const light = roomLight(own);
 		const climate = climateOf(
 			live,
-			live.home.devices.filter(({ placement }) => placement?.room === id)
+			shownOf(live).filter(({ placement }) => placement?.room === id)
 		);
 		return {
 			id,
