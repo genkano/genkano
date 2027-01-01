@@ -14,12 +14,16 @@ pub struct Peer {
     pub name: String,
 }
 
+/// Le port que l'appareil annonce en ce moment sur le réseau, quand il change à
+/// chaque démarrage. L'hôte le cherche avant de s'y connecter.
+pub const ANNOUNCED: u16 = 0;
+
 /// Une connexion à un appareil.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Line {
     /// L'appareil.
     pub peer: String,
-    /// Le port.
+    /// Le port, ou [`ANNOUNCED`].
     pub port: u16,
 }
 

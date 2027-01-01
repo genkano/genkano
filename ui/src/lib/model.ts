@@ -681,6 +681,10 @@ export interface Permissions {
 		wake?: boolean;
 		/** L'appareil demande un accord sur son écran, au lieu d'un code. */
 		consent?: boolean;
+		/** Le début du modèle, quand d'autres appareils s'annoncent pareil. */
+		model?: string;
+		/** Le port que l'appareil annonce, où l'extension chiffre elle-même. */
+		announced?: boolean;
 	} | null;
 	/** Agir avec un compte en ligne, dont Genkano garde l'accès. */
 	account?: OnlineAccount;

@@ -1,15 +1,17 @@
-//! Le programme réel, les extensions Google Cast, Android TV et Samsung TV, et des
+//! Le programme réel, les extensions Google Cast, Android TV, Samsung TV et Apple TV, et des
 //! appareils simulés qui parlent par de vraies connexions.
 #![allow(clippy::unwrap_used)]
 
 mod support;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
+use genkano_apple_tv::simulated::Apple;
 use genkano_extension::PeerIdentity;
 use genkano_link::wire::{Writer, fields, put_varint, varint};
+use mdns_sd::{ServiceDaemon, ServiceInfo};
 use rustls::client::danger::HandshakeSignatureValid;
 use rustls::crypto::{CryptoProvider, verify_tls12_signature, verify_tls13_signature};
 use rustls::pki_types::{CertificateDer, PrivatePkcs8KeyDer, UnixTime};
@@ -547,5 +549,101 @@ async fn a_samsung_television_is_accepted_and_driven() {
     assert!(path.contains("name=R2Vua2Fubw==&token="), "{path}");
     run(&mut screen, &tv, "set_volume", json!(5)).await;
     assert_eq!(http(&url, "DELETE", again.trim_end_matches("/code"), &cookie, &Value::Null).await.0, 204);
+    state(&url, &cookie, |message| message["home"]["devices"] == json!([])).await;
+}
+
+/// Une Apple TV branchée au réseau : son port change à chaque démarrage.
+struct Plugged {
+    apple: Arc<Mutex<Apple>>,
+    network: ServiceDaemon,
+    serving: tokio::task::JoinHandle<()>,
+}
+
+impl Plugged {
+    async fn start(apple: Arc<Mutex<Apple>>, host: &str) -> Self {
+        let listener = TcpListener::bind("0.0.0.0:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let network = ServiceDaemon::new().unwrap();
+        for (name, port, model) in [("Salon", port, "AppleTV14,1"), ("Mac", 9, "MacBookPro18,1")] {
+            let about = [("rpmd", model), ("rpfl", "0x627B2")];
+            let host = format!("{}{host}.", if name == "Mac" { "mac-" } else { "" });
+            let service = ServiceInfo::new("_companion-link._tcp.local.", name, &host, "", port, &about[..]).unwrap();
+            network.register(service.enable_addr_auto()).unwrap();
+        }
+        let own = Arc::clone(&apple);
+        let serving = tokio::spawn(async move {
+            loop {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                own.lock().unwrap().opened();
+                let mut piece = [0; 4096];
+                while let Ok(length @ 1..) = stream.read(&mut piece).await {
+                    let reply = own.lock().unwrap().heard(&piece[..length]);
+                    if stream.write_all(&reply).await.is_err() {
+                        break;
+                    }
+                }
+            }
+        });
+        Self { apple, network, serving }
+    }
+
+    fn unplug(self) -> Arc<Mutex<Apple>> {
+        self.serving.abort();
+        let stopped = self.network.shutdown().unwrap();
+        while stopped.recv_timeout(Duration::from_secs(2)).is_ok() {}
+        self.apple
+    }
+}
+
+#[tokio::test]
+#[ignore = "demande la cible wasm32-wasip2, et un réseau qui laisse passer la découverte"]
+async fn an_apple_tv_is_found_paired_and_followed() {
+    let folder = Folder::new("apple");
+    let host = format!("genkano-essai-{}.local", std::process::id());
+    let plugged = Plugged::start(Arc::new(Mutex::new(Apple::new("4821"))), &host).await;
+    plugged.apple.lock().unwrap().volume = Some(0.2);
+    let (server, url, code) = start_server_with(&["--esphome"], &folder, true);
+    let person = json!({"code": code, "name": "Alice", "password": "mot de passe"});
+    let (_, cookie) = http(&url, "POST", "setup", "", &person).await;
+    install(&url, &cookie, &built("extensions/apple-tv", "apple_tv")).await;
+
+    // Le Mac s'annonce sous le même nom : il n'est pas proposé.
+    let peers = "extensions/apple-tv/peers";
+    let found = read(&url, &format!("{peers}/found"), &cookie).await;
+    let ours: Vec<_> = found.as_array().unwrap().iter().filter(|peer| peer["host"].as_str() == Some(&host)).collect();
+    assert_eq!(ours, [&json!({"name": "Salon", "model": "AppleTV14,1", "host": host, "added": false})], "{found}");
+    assert!(!found.to_string().contains("MacBook"));
+    let absent = json!({"host": "genkano-absent.local"});
+    assert_eq!(http(&url, "POST", peers, &cookie, &absent).await.0, 502);
+
+    let own = json!({"host": host, "name": "Salon"});
+    assert_eq!(http(&url, "POST", peers, &cookie, &own).await.0, 201);
+    let waiting = state(&url, &cookie, |message| progress(message, "apple-tv") == "needs_code").await;
+    let pairing = format!("{peers}/{}/code", waiting["linked"][0]["nodes"][0]["address"].as_str().unwrap());
+    assert_eq!(http(&url, "PUT", &pairing, &cookie, &json!({"code": "1111"})).await.0, 422);
+    state(&url, &cookie, |message| progress(message, "apple-tv") == "needs_code").await;
+    assert_eq!(http(&url, "PUT", &pairing, &cookie, &json!({"code": "4821"})).await.0, 204);
+    let ready = |message: &Value| {
+        let tv = device(message, "Salon");
+        tv.is_some_and(|tv| message["states"][&tv].as_array().is_some_and(|states| states.len() == 2))
+    };
+    let home = state(&url, &cookie, ready).await;
+    let tv = device(&home, "Salon").unwrap();
+    let mut screen = open(&url, &cookie).await.unwrap();
+    run(&mut screen, &tv, "set_power", json!(false)).await;
+    assert!(!plugged.apple.lock().unwrap().awake);
+    run(&mut screen, &tv, "set_power", json!(true)).await;
+    run(&mut screen, &tv, "set_playing", json!(true)).await;
+    run(&mut screen, &tv, "set_playing", json!(false)).await;
+
+    // Redémarrées toutes les deux : un autre port, et aucun code.
+    drop(server);
+    let apple = plugged.unplug();
+    let _plugged = Plugged::start(apple, &host).await;
+    let (_server, url, _) = start_server_with(&["--esphome"], &folder, false);
+    state(&url, &cookie, ready).await;
+    let mut screen = open(&url, &cookie).await.unwrap();
+    run(&mut screen, &tv, "set_power", json!(false)).await;
+    assert_eq!(http(&url, "DELETE", pairing.trim_end_matches("/code"), &cookie, &Value::Null).await.0, 204);
     state(&url, &cookie, |message| message["home"]["devices"] == json!([])).await;
 }
