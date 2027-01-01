@@ -20,8 +20,8 @@ use wasmtime::{Engine, Error, Result, Store, bail, format_err};
 use crate::catalog::{PACKAGE, readable};
 use crate::runtime::Guest;
 use crate::runtime::bindings::genkano::extension::{
-    account, automation, bluetooth, cards, clock, controls, esphome, history, home, host, live, matter, mqtt, network,
-    peers, provider, screens, sockets, tunnel, types,
+    account, automation, bluetooth, cards, clock, controls, esphome, history, home, host, live, maps, matter, mqtt,
+    network, peers, provider, screens, sockets, tunnel, types,
 };
 
 /// Ce que l'hôte copie au plus pour un seul appel : une valeur nommée prend bien
@@ -96,6 +96,8 @@ fn find(interface: &str, function: &str) -> Option<Call> {
         ("live", "ready") => now(|guest, (viewing, servers)| live::Host::ready(guest, viewing, servers)),
         ("live", "tell") => now(|guest, (viewing, signal)| live::Host::tell(guest, viewing, signal)),
         ("live", "failed") => now(|guest, (viewing, reason)| live::Host::failed(guest, viewing, reason)),
+        ("maps", "offer") => now(|guest, (plans,)| maps::Host::offer(guest, plans)),
+        ("maps", "place") => now(|guest, (device, marks)| maps::Host::place(guest, device, marks)),
         ("matter", "send") => now(|guest, (message,)| matter::Host::send(guest, message)),
         ("mqtt", "subscribe") => now(|guest, (filter,)| mqtt::Host::subscribe(guest, filter)),
         ("mqtt", "publish") => now(|guest, (topic, payload)| mqtt::Host::publish(guest, topic, payload)),
@@ -423,9 +425,11 @@ mod tests {
     #[test]
     fn the_interface_only_grows() {
         let now = described(include_str!("../wit/extension.wit"));
-        for (version, text) in
-            [("0.11", include_str!("../wit-past/0.11.wit")), ("0.12", include_str!("../wit-past/0.12.wit"))]
-        {
+        for (version, text) in [
+            ("0.11", include_str!("../wit-past/0.11.wit")),
+            ("0.12", include_str!("../wit-past/0.12.wit")),
+            ("0.13", include_str!("../wit-past/0.13.wit")),
+        ] {
             let past = described(text);
             let same = |past: &BTreeMap<String, String>, now: &BTreeMap<String, String>| {
                 for (name, ty) in past {

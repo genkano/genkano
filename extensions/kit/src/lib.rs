@@ -129,6 +129,11 @@ pub mod controls {
     };
 }
 
+/// Le plan que l'extension dessine pour un de ses appareils, et les repères qui y bougent.
+pub mod maps {
+    pub use crate::bindings::genkano::extension::maps::{Mark, Plan, Point, Refusal, Sign, Zone, offer, place};
+}
+
 /// Le courtier MQTT de la maison, limité aux sujets de la fiche. Les messages
 /// arrivent dans [`Event::Message`](crate::Event::Message), après
 /// [`Event::Broker`](crate::Event::Broker).

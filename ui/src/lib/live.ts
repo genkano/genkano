@@ -5,6 +5,7 @@ import type {
 	Color,
 	Control,
 	Device,
+	DrawnMap,
 	EsphomeNetwork,
 	ExtensionCard,
 	ExtensionScreen,
@@ -118,6 +119,11 @@ function equip(live: LiveHome, controls: Record<string, Control[]>) {
 	for (const device of live.home.devices) device.controls = controls[device.id];
 }
 
+/** Donne à chaque appareil le plan que son extension dessine. */
+function draw(live: LiveHome, maps: Record<string, DrawnMap>) {
+	for (const device of live.home.devices) device.map = maps[device.id];
+}
+
 /** Applique un message du serveur. */
 export function apply(live: LiveHome, message: ServerMessage): void {
 	switch (message.type) {
@@ -128,6 +134,7 @@ export function apply(live: LiveHome, message: ServerMessage): void {
 			conceal(live, message.concealed);
 			film(live, message.cameras);
 			equip(live, message.controls);
+			draw(live, message.maps);
 			live.matter = matter;
 			live.esphome = message.esphome;
 			live.linked = message.linked;
@@ -151,6 +158,14 @@ export function apply(live: LiveHome, message: ServerMessage): void {
 		case 'controls':
 			equip(live, message.controls);
 			return;
+		case 'maps':
+			draw(live, message.maps);
+			return;
+		case 'marks': {
+			const map = live.home.devices.find(({ id }) => id === message.device)?.map;
+			if (map) map.marks = message.marks;
+			return;
+		}
 		case 'reading': {
 			const device = live.home.devices.find(({ id }) => id === message.device);
 			const control = device?.controls?.find(({ id }) => id === message.control);

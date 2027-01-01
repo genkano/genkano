@@ -104,6 +104,8 @@ export interface Device {
 	camera?: boolean;
 	/** Les réglages que son extension décrit. Ajoutés par `live.ts`. */
 	controls?: Control[];
+	/** Le plan que son extension dessine. Ajouté par `live.ts`. */
+	map?: DrawnMap;
 	/** Un administrateur ne veut pas le voir. Ajouté par `live.ts`. */
 	hidden?: boolean;
 	/** Les informations à ne pas montrer, d'après `details.ts`. Ajoutées par `live.ts`. */
@@ -139,6 +141,34 @@ export type Control = {
 			unit: string | null;
 	  }
 );
+
+/** Un endroit d'un plan, depuis le haut à gauche : `[x, y]`. */
+export type MapPoint = [number, number];
+
+/** Une partie d'un plan, comme une pièce. */
+export interface MapZone {
+	name: string;
+	/** Des contours fermés. Ce qui est entouré deux fois est un trou. */
+	outline: MapPoint[][];
+	/** L'interrupteur de l'appareil qui la choisit. */
+	control?: string;
+}
+
+/** Un repère, qui peut bouger. */
+export interface MapMark {
+	sign: 'device' | 'base';
+	at: MapPoint;
+	/** En degrés depuis le haut, dans le sens des aiguilles d'une montre. */
+	heading?: number;
+}
+
+/** Le plan qu'une extension dessine pour un appareil, écrit aussi dans `crates/link/src/maps.rs`. */
+export interface DrawnMap {
+	width: number;
+	height: number;
+	zones: MapZone[];
+	marks: MapMark[];
+}
 
 export interface Snapshot {
 	home: { floors: Floor[]; devices: Device[] };
@@ -295,6 +325,8 @@ export type ServerMessage =
 			cameras: string[];
 			/** Les réglages décrits par les extensions, par appareil. */
 			controls: Record<string, Control[]>;
+			/** Les plans dessinés par les extensions, par appareil. */
+			maps: Record<string, DrawnMap>;
 			/** Le dernier appui sur les boutons de chaque appareil. */
 			actions: Record<string, LastAction>;
 			/** Absent si la maison n'utilise pas Zigbee. */
@@ -320,6 +352,9 @@ export type ServerMessage =
 	| { type: 'cameras'; cameras: string[] }
 	/** Tous les réglages décrits par les extensions. */
 	| { type: 'controls'; controls: Record<string, Control[]> }
+	/** Tous les plans dessinés par les extensions. */
+	| { type: 'maps'; maps: Record<string, DrawnMap> }
+	| { type: 'marks'; device: string; marks: MapMark[] }
 	| { type: 'reading'; device: string; control: string; value: Reading | null }
 	/** Toutes les cartes des extensions. */
 	| { type: 'cards'; cards: ExtensionCard[] }

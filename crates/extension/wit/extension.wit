@@ -3,7 +3,7 @@
 /// Elle ne fait que grandir : on y ajoute des fonctions, des interfaces et des cas,
 /// sans rien retirer ni renommer, et un champ ajouté à un `record` est un `option`.
 /// Une extension compilée pour une version plus ancienne continue ainsi de marcher.
-package genkano:extension@0.13.0;
+package genkano:extension@0.14.0;
 
 interface types {
     /// Ce qu'un appareil sait faire ou mesurer.
@@ -693,6 +693,65 @@ interface controls {
     failed: func(adjustment: u64, reason: string);
 }
 
+/// Le plan qu'une extension dessine pour un de ses appareils, comme celui qu'un
+/// aspirateur fait de la maison. Il est montré avec l'appareil.
+interface maps {
+    /// Depuis le coin en haut à gauche, dans l'unité du plan.
+    record point {
+        x: u32,
+        y: u32,
+    }
+
+    record zone {
+        /// Écrit dessus, 60 caractères au plus.
+        name: string,
+        /// Des contours fermés, de 3 coins au moins. Ce qui est entouré deux fois est un
+        /// trou.
+        outline: list<list<point>>,
+        /// L'interrupteur de l'appareil qui choisit cette zone, décrit dans `controls`.
+        /// Toucher la zone le change.
+        control: option<string>,
+    }
+
+    record plan {
+        device: string,
+        /// 100 000 au plus, comme `height`.
+        width: u32,
+        height: u32,
+        /// De 1 à 100, avec 5 000 coins au plus en tout.
+        zones: list<zone>,
+    }
+
+    enum sign {
+        /// L'appareil lui-même.
+        device,
+        /// Sa base.
+        base,
+    }
+
+    record mark {
+        sign: sign,
+        at: point,
+        /// Vers où il regarde, de 0 à 359 degrés depuis le haut, dans le sens des aiguilles
+        /// d'une montre.
+        heading: option<u16>,
+    }
+
+    enum refusal {
+        /// L'extension n'a pas le droit d'apporter des appareils.
+        not-allowed,
+        /// Un plan est mal dessiné, ou un appareil en a deux.
+        invalid,
+        too-many,
+    }
+
+    /// Remplace tous les plans, 20 au plus, à dire après `provider.offer`. Un appareil
+    /// inconnu est ignoré, et les repères restent. Après un refus, les précédents restent.
+    offer: func(plans: list<plan>) -> result<_, refusal>;
+    /// Remplace les repères d'un plan, 10 au plus. Un repère hors du plan est ignoré.
+    place: func(device: string, marks: list<mark>);
+}
+
 /// Le courtier MQTT de la maison, limité aux sujets acceptés. Genkano garde
 /// la connexion et le mot de passe.
 interface mqtt {
@@ -1350,6 +1409,7 @@ world extension {
     import home;
     import host;
     import live;
+    import maps;
     import matter;
     import mqtt;
     import network;

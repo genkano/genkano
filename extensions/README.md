@@ -204,6 +204,23 @@ controls::offer(&[Panel { device: "1".into(), controls: vec![suction] }])
 
 Les automatisations n'utilisent pas ces réglages. L'allumage, la température ou le volume se disent donc avec `provider`. La fiche demande `"needs": "0.12"`. `crates/extension/tests/robot` est un exemple complet.
 
+### Un plan et des repères
+
+Un appareil qui connaît la maison, comme un aspirateur, peut en montrer le plan et dire où il est. La fiche demande `"needs": "0.14"`.
+
+```rust
+let square = [(0, 0), (400, 0), (400, 300), (0, 300)];
+let outline = vec![square.map(|(x, y)| Point { x, y }).to_vec()];
+let kitchen = Zone { name: "Cuisine".into(), outline, control: Some("room-1".into()) };
+maps::offer(&[Plan { device: "1".into(), width: 400, height: 300, zones: vec![kitchen] }])?;
+maps::place("1", &[Mark { sign: Sign::Device, at: Point { x: 100, y: 150 }, heading: Some(90) }]);
+```
+
+- `maps::offer` vient après `provider::offer`, et remplace tous les plans. Un plan a 100 zones et 5 000 coins au plus.
+- Les distances sont en centimètres, depuis le coin en haut à gauche. Un contour de plus dans une zone y fait un trou.
+- `control` nomme l'interrupteur de `controls` qui choisit cette zone. Toucher la zone le change.
+- `maps::place` remplace les repères d'un appareil, 10 au plus. `heading` est en degrés depuis le haut, dans le sens d'une montre.
+
 Avec la permission `mqtt`, l'extension parle au courtier de la maison sans en connaître le mot de passe. `Event::Broker(true)` annonce qu'il est joint : c'est le moment d'appeler `mqtt::subscribe`, à chaque fois. Les messages arrivent dans `Event::Message`.
 
 Avec la permission `matter`, elle parle au serveur Matter en JSON, sans en connaître l'adresse. `Event::Matter(true)` annonce qu'il est joint, ses messages arrivent dans `Event::MatterMessage`, et `matter::send` lui en envoie. Un message reçu fait 8 Mo au plus : lire celui d'une grande maison appareil par appareil, comme `crates/matter`, pour tenir dans les 32 Mo.

@@ -292,6 +292,9 @@ export const en = {
 	'Voir moins': 'Show less',
 	'Voir les {length}': 'Show all {length}',
 	'Plan de la pièce': 'Room plan',
+	'Plan de {name}': 'Map of {name}',
+	'Voir le plan': 'See the map',
+	'Plan de {name}, qui se trouve ici : {place}': 'Map of {name}, now here: {place}',
 	'Régler, {name}': 'Adjust, {name}',
 	'Extension {name}': '{name} extension',
 	'Cet écran n’a pas pu être lu. Nouvel essai dans cinq minutes.':

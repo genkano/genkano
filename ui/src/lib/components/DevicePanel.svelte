@@ -12,6 +12,7 @@
 	import Camera from './Camera.svelte';
 	import Choice from './Choice.svelte';
 	import ControlsDialog from './ControlsDialog.svelte';
+	import DeviceMap from './DeviceMap.svelte';
 	import DeviceControl from './DeviceControl.svelte';
 	import Slider from './Slider.svelte';
 	import Stepper from './Stepper.svelte';
@@ -144,6 +145,7 @@
 	{/if}
 
 	{#if device.camera}<Camera {device} {disabled} />{/if}
+	{#if device.map}<DeviceMap {device} map={device.map} {connection} {disabled} />{/if}
 
 	{#if has('color_temperature')}
 		<Slider

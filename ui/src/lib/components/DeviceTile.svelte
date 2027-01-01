@@ -7,6 +7,7 @@
 	import { Setting } from '#lib/setting.svelte.ts';
 	import Camera from './Camera.svelte';
 	import ControlsDialog from './ControlsDialog.svelte';
+	import DeviceMap from './DeviceMap.svelte';
 	import DeviceControl from './DeviceControl.svelte';
 	import Icon from './Icon.svelte';
 	import LightButton from './LightButton.svelte';
@@ -82,6 +83,12 @@
 	{/if}
 	{#if device.capabilities.includes('vacuum')}
 		<div class="orders"><VacuumButtons {device} {connection} {disabled} /></div>
+	{/if}
+	{#if device.map}
+		<details>
+			<summary aria-label="{t('Voir le plan')}, {device.name}">{t('Voir le plan')}</summary>
+			<DeviceMap {device} map={device.map} {connection} {disabled} />
+		</details>
 	{/if}
 	{#if tabs.length > 0}
 		<div class="controls">
