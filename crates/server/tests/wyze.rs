@@ -146,7 +146,9 @@ const PASSWORD: &str = "19ff59e135cce19e3493402cb3884628";
 /// La caméra, qui répond à une offre comme à travers Amazon Kinesis.
 async fn camera(stream: TcpStream) {
     let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
-    while let Some(Ok(Message::Text(text))) = socket.next().await {
+    while let Some(Ok(message)) = socket.next().await {
+        // Un ping n'a pas d'autre réponse que celle de la connexion.
+        let Message::Text(text) = message else { continue };
         let heard: Value = serde_json::from_str(&text).unwrap();
         assert_eq!(heard["recipientClientId"], "MASTER");
         let payload = BASE64_STANDARD.decode(heard["messagePayload"].as_str().unwrap()).unwrap();

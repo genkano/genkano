@@ -257,8 +257,8 @@ const PHRASES: Record<string, string> = {
 	"l'extension qui relie cette caméra est arrêtée":
 		'the extension that connects this camera is stopped',
 	'le service de la caméra ne répond pas': 'the camera service is not responding',
-	'le service donne une adresse de caméra inattendue':
-		'the service gives an unexpected camera address',
+	'la caméra ne répond pas': 'the camera is not responding',
+	'ce navigateur répond de travers': 'this browser gives an unexpected response',
 	'trop de caméras sont regardées en même temps': 'too many cameras are being watched at once',
 	"Cet appareil n'est pas une caméra.": 'This device is not a camera.',
 

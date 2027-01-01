@@ -10,16 +10,18 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use genkano_kit::account::Standing;
 use genkano_kit::provider::{self, Availability, Report};
 use genkano_kit::{
-    Answer, Event, Extension, Header, Order, RequestFailure, StateChange, Viewing, account, cards, extension, live,
-    log, network, save, saved, wake_in,
+    Answer, Candidate, Event, Extension, Header, Order, RequestFailure, Signal, Signaling, StateChange, Viewing,
+    account, cards, extension, live, log, network, save, saved, wake_in,
 };
 use genkano_model::DeviceId;
-use genkano_wyze::{Call, Controller, Link, Lost, Output, Reply, Request, Stream};
+use genkano_wyze::{self as wyze, Call, Controller, Link, Lost, Output, Reply, Request};
 
 struct Wyze {
     controller: Controller,
     /// Les demandes en cours, par numéro.
     asked: BTreeMap<u32, Call>,
+    /// La connexion de chaque personne qui regarde une caméra.
+    lines: BTreeMap<u32, u64>,
 }
 
 impl Extension for Wyze {
@@ -27,27 +29,38 @@ impl Extension for Wyze {
         let standing = account::state();
         // Sans compte, rien ne reste du précédent.
         let memory = if standing == Standing::Missing { Vec::new() } else { saved() };
-        let mut wyze = Self { controller: Controller::new(&memory), asked: BTreeMap::new() };
+        let mut running = Self { controller: Controller::new(&memory), asked: BTreeMap::new(), lines: BTreeMap::new() };
         match standing {
             Standing::Missing => {
                 save(&[]);
                 tell(Output::Devices(Vec::new(), Vec::new()));
             }
             Standing::Linked => {
-                let outputs = wyze.controller.start(now_ms());
-                wyze.follow(outputs);
+                let outputs = running.controller.start(now_ms());
+                running.follow(outputs);
             }
             Standing::Expired => {
-                let outputs = wyze.controller.expired();
-                wyze.follow(outputs);
+                let outputs = running.controller.expired();
+                running.follow(outputs);
             }
         }
-        Ok(wyze)
+        Ok(running)
     }
 
     fn handle(&mut self, event: Event) {
         let now_ms = now_ms();
         let outputs = match event {
+            Event::Answered(Answer { request, response }) if self.lines.contains_key(&request) => {
+                let Some(&viewer) = self.lines.get(&request) else { return };
+                match response {
+                    Ok(response) if response.status == 101 => self.controller.opened(viewer),
+                    Ok(response) => self.controller.received(viewer, &String::from_utf8_lossy(&response.body)),
+                    Err(_) => {
+                        self.lines.remove(&request);
+                        self.controller.closed(viewer)
+                    }
+                }
+            }
             Event::Answered(Answer { request, response }) => {
                 let Some(call) = self.asked.remove(&request) else { return };
                 let reply = response.map(|response| Reply { status: response.status, body: response.body });
@@ -65,6 +78,8 @@ impl Extension for Wyze {
                 _ => vec![Output::Failed(id, "la commande est illisible".into())],
             },
             Event::Watched(Viewing { id, device }) => self.controller.watch(id, &device, now_ms),
+            Event::Signaled(Signaling { viewing, signal }) => self.controller.say(viewing, &heard(signal)),
+            Event::Unwatched(viewer) => self.controller.leave(viewer),
             Event::Timer => self.controller.timer(now_ms),
             _ => return,
         };
@@ -73,6 +88,10 @@ impl Extension for Wyze {
 }
 
 impl Wyze {
+    fn line(&self, viewer: u64) -> Option<u32> {
+        self.lines.iter().find(|(_, known)| **known == viewer).map(|(number, _)| *number)
+    }
+
     /// Fait ce que le contrôleur demande. Une demande refusée par l'hôte lui revient
     /// aussitôt.
     fn follow(&mut self, outputs: Vec<Output>) {
@@ -95,6 +114,29 @@ impl Wyze {
                         outputs.extend(self.controller.answered(&call, Err(Lost::Forbidden), now_ms));
                     }
                 },
+                Output::Connect(viewer, url) => match network::connect(&url, &[]) {
+                    Ok(number) => drop(self.lines.insert(number, viewer)),
+                    Err(refusal) => {
+                        // L'adresse est signée : elle ne va pas dans le journal.
+                        log::warning(&format!("connexion d'une caméra refusée : {refusal:?}"));
+                        outputs.extend(self.controller.closed(viewer));
+                    }
+                },
+                Output::Say(viewer, text) => {
+                    // Une connexion coupée s'annonce d'elle-même.
+                    if let Some(number) = self.line(viewer)
+                        && let Err(refusal) = network::send(number, &text)
+                        && refusal != network::Refusal::Invalid
+                    {
+                        log::warning(&format!("message non envoyé à une caméra : {refusal:?}"));
+                    }
+                }
+                Output::Hang(viewer) => {
+                    if let Some(number) = self.line(viewer) {
+                        self.lines.remove(&number);
+                        network::close(number);
+                    }
+                }
                 Output::Save => {
                     if !save(&self.controller.saved()) {
                         log::error("mémoire pleine : sans Internet, les appareils seront oubliés au redémarrage");
@@ -109,6 +151,28 @@ impl Wyze {
         if let Some(at_ms) = self.controller.wake_ms() {
             let seconds = at_ms.saturating_sub(now_ms).div_ceil(1000);
             wake_in(u32::try_from(seconds).unwrap_or(u32::MAX));
+        }
+    }
+}
+
+/// Un message du navigateur, tel que Wyze le comprend.
+fn heard(signal: Signal) -> wyze::Signal {
+    match signal {
+        Signal::Offer(sdp) => wyze::Signal::Offer(sdp),
+        Signal::Answer(sdp) => wyze::Signal::Answer(sdp),
+        Signal::Candidate(Candidate { candidate, sdp_mid, sdp_line }) => {
+            wyze::Signal::Candidate(wyze::Candidate { candidate, mid: sdp_mid, line: sdp_line })
+        }
+    }
+}
+
+/// Un message de la caméra, tel que Genkano le comprend.
+fn said(signal: wyze::Signal) -> Signal {
+    match signal {
+        wyze::Signal::Offer(sdp) => Signal::Offer(sdp),
+        wyze::Signal::Answer(sdp) => Signal::Answer(sdp),
+        wyze::Signal::Candidate(wyze::Candidate { candidate, mid, line }) => {
+            Signal::Candidate(Candidate { candidate, sdp_mid: mid, sdp_line: line })
         }
     }
 }
@@ -144,17 +208,18 @@ fn tell(output: Output) {
         }
         Output::Sent(order, expected) => provider::sent(order, expected.into()),
         Output::Failed(order, reason) => provider::failed(order, &reason),
-        Output::Live(viewer, Stream { url, servers }) => {
+        Output::Ready(viewer, servers) => {
             let servers = servers.into_iter().map(|server| live::IceServer {
                 url: server.url,
                 username: server.username,
                 credential: server.credential,
             });
-            live::opened(viewer, &live::Meeting { url, servers: servers.collect() });
+            live::ready(viewer, &servers.collect::<Vec<_>>());
         }
+        Output::Tell(viewer, signal) => live::tell(viewer, &said(signal)),
         Output::Blind(viewer, reason) => live::failed(viewer, &reason),
         Output::Warning(warning) => log::warning(&warning),
-        Output::Fetch(..) | Output::Save => {}
+        Output::Fetch(..) | Output::Connect(..) | Output::Say(..) | Output::Hang(_) | Output::Save => {}
     }
 }
 

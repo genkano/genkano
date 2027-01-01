@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 
 use crate::API;
 use crate::device::{Kind, Listed, read};
+use crate::signal::{self, Signal};
 
 /// Entre deux lectures de la liste, puis d'une même prise. Wyze limite les demandes de
 /// chaque compte, et rien n'annonce un changement fait ailleurs.
@@ -93,11 +94,11 @@ pub struct IceServer {
 
 /// Où rencontrer une caméra.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Stream {
+struct Stream {
     /// La connexion où s'échangent l'offre et la réponse.
-    pub url: String,
+    url: String,
     /// De quoi la joindre ensuite directement.
-    pub servers: Vec<IceServer>,
+    servers: Vec<IceServer>,
 }
 
 /// Ce qu'il faut faire après un évènement, dans cet ordre.
@@ -115,8 +116,16 @@ pub enum Output {
     Sent(u64, State),
     /// La commande n'est pas partie, ou le service l'a refusée.
     Failed(u64, String),
-    /// L'image demandée est là.
-    Live(u64, Stream),
+    /// Ouvre la connexion où la caméra attend cette personne.
+    Connect(u64, String),
+    /// Envoie un message sur cette connexion.
+    Say(u64, String),
+    /// Ferme cette connexion.
+    Hang(u64),
+    /// La caméra attend l'offre de cette personne, avec ces serveurs.
+    Ready(u64, Vec<IceServer>),
+    /// La caméra lui dit cela.
+    Tell(u64, Signal),
     /// L'image demandée ne viendra pas, et pourquoi.
     Blind(u64, String),
     /// Ce que rend [`Controller::saved`] a changé.
@@ -163,6 +172,17 @@ impl Known {
     }
 }
 
+/// Où en est une personne qui regarde une caméra.
+#[derive(Default)]
+struct Viewer {
+    /// À lui donner une fois la connexion ouverte.
+    servers: Vec<IceServer>,
+    /// La connexion a été demandée.
+    met: bool,
+    /// La caméra a répondu : l'image se passe ensuite de la connexion.
+    answered: bool,
+}
+
 /// Ce qu'une personne attend, avec son numéro.
 enum Wanted {
     Power { order: u64, mac: String, on: bool },
@@ -188,6 +208,8 @@ pub struct Controller {
     failures: u32,
     wanted: VecDeque<Wanted>,
     flying: BTreeMap<Call, Option<(String, bool)>>,
+    /// Les personnes qui regardent une caméra.
+    viewers: BTreeMap<u64, Viewer>,
     trouble: Option<String>,
     /// Ce que le compte a de plus, déjà écrit dans le journal.
     others: Vec<String>,
@@ -211,6 +233,7 @@ impl Controller {
             failures: 0,
             wanted: VecDeque::new(),
             flying: BTreeMap::new(),
+            viewers: BTreeMap::new(),
             trouble: None,
             others: Vec::new(),
             linked: None,
@@ -237,17 +260,18 @@ impl Controller {
         self.expired = true;
         let reason = || "le compte Wyze est à relier de nouveau".to_owned();
         for wanted in self.wanted.drain(..) {
-            out.push(match wanted {
-                Wanted::Power { order, .. } => Output::Failed(order, reason()),
-                Wanted::Live { viewer, .. } => Output::Blind(viewer, reason()),
-            });
+            if let Wanted::Power { order, .. } = wanted {
+                out.push(Output::Failed(order, reason()));
+            }
         }
         for call in std::mem::take(&mut self.flying).into_keys() {
-            match call {
-                Call::Order(order) => out.push(Output::Failed(order, reason())),
-                Call::Live(viewer) => out.push(Output::Blind(viewer, reason())),
-                Call::List | Call::Plug(_) => {}
+            if let Call::Order(order) = call {
+                out.push(Output::Failed(order, reason()));
             }
+        }
+        // Une image déjà en route n'a plus besoin du compte.
+        for (viewer, _) in self.viewers.extract_if(.., |_, known| !known.met) {
+            out.push(Output::Blind(viewer, reason()));
         }
         self.offer(&mut out);
         self.lose_everyone(&mut out);
@@ -278,10 +302,45 @@ impl Controller {
             None => "cette caméra n'est plus dans le compte Wyze",
             Some(known) => {
                 self.wanted.push_back(Wanted::Live { viewer, mac: known.listed.mac.clone() });
+                self.viewers.insert(viewer, Viewer::default());
                 return self.timer(now_ms);
             }
         };
         vec![Output::Blind(viewer, reason.into())]
+    }
+
+    /// La personne est partie.
+    pub fn leave(&mut self, viewer: u64) -> Vec<Output> {
+        self.wanted.retain(|wanted| !matches!(wanted, Wanted::Live { viewer: known, .. } if *known == viewer));
+        let met = self.viewers.remove(&viewer).is_some_and(|viewer| viewer.met);
+        if met { vec![Output::Hang(viewer)] } else { Vec::new() }
+    }
+
+    /// La connexion d'une personne est ouverte.
+    pub fn opened(&mut self, viewer: u64) -> Vec<Output> {
+        let servers = self.viewers.get_mut(&viewer).map(|known| std::mem::take(&mut known.servers));
+        servers.map(|servers| Output::Ready(viewer, servers)).into_iter().collect()
+    }
+
+    /// Un message de la caméra à cette personne.
+    pub fn received(&mut self, viewer: u64, text: &str) -> Vec<Output> {
+        let Some((known, signal)) = self.viewers.get_mut(&viewer).zip(signal::read(text)) else { return Vec::new() };
+        known.answered |= matches!(signal, Signal::Answer(_));
+        vec![Output::Tell(viewer, signal)]
+    }
+
+    /// Un message de cette personne à la caméra.
+    pub fn say(&self, viewer: u64, signal: &Signal) -> Vec<Output> {
+        let text = self.viewers.get(&viewer).and_then(|_| signal::written(signal));
+        text.map(|text| Output::Say(viewer, text)).into_iter().collect()
+    }
+
+    /// La connexion d'une personne ne s'est pas ouverte, ou s'est coupée.
+    pub fn closed(&mut self, viewer: u64) -> Vec<Output> {
+        match self.viewers.remove(&viewer) {
+            Some(Viewer { answered: false, .. }) => vec![Output::Blind(viewer, "la caméra ne répond pas".into())],
+            _ => Vec::new(),
+        }
     }
 
     /// Du temps a passé.
@@ -329,10 +388,19 @@ impl Controller {
                 Err(problem) => out.push(Output::Failed(*order, problem.reason("la commande"))),
             },
             Call::Live(viewer) => {
-                out.push(match answer.map_err(|problem| problem.reason("la caméra")).and_then(stream) {
-                    Ok(stream) => Output::Live(*viewer, stream),
-                    Err(reason) => Output::Blind(*viewer, reason),
-                })
+                let found = answer.map_err(|problem| problem.reason("la caméra")).and_then(stream);
+                match (self.viewers.get_mut(viewer), found) {
+                    // Partie avant la réponse.
+                    (None, _) => {}
+                    (Some(known), Ok(Stream { url, servers })) => {
+                        (known.met, known.servers) = (true, servers);
+                        out.push(Output::Connect(*viewer, url));
+                    }
+                    (Some(_), Err(reason)) => {
+                        self.viewers.remove(viewer);
+                        out.push(Output::Blind(*viewer, reason));
+                    }
+                }
             }
         }
         self.advance(now_ms, &mut out);
@@ -365,7 +433,10 @@ impl Controller {
                         self.flying.insert(Call::Live(viewer), None);
                         out.push(Output::Fetch(Call::Live(viewer), live(&known.listed, now_ms)));
                     }
-                    None => out.push(Output::Blind(viewer, "cette caméra n'est plus dans le compte Wyze".into())),
+                    None => {
+                        self.viewers.remove(&viewer);
+                        out.push(Output::Blind(viewer, "cette caméra n'est plus dans le compte Wyze".into()));
+                    }
                 },
             }
         }
@@ -575,6 +646,8 @@ fn stream(data: Value) -> Result<Stream, String> {
     let Some(url) = url else { return Err("Wyze ne donne pas l'image de ce modèle de caméra".into()) };
     // L'adresse est signée telle quelle, mais Wyze la code parfois deux fois.
     let url = url.replace("%25", "%");
+    // L'hôte écrit « https » pour une connexion chiffrée, comme pour une demande.
+    let url = format!("http{}", url.strip_prefix("ws").unwrap_or(&url));
     let servers = params["ice_servers"].as_array().map(Vec::as_slice).unwrap_or_default();
     let server = |raw: &Value| {
         let text = |name: &str| raw[name].as_str().unwrap_or_default().to_owned();
@@ -743,9 +816,29 @@ mod tests {
                     [{"url": "turn:a:443", "username": "u", "credential": "c"}, {"url": "stun:b:443"}]}}]))
         };
         let out = wyze.answered(&Call::Live(4), camera(1, 1, url), 0);
-        let [Output::Live(4, stream)] = out.as_slice() else { panic!("{out:?}") };
-        assert!(stream.url.contains("arn%3Aaws"), "{}", stream.url);
-        assert_eq!((stream.servers.len(), stream.servers[0].username.as_str()), (2, "u"));
+        let [Output::Connect(4, met)] = out.as_slice() else { panic!("{out:?}") };
+        assert!(met.starts_with("https://m-1.") && met.contains("arn%3Aaws"), "{met}");
+        let out = wyze.opened(4);
+        let [Output::Ready(4, servers)] = out.as_slice() else { panic!("{out:?}") };
+        assert_eq!((servers.len(), servers[0].username.as_str()), (2, "u"));
+        assert!(matches!(wyze.say(4, &Signal::Offer("v=0".into()))[..], [Output::Say(4, _)]));
+        // « {"sdp":"a"} » en base64.
+        let text = r#"{"messageType":"SDP_ANSWER","messagePayload":"eyJzZHAiOiJhIn0="}"#;
+        assert_eq!(wyze.received(4, text), [Output::Tell(4, Signal::Answer("a".into()))]);
+        // Après la réponse, la connexion ne sert plus à l'image.
+        assert_eq!(wyze.closed(4), []);
+        // Une personne partie à temps ne laisse rien derrière elle.
+        wyze.watch(6, "C", 0);
+        assert_eq!(wyze.leave(6), []);
+        assert_eq!(wyze.answered(&Call::Live(6), camera(1, 1, url), 0), []);
+        for (viewer, leaves) in [(7, true), (8, false)] {
+            wyze.watch(viewer, "C", 0);
+            wyze.answered(&Call::Live(viewer), camera(1, 1, url), 0);
+            let silent = Output::Blind(viewer, "la caméra ne répond pas".into());
+            let (out, expected) =
+                if leaves { (wyze.leave(viewer), Output::Hang(viewer)) } else { (wyze.closed(viewer), silent) };
+            assert_eq!(out, [expected]);
+        }
         for (answer, expected) in [
             (camera(0, 1, url), "la caméra est hors ligne"),
             (camera(1, 0, url), "la caméra est éteinte dans l'application Wyze"),

@@ -15,7 +15,7 @@ use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 use crate::catalog::fingerprint;
 use crate::esphome::{Connection as EsphomeConnection, MAX_SENT};
 use crate::kept::{self, Kept};
-use crate::live::{Meeting, Viewing, Viewings, WatchError};
+use crate::live::{Viewings, Watching};
 use crate::manifest::Local;
 use crate::matter::Connection as MatterConnection;
 use crate::mqtt::{Connection, Filter};
@@ -288,11 +288,6 @@ impl Runtime {
         Ok(Self { engine, linker: Arc::new(linker), pulse, client, tls, kept })
     }
 
-    /// De quoi chiffrer une connexion ouverte pour une extension.
-    pub(crate) fn tls(&self) -> Arc<rustls::ClientConfig> {
-        Arc::clone(&self.tls)
-    }
-
     /// Vérifie et compile une extension. Le travail peut prendre plusieurs
     /// secondes sur une petite machine : il se fait à côté du serveur.
     pub async fn load(&self, program: Vec<u8>) -> Result<Program, LoadError> {
@@ -467,10 +462,12 @@ impl Instance {
         self.handle(types::Event::Exposing(exposure)).await
     }
 
-    /// Transmet la demande d'une personne qui veut voir une caméra.
-    pub(crate) async fn watched(&mut self, viewing: Viewing) -> Result<(), Failure> {
-        let viewing = self.store.data_mut().viewings.open(viewing);
-        self.handle(types::Event::Watched(viewing)).await
+    /// Transmet ce que fait une personne qui regarde une caméra.
+    pub(crate) async fn watching(&mut self, watching: Watching) -> Result<(), Failure> {
+        match self.store.data_mut().viewings.follow(watching) {
+            Some(event) => self.handle(event).await,
+            None => Ok(()),
+        }
     }
 
     /// Transmet une nouvelle au moteur d'automatisations. La première contient
@@ -674,10 +671,11 @@ impl Guest {
         self.connections.account.as_ref().filter(|account| !account.is_expired())
     }
 
-    /// Cette demande va au serveur de connexions du compte.
+    /// Cette demande va au serveur de connexions du compte, ou à celui d'une caméra.
     fn streams_to(&self, prepared: &Prepared) -> bool {
-        let stream = self.grant.permissions.account().and_then(Account::stream);
-        stream.is_some_and(|stream| stream.covers(&prepared.address))
+        let permissions = &self.grant.permissions;
+        let stream = permissions.account().and_then(Account::stream);
+        stream.into_iter().chain(permissions.live()).any(|server| server.covers(&prepared.address))
     }
 }
 
@@ -850,16 +848,16 @@ impl live::Host for Guest {
         self.provider.show(&cameras)
     }
 
-    fn opened(&mut self, viewing: u64, meeting: live::Meeting) {
-        let meeting = Meeting::new(meeting, self.grant.permissions.live());
-        if let Err(WatchError::Refused(reason)) = &meeting {
-            tracing::warn!(extension = %self.label, reason, "image d'une caméra refusée");
-        }
-        self.viewings.answer(viewing, meeting);
+    fn ready(&mut self, viewing: u64, servers: Vec<live::IceServer>) {
+        self.viewings.ready(viewing, servers);
+    }
+
+    fn tell(&mut self, viewing: u64, signal: types::Signal) {
+        self.viewings.signal(viewing, signal);
     }
 
     fn failed(&mut self, viewing: u64, reason: String) {
-        self.viewings.answer(viewing, Err(WatchError::Refused(shortened(&reason))));
+        self.viewings.fail(viewing, shortened(&reason));
     }
 }
 
