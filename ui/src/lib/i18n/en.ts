@@ -1089,6 +1089,13 @@ export const en = {
 	'Revenir et redémarrer': 'Go back and restart',
 	'Revenir à la version {version}': 'Go back to version {version}',
 
+	'Détail en direct': 'Live details',
+	'Dernier changement de version': 'Latest version change',
+	'Détail du dernier changement de version': 'Details of the latest version change',
+	'Détail du dernier changement de version, qui a échoué':
+		'Details of the latest version change, which failed',
+	'Détail de l’installation': 'Installation details',
+
 	// Journaux
 	Journaux: 'Logs',
 	Journal: 'Log',

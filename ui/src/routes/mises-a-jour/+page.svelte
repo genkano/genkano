@@ -2,12 +2,13 @@
 	import { read, request } from '#lib/api.ts';
 	import Button from '#lib/components/Button.svelte';
 	import Icon from '#lib/components/Icon.svelte';
+	import LogList from '#lib/components/LogList.svelte';
 	import Notices from '#lib/components/Notices.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import Spinner from '#lib/components/Spinner.svelte';
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import { t } from '#lib/i18n/index.ts';
-	import type { Installed, Published, UpdateStep } from '#lib/model.ts';
+	import type { Installed, LogLine, Published, UpdateStep } from '#lib/model.ts';
 	import { getVersions } from '#lib/versions.svelte.ts';
 
 	/** Entre deux questions pendant une mise à jour. */
@@ -31,6 +32,8 @@
 	/** Revenir en arrière ne télécharge rien. */
 	const steps = $derived(last?.wanted === 'rollback' ? STEPS.slice(1) : STEPS);
 
+	/** Ce que raconte l'installateur, du début à la fin du dernier travail. */
+	let story = $state.raw<LogLine[]>([]);
 	let unread = $state(false);
 	let problem = $state<string | null>(null);
 	let searching = $state(false);
@@ -56,6 +59,17 @@
 		} catch {
 			unread = true;
 		}
+		await listen();
+	}
+
+	async function listen() {
+		try {
+			const next = await read<LogLine[]>('updates/log');
+			// Le même journal ne fait pas bouger la liste.
+			if (next.length !== story.length || next.at(-1)?.at_ms !== story.at(-1)?.at_ms) story = next;
+		} catch {
+			// Le serveur redémarre : ce qui est déjà lu reste affiché.
+		}
 	}
 
 	$effect(() => {
@@ -76,6 +90,7 @@
 		const before = known?.version;
 		const next = (await response.json()) as Installed;
 		versions.known = next;
+		await listen();
 		// L'interface change avec le serveur.
 		if (next.last?.state === 'done' && next.version !== before) location.reload();
 	}
@@ -145,6 +160,7 @@
 								'La maison reste en marche jusqu’au redémarrage. Si la nouvelle version ne démarre pas, l’ancienne revient avec ses données.'
 							)}
 				</p>
+				{@render detail(t('Détail en direct'), true)}
 			</section>
 		{:else}
 			<section class="card" aria-label={t('Version installée')}>
@@ -255,9 +271,29 @@
 					</div>
 				</section>
 			{/if}
+
+			{#if story.length > 0}
+				<section class="card" aria-label={t('Dernier changement de version')}>
+					{@render detail(
+						last?.state === 'failed'
+							? t('Détail du dernier changement de version, qui a échoué')
+							: t('Détail du dernier changement de version'),
+						last?.state === 'failed'
+					)}
+				</section>
+			{/if}
 		{/if}
 	{/if}
 </main>
+
+{#snippet detail(title: string, open: boolean)}
+	{#if story.length > 0}
+		<details {open}>
+			<summary>{title}</summary>
+			<LogList brief lines={story} label={title} />
+		</details>
+	{/if}
+{/snippet}
 
 <style>
 	main {
@@ -290,6 +326,15 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: var(--space-2);
+	}
+
+	summary {
+		font-weight: var(--strong);
+		cursor: pointer;
+	}
+
+	details[open] summary {
+		margin-bottom: var(--space-3);
 	}
 
 	ol {

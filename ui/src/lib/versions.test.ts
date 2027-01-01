@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { read, request } from './api';
-import type { Offer } from './model';
+import type { LogLine, Offer } from './model';
 import { Versions } from './versions.svelte';
 
 vi.mock('./api', () => ({ read: vi.fn(), request: vi.fn() }));
@@ -12,7 +12,9 @@ describe('installer depuis le magasin', () => {
 	beforeEach(() => {
 		versions = new Versions();
 		versions.offers = [offer('a'), offer('b'), offer('c')];
-		vi.mocked(read).mockResolvedValue([offer('a', false), offer('b'), offer('c', false)]);
+		vi.mocked(read).mockImplementation(async (path) =>
+			path.startsWith('logs') ? [] : [offer('a', false), offer('b'), offer('c', false)]
+		);
 	});
 	afterEach(() => vi.resetAllMocks());
 
@@ -40,10 +42,31 @@ describe('installer depuis le magasin', () => {
 		expect(versions.stageOf('a')).toBe('running');
 		expect(versions.stageOf('b')).toBe('waiting');
 		await versions.install(['c']);
-		expect(request).toHaveBeenCalledTimes(1);
+		await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
 		finish(null);
 		await first;
 		expect(versions.stageOf('a')).toBeUndefined();
+	});
+
+	it('raconte ce que font ces extensions, et rien d’avant', async () => {
+		const line = (at_ms: number, extension: string | null, text: string): LogLine => ({
+			at_ms,
+			level: 'info',
+			extension,
+			text
+		});
+		const log = [line(5, 'a', 'avant')];
+		vi.mocked(read).mockImplementation(async (path) => {
+			if (!path.startsWith('logs')) return [];
+			const since = Number(path.split('=')[1] ?? 0);
+			return log.filter(({ at_ms }) => at_ms >= since);
+		});
+		vi.mocked(request).mockImplementation(async () => {
+			log.push(line(6, 'a', 'téléchargement'), line(7, null, 'autre'), line(8, 'z', 'autre'));
+			return null;
+		});
+		await versions.install(['a']);
+		expect(versions.story.map(({ text }) => text)).toEqual(['téléchargement']);
 	});
 
 	it('se termine même si le magasin ne répond plus', async () => {
