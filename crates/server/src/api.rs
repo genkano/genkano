@@ -421,11 +421,12 @@ impl From<PeerRefused> for Refused {
             | PeerRefused::Stopped
             | PeerRefused::Unknown
             | PeerRefused::Unpaired(RequestError::UnknownNode) => StatusCode::NOT_FOUND,
-            PeerRefused::InvalidHost | PeerRefused::InvalidName | PeerRefused::Unpaired(RequestError::InvalidCode) => {
-                StatusCode::UNPROCESSABLE_ENTITY
-            }
-            PeerRefused::TooMany => StatusCode::CONFLICT,
-            PeerRefused::Unreachable | PeerRefused::Unpaired(_) => StatusCode::BAD_GATEWAY,
+            PeerRefused::InvalidHost
+            | PeerRefused::InvalidAddress
+            | PeerRefused::InvalidName
+            | PeerRefused::Unpaired(RequestError::InvalidCode) => StatusCode::UNPROCESSABLE_ENTITY,
+            PeerRefused::TooMany | PeerRefused::NoRelay => StatusCode::CONFLICT,
+            PeerRefused::Unreachable | PeerRefused::Unheard | PeerRefused::Unpaired(_) => StatusCode::BAD_GATEWAY,
             PeerRefused::Store(_) => {
                 tracing::error!(?error, "appareil non enregistré");
                 StatusCode::INTERNAL_SERVER_ERROR

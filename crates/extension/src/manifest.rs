@@ -5,6 +5,7 @@ use genkano_model::{Capability, Command, DeviceId};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::bluetooth::Nearby;
 use crate::cards::clean;
 use crate::catalog::step;
 use crate::{Account, Address, CardId, Filter, Translations};
@@ -62,6 +63,9 @@ pub enum InvalidManifest {
     /// Un navigateur ne pourrait pas rencontrer une caméra là.
     #[error("une caméra se montre chez un site nommé en entier, comme « https://camera.example.com »")]
     Live,
+    /// Trop de genres d'appareils, ou aucun.
+    #[error("des appareils Bluetooth ont de 1 à 8 fabricants, et ne vont pas avec des appareils du réseau")]
+    Bluetooth,
     /// On ne saurait pas quelles maisons peuvent la lancer.
     #[error("l'interface demandée s'écrit en deux nombres, comme 0.12")]
     Needs,
@@ -259,6 +263,9 @@ pub struct Permissions {
     /// De même. Les serveurs où une caméra rencontre un navigateur.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     live: BTreeSet<Address>,
+    /// De même.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bluetooth: Option<Nearby>,
 }
 
 #[derive(Deserialize)]
@@ -292,6 +299,8 @@ struct RawPermissions {
     account: Option<Account>,
     #[serde(default)]
     live: BTreeSet<Address>,
+    #[serde(default)]
+    bluetooth: Option<Nearby>,
 }
 
 impl TryFrom<RawPermissions> for Permissions {
@@ -313,7 +322,12 @@ impl TryFrom<RawPermissions> for Permissions {
             tunnel,
             account,
             live,
+            bluetooth,
         } = raw;
+        // Une seule liste d'appareils ajoutés, d'un seul genre.
+        if bluetooth.is_some() && local.is_some() {
+            return Err(InvalidManifest::Bluetooth);
+        }
         if network.len() > MAX_ADDRESSES || live.len() > MAX_ADDRESSES {
             return Err(InvalidManifest::TooManyAddresses);
         }
@@ -345,6 +359,7 @@ impl TryFrom<RawPermissions> for Permissions {
                 tunnel,
                 account,
                 live,
+                bluetooth,
             }),
         }
     }
@@ -441,6 +456,11 @@ impl Permissions {
         self.local.as_ref()
     }
 
+    /// Les appareils Bluetooth de la maison qu'elle sait relier.
+    pub fn bluetooth(&self) -> Option<&Nearby> {
+        self.bluetooth.as_ref()
+    }
+
     /// Le droit d'ouvrir la maison à Internet, derrière un second facteur.
     pub fn tunnel(&self) -> bool {
         self.tunnel
@@ -466,6 +486,10 @@ impl Permissions {
             && self.esphome <= other.esphome
             && self.tunnel <= other.tunnel
             && (self.local.is_none() || self.local == other.local)
+            && self
+                .bluetooth
+                .as_ref()
+                .is_none_or(|own| other.bluetooth.as_ref().is_some_and(|other| own.makers().is_subset(other.makers())))
             && self
                 .account
                 .as_ref()

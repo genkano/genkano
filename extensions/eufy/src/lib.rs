@@ -230,7 +230,7 @@ fn touched(control: &str, value: Option<ControlValue>) -> Option<Touch> {
 /// L'eau de sa base, où il est, les pièces à choisir, puis de quoi les nettoyer.
 fn panel(known: genkano_eufy::Panel) -> Panel {
     let genkano_eufy::Panel { device, rooms, clean_water, dirty_water } = known;
-    let control = |id: String, name: &str, shape| Control { id, name: name.into(), shape, confirm: None };
+    let control = |id: String, name: &str, shape| Control { id, name: name.into(), shape, confirm: None, group: None };
     let mut all = Vec::new();
     if clean_water {
         all.push(control(CLEAN_WATER.into(), "Eau propre", Shape::Text));

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { t } from '#lib/i18n/index.ts';
-	import { read, request } from '#lib/api.ts';
+	import { read, Refused, request, SERVICE_PATIENCE } from '#lib/api.ts';
 	import type { FoundPeer } from '#lib/model.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
@@ -12,12 +12,14 @@
 		name: string;
 		/** Ces appareils demandent un accord sur leur écran. */
 		consent: boolean;
+		/** Ces appareils se joignent par un relais Bluetooth. */
+		bluetooth: boolean;
 		/** L'ajout commence : ce qui est déjà là n'est pas nouveau. */
 		onstart: () => void;
 		onclose: () => void;
 	}
 
-	let { extension, name, consent, onstart, onclose }: Props = $props();
+	let { extension, name, consent, bluetooth, onstart, onclose }: Props = $props();
 
 	let host = $state('');
 	/** Vide, l'appareil porte le nom de son adresse. */
@@ -32,10 +34,16 @@
 		searching = true;
 		problem = null;
 		try {
-			const peers = await read<FoundPeer[]>(`extensions/${extension}/peers/found`);
+			const peers = await read<FoundPeer[]>(
+				`extensions/${extension}/peers/found`,
+				SERVICE_PATIENCE
+			);
 			found = peers.filter(({ added }) => !added);
-		} catch {
-			problem = t('La recherche n’a pas abouti. Écris l’adresse à la main.');
+		} catch (error) {
+			problem =
+				error instanceof Refused && error.message
+					? error.message
+					: t('La recherche n’a pas abouti. Écris l’adresse à la main.');
 		}
 		searching = false;
 	}
@@ -55,12 +63,22 @@
 
 <h2>{t('Ajoute un appareil {name}', { name })}</h2>
 <p>
-	{t('Il doit être allumé et sur le réseau de la maison.')}
+	{#if bluetooth}
+		{t(
+			'Il doit être allumé, près d’un relais Bluetooth ESPHome, et libre : ferme son application sur les téléphones.'
+		)}
+	{:else}
+		{t('Il doit être allumé et sur le réseau de la maison.')}
+	{/if}
 	{#if consent}{t('Il demandera ensuite ton accord sur son écran.')}{/if}
 </p>
 <div>
 	<Button variant="outlined" aria-busy={searching} disabled={searching} onclick={search}>
-		{searching ? t('Recherche en cours') : t('Chercher sur le réseau')}
+		{#if searching}
+			{t('Recherche en cours')}
+		{:else}
+			{bluetooth ? t('Chercher par Bluetooth') : t('Chercher sur le réseau')}
+		{/if}
 	</Button>
 </div>
 <div class="found" role="status">
@@ -87,7 +105,9 @@
 <Form action={t('Ajouter l’appareil')} onsubmit={add}>
 	<Field
 		label={t('Adresse')}
-		hint={t('Par exemple 192.168.1.40 ou salon.local')}
+		hint={bluetooth
+			? t('Par exemple c0:ff:ee:00:11:22')
+			: t('Par exemple 192.168.1.40 ou salon.local')}
 		autocomplete="off"
 		autocapitalize="none"
 		spellcheck="false"
@@ -95,7 +115,7 @@
 	/>
 	<Field
 		label={t('Nom dans la maison')}
-		hint={t('Par exemple Télé du salon')}
+		hint={bluetooth ? t('Par exemple Machine à café') : t('Par exemple Télé du salon')}
 		autocomplete="off"
 		maxlength={60}
 		required={false}

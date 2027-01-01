@@ -6,6 +6,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep, sleep_until, timeout};
 
+use crate::bluetooth::{BluetoothSetup, Connection as BluetoothConnection};
 use crate::esphome::Connection as EsphomeConnection;
 use crate::linking::{Linker, SignIn};
 use crate::live::{Call, WatchError, Watching};
@@ -76,6 +77,8 @@ pub struct Setup {
     pub esphome: Option<watch::Receiver<EsphomeBoards>>,
     /// Ses appareils du réseau de la maison.
     pub peers: Option<PeersSetup>,
+    /// Ses appareils Bluetooth, et les relais pour les joindre.
+    pub bluetooth: Option<BluetoothSetup>,
     /// Le compte en ligne qu'une personne a relié.
     pub account: Option<LinkedAccount>,
     /// Les automatisations, données seulement à qui peut les exécuter.
@@ -98,7 +101,7 @@ impl Extension {
     ///
     /// Rend `None` si elle demande plus que ce qui a été accepté.
     pub fn spawn(runtime: Runtime, program: Program, setup: Setup, house: Arc<dyn House>) -> Option<Self> {
-        let Setup { grant, broker, matter, esphome, peers, account, rules, prefix } = setup;
+        let Setup { grant, broker, matter, esphome, peers, bluetooth, account, rules, prefix } = setup;
         let manifest = program.manifest();
         if !manifest.permissions().within(&grant.permissions) {
             return None;
@@ -111,6 +114,7 @@ impl Extension {
         let matter = matter.filter(|_| grant.permissions.matter());
         let esphome = esphome.filter(|_| grant.permissions.esphome());
         let peers = peers.filter(|_| grant.permissions.local().is_some());
+        let bluetooth = bluetooth.filter(|_| grant.permissions.bluetooth().is_some());
         // Un jeton donné à un service ne part jamais vers un autre.
         let account = account.filter(|account| grant.permissions.account().is_some_and(|asked| account.suits(asked)));
         let rules = rules.filter(|_| grant.permissions.automation());
@@ -128,6 +132,7 @@ impl Extension {
             matter,
             esphome,
             peers,
+            bluetooth,
             account,
             rules: rules.clone(),
             report,
@@ -246,6 +251,7 @@ struct Life {
     matter: Option<MatterServer>,
     esphome: Option<watch::Receiver<EsphomeBoards>>,
     peers: Option<PeersSetup>,
+    bluetooth: Option<BluetoothSetup>,
     account: Option<LinkedAccount>,
     rules: Option<Arc<dyn Rules>>,
     report: watch::Sender<Health>,
@@ -293,8 +299,16 @@ impl Life {
             self.matter.clone().map(|server| MatterConnection::open(server, Arc::clone(&label), sender.clone()));
         let esphome = self.esphome.clone().map(|boards| EsphomeConnection::open(boards, sender));
         let peers = self.peers.clone().map(PeersConnection::new);
-        let connections =
-            Connections { broker, matter, esphome, peers, account: self.account.clone(), rules: self.rules.clone() };
+        let bluetooth = self.bluetooth.clone().map(BluetoothConnection::new);
+        let connections = Connections {
+            broker,
+            matter,
+            esphome,
+            peers,
+            bluetooth,
+            account: self.account.clone(),
+            rules: self.rules.clone(),
+        };
         let provider = Arc::clone(&self.provider);
         let mut instance: Instance =
             self.runtime.launch(&self.program, label, grant, house, provider, connections).await?;

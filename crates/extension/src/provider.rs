@@ -26,7 +26,7 @@ const MAX_ACTIONS: usize = 200;
 const MAX_CALLS: usize = 200;
 const MAX_TEXT: usize = 200;
 /// Les réglages décrits d'un appareil.
-const MAX_CONTROLS: usize = 40;
+const MAX_CONTROLS: usize = 120;
 /// Plus d'étapes attendues ne serviraient à rien.
 const MAX_EXPECTED: usize = 50;
 /// Le temps laissé à l'extension pour envoyer une commande.
@@ -409,15 +409,20 @@ fn control(offered: controls::Control) -> Result<Control, controls::Refusal> {
         controls::Shape::Switch => Shape::Switch,
         controls::Shape::Button => Shape::Button,
         controls::Shape::Text => Shape::Text,
-        controls::Shape::Choice(options) => {
-            let option = |controls::Choice { value, label }| Choice { value, label };
-            Shape::Choice { options: options.into_iter().map(option).collect() }
-        }
+        controls::Shape::Choice(options) => Shape::Choice { options: options.into_iter().map(choice).collect() },
+        controls::Shape::Actions(options) => Shape::Actions { options: options.into_iter().map(choice).collect() },
+        controls::Shape::Entry(longest) => Shape::Entry { longest },
         controls::Shape::Number(controls::Range { min, max, step, decimals, unit }) => {
             Shape::Number(Range { min, max, step, decimals, unit })
         }
     };
-    Control::new(offered.id, offered.name, shape, offered.confirm).map_err(|_| controls::Refusal::Invalid)
+    Control::new(offered.id, offered.name, shape, offered.confirm)
+        .and_then(|control| control.grouped(offered.group))
+        .map_err(|_| controls::Refusal::Invalid)
+}
+
+fn choice(controls::Choice { value, label, confirm }: controls::Choice) -> Choice {
+    Choice { value, label, confirm }
 }
 
 impl From<types::ControlValue> for Reading {
@@ -791,7 +796,7 @@ mod tests {
     }
 
     fn dial(id: &str, shape: controls::Shape) -> controls::Control {
-        controls::Control { id: id.into(), name: "Puissance".into(), shape, confirm: None }
+        controls::Control { id: id.into(), name: "Puissance".into(), shape, confirm: None, group: None }
     }
 
     fn panel(device: &str, controls: Vec<controls::Control>) -> controls::Panel {
@@ -804,7 +809,7 @@ mod tests {
     }
 
     fn modes() -> controls::Shape {
-        let choice = |value: &str| controls::Choice { value: value.into(), label: value.into() };
+        let choice = |value: &str| controls::Choice { value: value.into(), label: value.into(), confirm: None };
         controls::Shape::Choice(vec![choice("doux"), choice("fort"), choice("attente")])
     }
 

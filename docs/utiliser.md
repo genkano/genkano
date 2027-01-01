@@ -23,6 +23,7 @@ Dans « Appareils » :
 - **eufy** : installer d'abord son extension depuis le magasin, puis relier le compte. Voir plus bas.
 - **Hilo** : installer d'abord son extension depuis le magasin, puis relier le compte. Voir plus bas.
 - **Wyze** : installer d'abord son extension depuis le magasin, puis relier le compte. Voir plus bas.
+- **Jura** : installer d'abord son extension depuis le magasin, et poser un relais Bluetooth près de la machine à café. Voir plus bas.
 
 Cet écran signale aussi un appareil muet, une pile faible ou une liaison fragile.
 
@@ -59,7 +60,7 @@ Un aspirateur robot qui accepte Matter se lance, se met en pause et rentre à sa
 
 L'aspirateur reste dans l'application de sa marque, qui garde la carte, les pièces et la puissance d'aspiration. Genkano ne les règle pas encore.
 
-Une extension peut ajouter à ses appareils des réglages que Genkano ne connaît pas, comme une puissance d'aspiration. Ils sont sur la fiche de l'appareil, dans sa pièce, ou sous « Réglages » tant qu'il n'a pas de place sur le plan. Les automatisations ne s'en servent pas encore.
+Une extension peut ajouter à ses appareils des réglages que Genkano ne connaît pas, comme une puissance d'aspiration. Ils sont sur la fiche de l'appareil, dans sa pièce, ou sous « Réglages » tant qu'il n'a pas de place sur le plan. S'ils sont nombreux, « Tous les réglages » les ouvre dans une fenêtre à onglets. Les automatisations ne s'en servent pas encore.
 
 ### Téléviseurs et enceintes
 
@@ -162,6 +163,26 @@ Genkano envoie le tout à Wyze une seule fois, et ne garde ni le mot de passe ni
 - La clé d'API remplace le code que Wyze demande à la connexion. Si Wyze en demande un quand même, Genkano le dit et ne relie pas le compte.
 - La carte « Liaison avec Wyze », dans « Extensions », dit combien d'appareils sont reçus, ou ce qui bloque.
 - « Oublier le compte Wyze » l'efface d'ici, sans rien changer chez Wyze.
+
+### Appareils Bluetooth
+
+Genkano joint un appareil Bluetooth par un relais : un ESP32 programmé avec ESPHome, posé à quelques mètres de lui. [Un fichier tout prêt](relais-bluetooth.yaml) convient à un ESP32-S3 ordinaire, et explique comment l'installer. Un relais Bluetooth ESPHome déjà en place pour Home Assistant convient aussi, s'il accepte les connexions (`active: true`).
+
+Ajouter d'abord le relais, comme tout appareil ESPHome, puis l'appareil avec « Chercher par Bluetooth ». Un appareil Bluetooth n'accepte souvent qu'une connexion : fermer son application sur les téléphones.
+
+### Machines à café Jura
+
+L'extension **Jura** du magasin commande une machine à café par son adaptateur Bluetooth (Smart Connect), sans compte ni Internet. Elle est faite pour la Z8, et n'a encore été essayée qu'avec une machine simulée.
+
+« Tous les réglages » ouvre une fenêtre à cinq onglets :
+
+- **Cafés** : choisir une boisson, régler sa force, son eau, son lait, sa mousse et sa température, puis la préparer.
+- **Mes recettes** : enregistrer plusieurs cafés sous un nom, dans l'ordre. « Kim » peut être un Flat White, puis un ristretto. Les quatre premières recettes se lancent aussi d'un appui depuis la fiche de la machine.
+- **File** : ce qui coule et ce qui attend. Avant chaque café suivant, la file attend « La tasse est en place », sauf si la recette va tout entière dans la même tasse.
+- **Entretien** : ce que la machine demande, et quand le filtre, le nettoyage et le détartrage seront à faire. La date vient du rythme des derniers jours : il en faut au moins deux. Un entretien se lance sur l'écran de la machine.
+- **Statistiques** : les boissons préparées, en tout, aujourd'hui et par sorte.
+
+Mettre une tasse avant de lancer un café à distance : Genkano ne la voit pas. Tant que l'extension est en marche, l'application J.O.E. ne peut sans doute pas se connecter à la machine. Une machine protégée par un code n'est pas encore prise en charge.
 
 ## Dessiner le plan
 

@@ -233,6 +233,22 @@ describe('permissions d’une extension', () => {
 		expect(groups[0]?.rights[0]).toMatchObject({ key: 'tunnel', fresh: true, serious: true });
 	});
 
+	it('nomment les appareils Bluetooth, et redemandent un accord pour d’autres fabricants', () => {
+		const none = { ...permissions, read: [], control: [], network: [] };
+		const bluetooth = { makers: [171] };
+		const asks = (known: object) =>
+			rightsOf(
+				extension({
+					permissions: { ...none, bluetooth },
+					granted: { permissions: { ...none, ...known }, devices: 'all' }
+				})
+			)[0]?.rights[0];
+		expect(asks({})).toMatchObject({ key: 'bluetooth', fresh: true });
+		expect(asks({ bluetooth: { makers: [76] } })?.fresh).toBe(true);
+		expect(asks({ bluetooth })?.fresh).toBe(false);
+		expect(leaks({ ...none, bluetooth, network: ['https://a.example.com'] })).toBe(true);
+	});
+
 	it('disent où les caméras rencontrent un navigateur', () => {
 		const none = { ...permissions, read: [], control: [], network: [] };
 		const live = ['https://camera.example.com'];

@@ -87,7 +87,7 @@ cargo test -p genkano-server --test wyze -- --ignored
 | `crates/cast` | Ce que disent les appareils Google Cast : volume, application et lecture en cours. L'extension `extensions/cast` le relie à la maison |
 | `crates/cloudflare` | La préparation d'un tunnel chez Cloudflare, étape par étape : domaine, tunnel, nom. L'extension `extensions/cloudflare` le relie à la maison ; `crates/server/src/tunnel.rs` lance ensuite `cloudflared` |
 | `crates/esphome` | Ce que disent les appareils ESPHome : leurs messages, ce qu'ils contiennent, leurs commandes, et ce que leurs écrans demandent à la maison. L'extension `extensions/esphome` le relie à la maison |
-| `crates/extension` | Extensions WebAssembly : interface (`wit/extension.wit`), permissions, isolation et relance, connexions MQTT, Matter, ESPHome et aux appareils du réseau (`peers.rs`), comptes en ligne (`account.rs`, `linking.rs`, `stream.rs`), octets vers Internet (`sockets.rs`), appareils qu'elles apportent |
+| `crates/extension` | Extensions WebAssembly : interface (`wit/extension.wit`), permissions, isolation et relance, connexions MQTT, Matter, ESPHome, aux appareils du réseau (`peers.rs`) et aux appareils Bluetooth par les relais ESPHome (`bluetooth.rs`), comptes en ligne (`account.rs`, `linking.rs`, `stream.rs`), octets vers Internet (`sockets.rs`), appareils qu'elles apportent |
 | `crates/tuya` | Ce que dit le service Tuya : compte, chiffrement, produits, appareils, changements annoncés et commandes. L'extension `extensions/tuya` le relie à la maison |
 | `crates/wyze` | Ce que dit le service Wyze : appareils, prises et caméras. L'extension `extensions/wyze` le relie à la maison |
 | `crates/eufy` | Ce que dit le service eufy : connexion au compte, courtier, aspirateurs et commandes. L'extension `extensions/eufy` le relie à la maison |
@@ -195,7 +195,7 @@ GitHub vérifie à chaque envoi que le programme réel reste sous ces limites, a
 | De l'appui à l'envoi de la commande, p95 | 20 ms | 5 ms | 0,3 à 0,7 ms |
 | De l'appui à la confirmation affichée, p95 | aucun | 10 ms | 0,6 à 1,4 ms |
 
-La mémoire propre est celle que le système ne peut pas reprendre. Le reste est surtout une copie du programme, que certains noyaux chargent en entier. L'extension Zigbee est comprise, les autres s'ajoutent. La version de développement, non optimisée, a une limite de 80 Mo.
+La mémoire propre est celle que le système ne peut pas reprendre. Le reste est surtout une copie du programme, que certains noyaux chargent en entier. L'extension Zigbee est comprise, les autres s'ajoutent. La version de développement, non optimisée, a une limite de 80 Mo, dont 24 de mémoire propre.
 
 Vérifier un mot de passe prend 46 Mo de plus pendant un court instant.
 

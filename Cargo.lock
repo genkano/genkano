@@ -1097,7 +1097,7 @@ dependencies = [
 
 [[package]]
 name = "genkano-android-tv"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "genkano-link",
  "genkano-model",
@@ -1108,7 +1108,7 @@ dependencies = [
 
 [[package]]
 name = "genkano-apple-tv"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "chacha20poly1305",
  "crypto-bigint",
@@ -1125,7 +1125,7 @@ dependencies = [
 
 [[package]]
 name = "genkano-automation"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "chrono",
  "genkano-model",
@@ -1138,7 +1138,7 @@ dependencies = [
 
 [[package]]
 name = "genkano-cast"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "genkano-link",
  "genkano-model",
@@ -1147,7 +1147,7 @@ dependencies = [
 
 [[package]]
 name = "genkano-cloudflare"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1155,17 +1155,18 @@ dependencies = [
 
 [[package]]
 name = "genkano-esphome"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "genkano-link",
  "genkano-model",
  "serde",
  "serde_json",
+ "thiserror",
 ]
 
 [[package]]
 name = "genkano-eufy"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "base64 0.23.1",
  "genkano-link",
@@ -1178,7 +1179,7 @@ dependencies = [
 
 [[package]]
 name = "genkano-extension"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "base64 0.23.1",
  "futures-util",
@@ -1214,7 +1215,7 @@ dependencies = [
 
 [[package]]
 name = "genkano-hilo"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "genkano-model",
  "serde",
@@ -1223,7 +1224,7 @@ dependencies = [
 
 [[package]]
 name = "genkano-link"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "genkano-model",
  "serde",
@@ -1233,7 +1234,7 @@ dependencies = [
 
 [[package]]
 name = "genkano-matter"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "genkano-link",
  "genkano-model",
@@ -1243,7 +1244,7 @@ dependencies = [
 
 [[package]]
 name = "genkano-model"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1252,7 +1253,7 @@ dependencies = [
 
 [[package]]
 name = "genkano-samsung-tv"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "genkano-link",
  "genkano-model",
@@ -1262,7 +1263,7 @@ dependencies = [
 
 [[package]]
 name = "genkano-server"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "argon2",
  "axum",
@@ -1301,7 +1302,7 @@ dependencies = [
 
 [[package]]
 name = "genkano-sim"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "genkano-model",
  "serde_json",
@@ -1309,7 +1310,7 @@ dependencies = [
 
 [[package]]
 name = "genkano-tuya"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "aes-gcm",
  "base64 0.23.1",
@@ -1325,7 +1326,7 @@ dependencies = [
 
 [[package]]
 name = "genkano-wyze"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "base64 0.23.1",
  "genkano-model",
@@ -1335,7 +1336,7 @@ dependencies = [
 
 [[package]]
 name = "genkano-zigbee"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "genkano-link",
  "genkano-model",
