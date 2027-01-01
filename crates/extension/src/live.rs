@@ -1,39 +1,29 @@
 //! Les caméras montrées en direct.
 //!
-//! L'extension dit où rencontrer la caméra. L'hôte y mène la connexion : l'interface n'a
-//! le droit de joindre aucun autre site. Il ne porte que les messages qui mettent le
-//! navigateur et la caméra en relation, au format d'Amazon Kinesis Video Streams.
-//! L'image va ensuite de l'une à l'autre (WebRTC), sans passer par ici.
+//! L'hôte porte les messages qui mettent le navigateur d'une personne et une caméra en
+//! relation, et l'extension les traduit pour son service. L'image va ensuite de l'une à
+//! l'autre (WebRTC), sans passer par ici.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use base64::Engine;
-use base64::prelude::BASE64_STANDARD;
-use futures_util::{SinkExt, StreamExt};
-use rustls::ClientConfig;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
 use thiserror::Error;
-use tokio::sync::oneshot;
+use tokio::sync::mpsc;
 use tokio::time::timeout;
-use tokio_tungstenite::tungstenite::Message;
 
-use crate::Address;
-use crate::network::{Prepared, TIMEOUT};
-use crate::runtime::bindings::genkano::extension::{live, network, types};
-use crate::stream::{Socket, greet};
+use crate::runtime::bindings::genkano::extension::{live, types};
+use crate::supervisor::Incoming;
 
-/// Une ou deux demandes au service, de dix secondes au plus chacune.
-pub(crate) const VIEW_TIME: Duration = Duration::from_secs(25);
-const SEND: Duration = Duration::from_secs(10);
+/// Quelques demandes au service, de dix secondes au plus chacune.
+const VIEW_TIME: Duration = Duration::from_secs(25);
+/// Messages en attente pour une personne. Une caméra propose une dizaine de chemins.
+const WAITING: usize = 64;
 const MAX_SERVERS: usize = 10;
 const MAX_TEXT: usize = 2_000;
 /// Une description WebRTC fait quelques kilo-octets.
 const MAX_SDP: usize = 48 * 1024;
-/// Le nom de la caméra dans ce format.
-const CAMERA: &str = "MASTER";
 
 /// Pourquoi une caméra ne se montre pas.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -102,203 +92,248 @@ pub enum Signal {
 }
 
 impl Signal {
-    /// Pour la caméra. Seul le navigateur fait une offre.
-    fn written(self) -> Option<String> {
-        let (action, body) = match self {
-            Self::Offer { sdp } if sdp.len() <= MAX_SDP => ("SDP_OFFER", json!({"type": "offer", "sdp": sdp})),
-            Self::Candidate { candidate } if candidate.candidate.len() <= MAX_TEXT => {
-                ("ICE_CANDIDATE", serde_json::to_value(candidate).ok()?)
+    /// Un texte trop long ne sert à personne.
+    fn is_short(&self) -> bool {
+        match self {
+            Self::Offer { sdp } | Self::Answer { sdp } => sdp.len() <= MAX_SDP,
+            Self::Candidate { candidate: Candidate { candidate, sdp_mid, .. } } => {
+                candidate.len() <= MAX_TEXT && sdp_mid.as_ref().is_none_or(|mid| mid.len() <= MAX_TEXT)
             }
-            _ => return None,
-        };
-        let payload = BASE64_STANDARD.encode(body.to_string());
-        Some(json!({"action": action, "messagePayload": payload, "recipientClientId": CAMERA}).to_string())
-    }
-
-    /// De la caméra. Le reste de ce qu'elle dit ne sert à rien ici.
-    fn read(text: &str) -> Option<Self> {
-        let message: Value = serde_json::from_str(text).ok()?;
-        let body = BASE64_STANDARD.decode(message["messagePayload"].as_str()?).ok()?;
-        match message["messageType"].as_str()? {
-            "SDP_ANSWER" => {
-                let body: Value = serde_json::from_slice(&body).ok()?;
-                let sdp = body["sdp"].as_str().filter(|sdp| sdp.len() <= MAX_SDP)?;
-                Some(Self::Answer { sdp: sdp.to_owned() })
-            }
-            "ICE_CANDIDATE" => {
-                let candidate: Candidate = serde_json::from_slice(&body).ok()?;
-                (candidate.candidate.len() <= MAX_TEXT).then_some(Self::Candidate { candidate })
-            }
-            _ => None,
         }
     }
 }
 
-/// Où rencontrer une caméra, vérifié.
-#[derive(Debug)]
-pub(crate) struct Meeting {
-    asked: Prepared,
-    servers: Vec<IceServer>,
-}
-
-impl Meeting {
-    pub(crate) fn new(meeting: live::Meeting, allowed: &BTreeSet<Address>) -> Result<Self, WatchError> {
-        let live::Meeting { url, servers } = meeting;
-        let wrong = || WatchError::Refused("le service donne une adresse de caméra inattendue".into());
-        // « ws » devient « http », et « wss » devient « https ».
-        let url = url.strip_prefix("ws").map(|rest| format!("http{rest}")).ok_or_else(wrong)?;
-        let asked = network::Request { method: network::Method::Get, url, headers: Vec::new(), body: Vec::new() };
-        let asked = Prepared::try_from(asked).map_err(|_| wrong())?;
-        if !allowed.iter().any(|one| one.covers(&asked.address)) {
-            return Err(wrong());
-        }
-        Ok(Self { asked, servers: servers.into_iter().filter_map(IceServer::new).take(MAX_SERVERS).collect() })
-    }
-
-    pub(crate) async fn join(self, tls: Arc<ClientConfig>) -> Result<Call, WatchError> {
-        let Self { asked, servers } = self;
-        // L'adresse est signée : elle ne va pas dans le journal.
-        let failed = |reason: String| {
-            tracing::warn!(reason, "connexion d'une caméra impossible");
-            WatchError::Unreachable
-        };
-        match timeout(TIMEOUT, greet(tls, asked)).await {
-            Ok(Ok(socket)) => Ok(Call { socket, servers }),
-            Ok(Err(error)) => Err(failed(error.to_string())),
-            Err(_) => Err(failed("aucune réponse".into())),
+impl From<Signal> for types::Signal {
+    fn from(signal: Signal) -> Self {
+        match signal {
+            Signal::Offer { sdp } => Self::Offer(sdp),
+            Signal::Answer { sdp } => Self::Answer(sdp),
+            Signal::Candidate { candidate: Candidate { candidate, sdp_mid, sdp_m_line_index } } => {
+                Self::Candidate(types::Candidate { candidate, sdp_mid, sdp_line: sdp_m_line_index })
+            }
         }
     }
 }
 
-/// Une caméra qui attend l'offre d'un navigateur.
+impl From<types::Signal> for Signal {
+    fn from(signal: types::Signal) -> Self {
+        match signal {
+            types::Signal::Offer(sdp) => Self::Offer { sdp },
+            types::Signal::Answer(sdp) => Self::Answer { sdp },
+            types::Signal::Candidate(types::Candidate { candidate, sdp_mid, sdp_line }) => {
+                Self::Candidate { candidate: Candidate { candidate, sdp_mid, sdp_m_line_index: sdp_line } }
+            }
+        }
+    }
+}
+
+/// Ce que l'extension dit d'une caméra regardée.
+#[derive(Debug, PartialEq, Eq)]
+enum Told {
+    Ready(Vec<IceServer>),
+    Signal(Signal),
+    Failed(String),
+}
+
+/// Ce que vit la personne qui regarde.
+pub(crate) enum Watching {
+    /// Elle arrive.
+    Begin { viewing: u64, device: String, told: Teller },
+    /// Son navigateur parle à la caméra.
+    Signal { viewing: u64, signal: Signal },
+    /// Elle est partie.
+    End { viewing: u64 },
+}
+
+pub(crate) struct Teller(mpsc::Sender<Told>);
+
+/// Une caméra qui se montre à une personne. La disparition de cette valeur la ferme.
 pub struct Call {
-    socket: Socket,
+    viewing: u64,
+    events: mpsc::Sender<Incoming>,
+    told: mpsc::Receiver<Told>,
     servers: Vec<IceServer>,
 }
 
 impl Call {
+    /// Demande à l'extension de montrer une caméra.
+    pub(crate) async fn open(events: mpsc::Sender<Incoming>, device: String) -> Result<Self, WatchError> {
+        /// Le numéro de chaque personne, unique même après une relance de l'extension.
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let viewing = NEXT.fetch_add(1, Ordering::Relaxed);
+        let (teller, told) = mpsc::channel(WAITING);
+        // Créée avant la demande : une personne qui part pendant l'attente est annoncée aussi.
+        let mut call = Self { viewing, events, told, servers: Vec::new() };
+        call.say(Watching::Begin { viewing, device, told: Teller(teller) })?;
+        match timeout(VIEW_TIME, call.told.recv()).await {
+            Ok(Some(Told::Ready(servers))) => call.servers = servers,
+            Ok(Some(Told::Failed(reason))) => return Err(WatchError::Refused(reason)),
+            Ok(Some(Told::Signal(_)) | None) => return Err(WatchError::Stopped),
+            Err(_) => return Err(WatchError::Unreachable),
+        }
+        Ok(call)
+    }
+
+    fn say(&self, watching: Watching) -> Result<(), WatchError> {
+        self.events.try_send(Incoming::Watching(watching)).map_err(|_| WatchError::Stopped)
+    }
+
     /// De quoi la joindre ensuite directement.
     pub fn servers(&self) -> &[IceServer] {
         &self.servers
     }
 
-    /// Ce que dit la caméra, ou `None` après la coupure. Peut être abandonné sans rien
-    /// perdre.
-    pub async fn next(&mut self) -> Option<Signal> {
+    /// Ce que dit la caméra. Peut être abandonné sans rien perdre.
+    pub async fn next(&mut self) -> Result<Signal, WatchError> {
         loop {
-            if let Message::Text(text) = self.socket.next().await?.ok()?
-                && let Some(signal) = Signal::read(&text)
-            {
-                return Some(signal);
+            match self.told.recv().await.ok_or(WatchError::Stopped)? {
+                Told::Signal(signal) => return Ok(signal),
+                Told::Failed(reason) => return Err(WatchError::Refused(reason)),
+                Told::Ready(_) => {}
             }
         }
     }
 
-    /// Lui transmet ce que dit le navigateur. Rend faux si c'est impossible.
-    pub async fn send(&mut self, signal: Signal) -> bool {
-        let Some(text) = signal.written() else { return false };
-        matches!(timeout(SEND, self.socket.send(Message::text(text))).await, Ok(Ok(())))
+    /// Lui transmet ce que dit le navigateur, qui n'accepte jamais d'offre.
+    pub fn send(&self, signal: Signal) -> Result<(), WatchError> {
+        if matches!(signal, Signal::Answer { .. }) || !signal.is_short() {
+            return Err(WatchError::Refused("ce navigateur répond de travers".into()));
+        }
+        self.say(Watching::Signal { viewing: self.viewing, signal })
     }
 }
 
-type Reply = oneshot::Sender<Result<Meeting, WatchError>>;
-
-pub(crate) struct Viewing {
-    pub(crate) device: String,
-    pub(crate) reply: Reply,
+impl Drop for Call {
+    fn drop(&mut self) {
+        // Une extension arrêtée n'a plus rien à fermer.
+        let _ = self.say(Watching::End { viewing: self.viewing });
+    }
 }
 
-/// Les personnes qui attendent une image.
+/// Les personnes qui regardent, du côté de l'extension.
 #[derive(Default)]
-pub(crate) struct Viewings {
-    next: u64,
-    waiting: BTreeMap<u64, Reply>,
-}
+pub(crate) struct Viewings(BTreeMap<u64, Teller>);
 
 impl Viewings {
-    pub(crate) fn open(&mut self, Viewing { device, reply }: Viewing) -> types::Viewing {
-        self.waiting.retain(|_, reply| !reply.is_closed());
-        self.next += 1;
-        self.waiting.insert(self.next, reply);
-        types::Viewing { id: self.next, device }
+    /// Ce que l'extension doit en savoir.
+    pub(crate) fn follow(&mut self, watching: Watching) -> Option<types::Event> {
+        Some(match watching {
+            Watching::Begin { viewing, device, told } => {
+                // Partie pendant que l'extension était occupée.
+                if told.0.is_closed() {
+                    return None;
+                }
+                self.0.insert(viewing, told);
+                types::Event::Watched(types::Viewing { id: viewing, device })
+            }
+            Watching::Signal { viewing, signal } if self.0.contains_key(&viewing) => {
+                types::Event::Signaled(types::Signaling { viewing, signal: signal.into() })
+            }
+            Watching::End { viewing } => {
+                self.0.remove(&viewing)?;
+                types::Event::Unwatched(viewing)
+            }
+            Watching::Signal { .. } => return None,
+        })
     }
 
-    pub(crate) fn answer(&mut self, viewing: u64, answer: Result<Meeting, WatchError>) {
-        if let Some(reply) = self.waiting.remove(&viewing) {
+    pub(crate) fn ready(&self, viewing: u64, servers: Vec<live::IceServer>) {
+        let servers = servers.into_iter().filter_map(IceServer::new).take(MAX_SERVERS).collect();
+        self.tell(viewing, Told::Ready(servers));
+    }
+
+    pub(crate) fn signal(&self, viewing: u64, signal: types::Signal) {
+        let signal = Signal::from(signal);
+        if signal.is_short() && !matches!(signal, Signal::Offer { .. }) {
+            self.tell(viewing, Told::Signal(signal));
+        }
+    }
+
+    pub(crate) fn fail(&self, viewing: u64, reason: String) {
+        self.tell(viewing, Told::Failed(reason));
+    }
+
+    fn tell(&self, viewing: u64, told: Told) {
+        if let Some(Teller(teller)) = self.0.get(&viewing) {
             // La personne a pu partir entre-temps.
-            let _ = reply.send(answer);
+            let _ = teller.try_send(told);
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use tokio::net::TcpListener;
+    use serde_json::json;
 
     use super::*;
-    use crate::network::{public_roots, tls};
 
-    fn meeting(url: &str) -> live::Meeting {
-        let server = |url: &str, username: &str| live::IceServer {
-            url: url.into(),
-            username: username.into(),
-            credential: username.into(),
-        };
-        let servers =
-            vec![server("turn:a:443", "u"), server("turn:b:443", ""), server("stun:c:443", ""), server("http://d", "")];
-        live::Meeting { url: url.into(), servers }
+    fn offer() -> Signal {
+        Signal::Offer { sdp: "v=0".into() }
     }
 
-    fn allowed(address: &str) -> BTreeSet<Address> {
-        serde_json::from_value(json!([address])).unwrap()
-    }
-
-    #[test]
-    fn a_camera_is_met_only_where_the_manifest_says() {
-        let service = allowed("https://kinesisvideo.us-west-2.amazonaws.com");
-        let signed = "wss://m-1.kinesisvideo.us-west-2.amazonaws.com/?X-Amz-ChannelARN=arn%3Aaws&X-Amz-Signature=a";
-        let met = Meeting::new(meeting(signed), &service).unwrap();
-        assert_eq!(met.asked.parts().0.as_str(), signed.replacen("wss", "https", 1));
-        let servers = json!([{"urls": "turn:a:443", "username": "u", "credential": "u"}, {"urls": "stun:c:443"}]);
-        assert_eq!(serde_json::to_value(met.servers).unwrap(), servers);
-        for wrong in ["ws://m-1.kinesisvideo.us-west-2.amazonaws.com", "wss://a.example", "https://a.example", "ws", ""]
-        {
-            assert!(Meeting::new(meeting(wrong), &service).is_err(), "{wrong}");
+    fn path(text: &str) -> Signal {
+        Signal::Candidate {
+            candidate: Candidate { candidate: text.into(), sdp_mid: Some("0".into()), sdp_m_line_index: Some(0) },
         }
+    }
+
+    async fn next(events: &mut mpsc::Receiver<Incoming>, viewings: &mut Viewings) -> Option<types::Event> {
+        let Some(Incoming::Watching(watching)) = events.recv().await else { panic!("rien") };
+        viewings.follow(watching)
     }
 
     #[tokio::test]
     async fn a_browser_and_a_camera_are_put_in_touch() {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        tokio::spawn(async move {
-            let (stream, _) = listener.accept().await.unwrap();
-            let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
-            let mut say = async |kind: &str, body: Value| {
-                let payload = BASE64_STANDARD.encode(body.to_string());
-                let text = json!({"messageType": kind, "messagePayload": payload}).to_string();
-                socket.send(Message::text(text)).await.unwrap();
-                socket.next().await.unwrap().unwrap().into_text().unwrap()
-            };
-            let offer: Value = serde_json::from_str(&say("GO_AWAY", Value::Null).await).unwrap();
-            assert_eq!((&offer["action"], &offer["recipientClientId"]), (&json!("SDP_OFFER"), &json!("MASTER")));
-            let body = BASE64_STANDARD.decode(offer["messagePayload"].as_str().unwrap()).unwrap();
-            assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(), json!({"type": "offer", "sdp": "v=0"}));
-            say("SDP_ANSWER", json!({"type": "answer", "sdp": "v=1"})).await;
-            say("ICE_CANDIDATE", json!({"candidate": "c", "sdpMid": "0", "sdpMLineIndex": 0})).await;
+        let (sender, mut events) = mpsc::channel(8);
+        let mut viewings = Viewings::default();
+        let server =
+            |url: &str, name: &str| live::IceServer { url: url.into(), username: name.into(), credential: name.into() };
+        let servers = [("turn:a:443", "u"), ("turn:b:443", ""), ("stun:c:443", ""), ("http://d", "")];
+        let servers = servers.map(|(url, name)| server(url, name)).to_vec();
+        let (call, ()) = tokio::join!(Call::open(sender, "C".into()), async {
+            let Some(types::Event::Watched(asked)) = next(&mut events, &mut viewings).await else { panic!("rien") };
+            assert_eq!(asked.device, "C");
+            viewings.ready(asked.id, servers);
         });
-        let met =
-            Meeting::new(meeting(&format!("ws://{address}/?a=b")), &allowed(&format!("http://{address}"))).unwrap();
-        let mut call = met.join(tls(public_roots()).unwrap()).await.unwrap();
-        assert_eq!(call.servers().len(), 2);
-        // Une page ne parle pas à la place de la caméra.
-        assert!(!call.send(Signal::Answer { sdp: "v=0".into() }).await);
-        assert!(call.send(Signal::Offer { sdp: "v=0".into() }).await);
-        assert_eq!(call.next().await, Some(Signal::Answer { sdp: "v=1".into() }));
-        let path = json!({"type": "candidate", "candidate": {"candidate": "d", "sdpMid": "0", "sdpMLineIndex": 0}});
-        assert!(call.send(serde_json::from_value(path).unwrap()).await);
-        assert!(matches!(call.next().await, Some(Signal::Candidate { candidate }) if candidate.candidate == "c"));
-        assert!(call.send(Signal::Offer { sdp: String::new() }).await);
-        assert_eq!(call.next().await, None);
+        let mut call = call.unwrap();
+        // Un relais sans mot de passe ferait refuser toute la liste par le navigateur.
+        let expected = json!([{"urls": "turn:a:443", "username": "u", "credential": "u"}, {"urls": "stun:c:443"}]);
+        assert_eq!(serde_json::to_value(call.servers()).unwrap(), expected);
+
+        call.send(offer()).unwrap();
+        assert!(call.send(Signal::Answer { sdp: "v=0".into() }).is_err());
+        assert!(call.send(Signal::Offer { sdp: "a".repeat(MAX_SDP + 1) }).is_err());
+        let heard = next(&mut events, &mut viewings).await;
+        let Some(types::Event::Signaled(types::Signaling { viewing, signal })) = heard else { panic!("rien") };
+        assert!(matches!(signal, types::Signal::Offer(sdp) if sdp == "v=0"));
+        // Une offre de la caméra, ou un texte trop long, ne va pas au navigateur.
+        viewings.signal(viewing, offer().into());
+        viewings.signal(viewing, path(&"a".repeat(MAX_TEXT + 1)).into());
+        viewings.signal(viewing, path("c").into());
+        assert_eq!(call.next().await, Ok(path("c")));
+        viewings.fail(viewing, "éteinte".into());
+        assert_eq!(call.next().await, Err(WatchError::Refused("éteinte".into())));
+
+        drop(call);
+        let end = next(&mut events, &mut viewings).await;
+        assert!(matches!(end, Some(types::Event::Unwatched(gone)) if gone == viewing));
+        assert!(viewings.0.is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_silent_extension_is_given_up() {
+        let (sender, mut events) = mpsc::channel(8);
+        let mut viewings = Viewings::default();
+        assert_eq!(Call::open(sender, "C".into()).await.err(), Some(WatchError::Unreachable));
+        // Personne n'attend plus : l'extension n'en entend pas parler.
+        assert!(next(&mut events, &mut viewings).await.is_none());
+        assert!(next(&mut events, &mut viewings).await.is_none());
+    }
+
+    #[test]
+    fn a_path_is_written_like_a_browser() {
+        let text = json!({"type": "candidate", "candidate": {"candidate": "c", "sdpMid": "0", "sdpMLineIndex": 0}});
+        assert_eq!(serde_json::to_value(path("c")).unwrap(), text);
+        assert_eq!(serde_json::from_value::<Signal>(text).unwrap(), path("c"));
     }
 }

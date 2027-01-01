@@ -45,9 +45,10 @@ pub mod bindings {
 pub use wit_bindgen;
 
 pub use bindings::genkano::extension::types::{
-    Answer, Ask, Capability, Color, Command, Device, Entry, EsphomeLink, EsphomeMessage, Event, Exposure, Header,
-    Heating, Linking, Message, Order, Pairing, Peer, PeerData, PeerLine, PeerOpened, Press, Removal, Renaming,
-    RequestFailure, Response, Room, Setting, SignIn, SocketData, State, StateChange, Tap, Viewing, Visit, Wish,
+    Answer, Ask, Candidate, Capability, Color, Command, Device, Entry, EsphomeLink, EsphomeMessage, Event, Exposure,
+    Header, Heating, Linking, Message, Order, Pairing, Peer, PeerData, PeerLine, PeerOpened, Press, Removal, Renaming,
+    RequestFailure, Response, Room, Setting, SignIn, Signal, Signaling, SocketData, State, StateChange, Tap, Viewing,
+    Visit, Wish,
 };
 
 /// Le chemin que `convert.rs` attend, ici comme dans l'hôte.
@@ -156,10 +157,11 @@ pub mod tunnel {
 }
 
 /// Les caméras montrées en direct, avec la permission `live`. Chaque demande arrive
-/// dans [`Event::Watched`](crate::Event::Watched), et attend [`opened`](live::opened)
-/// ou [`failed`](live::failed).
+/// dans [`Event::Watched`](crate::Event::Watched), et attend [`ready`](live::ready) ou
+/// [`failed`](live::failed). Le navigateur parle ensuite par
+/// [`Event::Signaled`](crate::Event::Signaled), et la caméra par [`tell`](live::tell).
 pub mod live {
-    pub use crate::bindings::genkano::extension::live::{IceServer, Meeting, Refusal, failed, offer, opened};
+    pub use crate::bindings::genkano::extension::live::{IceServer, Refusal, failed, offer, ready, tell};
 }
 
 /// Les automatisations de la maison, avec la permission `automation`. Les

@@ -2,10 +2,10 @@ import { t } from './i18n';
 import { said } from './i18n/phrases';
 import type { CameraMessage } from './model';
 
-/** Temps laissé à la caméra pour montrer sa première image, à chaque essai. */
-const PATIENCE = 15_000;
-/** Certaines caméras ignorent la première demande. */
-const TRIES = 2;
+/** Temps laissé à la caméra pour montrer sa première image. Sur piles, elle se réveille d'abord. */
+const PATIENCE = 45_000;
+/** Une attente plus longue mérite une explication. */
+const SLOW = 5_000;
 
 /** Le serveur donne une raison sans majuscule ni point. */
 const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
@@ -15,11 +15,14 @@ export class Viewer {
 	status = $state<'idle' | 'waiting' | 'playing'>('idle');
 	problem = $state<string | null>(null);
 	stream = $state.raw<MediaStream | null>(null);
+	/** La caméra tarde à venir. */
+	slow = $state(false);
 
 	readonly #device: string;
 	#socket: WebSocket | undefined;
 	#peer: RTCPeerConnection | undefined;
 	#timer: ReturnType<typeof setTimeout> | undefined;
+	#slow: ReturnType<typeof setTimeout> | undefined;
 
 	constructor(device: string) {
 		this.#device = device;
@@ -28,7 +31,8 @@ export class Viewer {
 	start() {
 		this.stop();
 		this.problem = null;
-		this.#try(1);
+		this.#slow = setTimeout(() => (this.slow = true), SLOW);
+		this.#call();
 	}
 
 	/** Une caméra sur piles s'endort dès que personne ne la regarde. */
@@ -46,6 +50,8 @@ export class Viewer {
 
 	#hang() {
 		clearTimeout(this.#timer);
+		clearTimeout(this.#slow);
+		this.slow = false;
 		if (this.#socket) {
 			this.#socket.onmessage = null;
 			this.#socket.onclose = null;
@@ -62,8 +68,7 @@ export class Viewer {
 		this.problem = reason;
 	}
 
-	#try(attempt: number) {
-		this.#hang();
+	#call() {
 		this.status = 'waiting';
 		const socket = new WebSocket(`/api/v1/devices/${encodeURIComponent(this.#device)}/live`);
 		this.#socket = socket;
@@ -81,10 +86,7 @@ export class Viewer {
 		const hear = async (message: CameraMessage) => {
 			switch (message.type) {
 				case 'ready': {
-					this.#timer = setTimeout(() => {
-						if (attempt < TRIES) this.#try(attempt + 1);
-						else silent();
-					}, PATIENCE);
+					this.#timer = setTimeout(silent, PATIENCE);
 					const peer = new RTCPeerConnection({ iceServers: message.ice_servers });
 					this.#peer = peer;
 					peer.addTransceiver('video', { direction: 'recvonly' });

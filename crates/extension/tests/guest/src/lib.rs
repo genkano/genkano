@@ -218,7 +218,9 @@ impl Guest for Trial {
             | Event::SocketOpened(_)
             | Event::SocketData(_)
             | Event::SocketClosed(_)
-            | Event::Watched(_) => {}
+            | Event::Watched(_)
+            | Event::Signaled(_)
+            | Event::Unwatched(_) => {}
         }
     }
 }

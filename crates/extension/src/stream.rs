@@ -25,7 +25,7 @@ use crate::network::{MAX_RESPONSE, Prepared, TIMEOUT, addresses};
 use crate::runtime::bindings::genkano::extension::types;
 
 /// Les connexions ouvertes à la fois.
-const MAX_OPEN: usize = 2;
+const MAX_OPEN: usize = 8;
 const SEND: Duration = Duration::from_secs(10);
 const PING: Duration = Duration::from_secs(20);
 /// Un service qui ne répond plus aux pings est considéré comme coupé.
@@ -123,7 +123,7 @@ impl Streams {
     }
 }
 
-pub(crate) trait Wire: AsyncRead + AsyncWrite + Send + Unpin {}
+trait Wire: AsyncRead + AsyncWrite + Send + Unpin {}
 impl<T: AsyncRead + AsyncWrite + Send + Unpin> Wire for T {}
 
 /// Joint le serveur, sans qu'un nom d'Internet puisse mener à la maison.
@@ -140,9 +140,9 @@ async fn reach(tls: Arc<ClientConfig>, url: &Url) -> io::Result<Box<dyn Wire>> {
     Ok(Box::new(TlsConnector::from(tls).connect(name, stream).await?))
 }
 
-pub(crate) type Socket = WebSocketStream<Box<dyn Wire>>;
+type Socket = WebSocketStream<Box<dyn Wire>>;
 
-pub(crate) async fn greet(tls: Arc<ClientConfig>, asked: Prepared) -> Result<Socket, Error> {
+async fn greet(tls: Arc<ClientConfig>, asked: Prepared) -> Result<Socket, Error> {
     let (url, headers) = asked.parts();
     // « http » devient « ws », et « https » devient « wss ».
     let mut request = url.as_str().replacen("http", "ws", 1).into_client_request()?;
@@ -257,7 +257,6 @@ mod tests {
         assert_eq!(streams.next().await.response.unwrap().body, b"bonjour");
 
         assert!(streams.open(2, asked(url.clone())));
-        assert!(!streams.open(3, asked(url)));
         assert_eq!(status(&streams.next().await), (2, Some(101)));
         // Une connexion fermée par l'extension ne dit plus rien.
         streams.send(2, "perdu".into());

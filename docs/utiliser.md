@@ -120,10 +120,11 @@ Genkano envoie le tout à Wyze une seule fois, et ne garde ni le mot de passe ni
 « Voir en direct » est sur la carte de la caméra dans « Appareils », dans sa pièce une fois qu'elle est placée sur le plan, et sur un tableau où elle est ajoutée en grand. L'image va de la caméra à l'écran qui la regarde, sans passer par Genkano, qui n'enregistre rien. Elle s'arrête dès que la page n'est plus visible, pour ménager une caméra sur piles.
 
 - Wyze donne une clé, mais ne décrit pas le reste. L'extension utilise l'interface de son application et de sa page web : Wyze peut la changer ou la fermer sans prévenir.
-- Une caméra se montre si elle se montre aussi en direct sur la page web de Wyze. Certaines n'y répondent pas toujours : Genkano essaie deux fois.
+- Une caméra se montre si elle se montre aussi en direct sur la page web de Wyze. Wyze y montre une seule caméra par mois sans abonnement.
 - Un changement fait dans l'application Wyze se voit en une minute environ.
 - Une caméra ne s'allume pas et ne s'éteint pas d'ici. Ses enregistrements, ses alertes de mouvement et les autres appareils Wyze ne sont pas montrés.
-- Un compte qui demande un code à chaque connexion ne se relie pas encore.
+- Une caméra sur piles, comme la Battery Cam Pro, dort entre deux visites. « Voir en direct » la réveille, même éteinte dans l'application Wyze, et son image prend parfois une trentaine de secondes.
+- La clé d'API remplace le code que Wyze demande à la connexion. Si Wyze en demande un quand même, Genkano le dit et ne relie pas le compte.
 - La carte « Liaison avec Wyze », dans « Extensions », dit combien d'appareils sont reçus, ou ce qui bloque.
 - « Oublier le compte Wyze » l'efface d'ici, sans rien changer chez Wyze.
 

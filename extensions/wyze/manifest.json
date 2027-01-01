@@ -3,9 +3,10 @@
   "name": "Wyze",
   "version": "0.1.0",
   "description": "Montre tes caméras Wyze en direct et commande tes prises, par Internet, avec ton compte Wyze.",
+  "needs": "0.12",
   "permissions": {
     "provide": true,
-    "network": ["https://app.wyzecam.com"],
+    "network": ["https://app.wyzecam.com", "https://devicemgmt-service-beta.wyze.com"],
     "live": ["https://kinesisvideo.us-west-2.amazonaws.com"],
     "account": {
       "service": "Wyze",
@@ -47,7 +48,7 @@
         "refused": { "at": "/code", "values": ["2001", "2002"] },
         "hmac_md5": "gbJojEBViLklgwyyDikx5ztSvKBXI5oU"
       },
-      "api": ["https://app.wyzecam.com"]
+      "api": ["https://app.wyzecam.com", "https://devicemgmt-service-beta.wyze.com"]
     }
   }
 }

@@ -20,6 +20,8 @@ static PLACES: Semaphore = Semaphore::const_new(12);
 /// L'offre d'un navigateur fait quelques kilo-octets.
 pub(crate) const MAX_SIGNAL: usize = 64 * 1024;
 
+const UNREADABLE: &str = "ce navigateur répond de travers";
+
 /// Ce que l'interface apprend. Écrit aussi dans `model.ts`.
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -80,22 +82,17 @@ async fn meet(hub: &Hub, visitor: Visitor, device: &DeviceId, socket: &mut WebSo
     let mut heard = Instant::now();
     loop {
         let message = tokio::select! {
-            // Après la coupure, l'image continue sans cette connexion.
-            signal = call.next() => match signal.as_ref().and_then(written) {
+            signal = call.next() => match written(&signal?) {
                 Some(message) => message,
-                None => return Ok(()),
+                None => continue,
             },
             message = socket.recv() => {
                 let Some(Ok(message)) = message else { return Ok(()) };
                 heard = Instant::now();
                 match message {
                     Message::Text(text) => {
-                        let Ok(signal) = serde_json::from_str::<Signal>(&text) else {
-                            return Err(WatchError::Unreachable);
-                        };
-                        if !call.send(signal).await {
-                            return Err(WatchError::Unreachable);
-                        }
+                        let signal = serde_json::from_str::<Signal>(&text);
+                        call.send(signal.map_err(|_| WatchError::Refused(UNREADABLE.into()))?)?;
                         continue;
                     }
                     Message::Close(_) => return Ok(()),
