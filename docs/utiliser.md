@@ -15,7 +15,7 @@ La maison simulée montre tout cela sans compte et sans rien commander de réel.
 
 Dans « Appareils » :
 
-- **Zigbee** : « Ajouter un appareil » ouvre le réseau pendant 4 minutes. Mettre l'appareil en mode d'association, souvent en gardant son bouton appuyé. Il apparaît dès qu'il entre, puis se renomme.
+- **Zigbee** : « Ajouter un appareil » ouvre le réseau pendant 4 minutes. Mettre l'appareil en mode d'association, souvent en gardant son bouton appuyé. Il apparaît dès qu'il entre, puis se renomme. Un appareil déjà associé ailleurs, à Home Assistant par exemple, ne se montre pas : le retirer d'abord là-bas.
 - **Matter** : saisir le code de l'appareil, 11 ou 21 chiffres à côté du logo Matter, ou un texte qui commence par `MT:`. Garder l'appareil allumé, cela peut prendre 3 minutes.
 - **ESPHome** : chercher l'appareil sur le réseau ou écrire son adresse, comme `192.168.1.40` ou `ecran-salon.local`, puis sa clé de chiffrement s'il en a une. Elle est dans son fichier ESPHome, sous `api`, puis `encryption`. Lampes, prises, volets, chauffages, serrures et capteurs sont reconnus. Son nom se change dans ce fichier, pas ici.
 - **Google Cast**, **Android TV** et **Samsung TV** : installer d'abord leur extension depuis le magasin. Voir plus bas.

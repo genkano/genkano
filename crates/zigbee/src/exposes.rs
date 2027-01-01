@@ -19,6 +19,13 @@ const READABLE: u8 = 0b100;
 /// La propriété des boutons. Elle annonce un geste, pas un état.
 pub(crate) const ACTION: &str = "action";
 
+/// Ce que l'hôte accepte pour un appareil. Une télécommande en annonce parfois
+/// 800, et l'hôte refuserait alors la liste entière, avec tous les appareils.
+const MAX_ACTIONS: usize = 200;
+
+/// Le choix qui annonce de la fumée, quand ce n'est pas un oui ou non.
+const SMOKE_ALARM: &str = "alarm";
+
 /// Un appareil de `bridge/devices`.
 #[derive(Deserialize)]
 pub(crate) struct Announced {
@@ -184,7 +191,7 @@ impl Announced {
 /// Ce que les boutons d'un appareil annoncent dans [`ACTION`].
 fn actions(exposes: &[Expose]) -> BTreeSet<String> {
     let action = exposes.iter().filter(|expose| expose.property == ACTION && expose.access & PUBLISHED != 0);
-    action.flat_map(|expose| names(&expose.values)).collect()
+    action.flat_map(|expose| names(&expose.values)).take(MAX_ACTIONS).collect()
 }
 
 fn names(values: &[Value]) -> impl Iterator<Item = String> {
@@ -238,7 +245,8 @@ fn channel(group: &str, expose: &Expose) -> Option<(Capability, Channel)> {
         ("", "humidity") => Capability::Humidity,
         ("", "occupancy" | "presence") => Capability::Occupancy,
         ("", "contact") => Capability::Contact,
-        ("", "smoke") => Capability::Smoke,
+        // Quelques détecteurs disent `alarm` ou `normal` au lieu d'un oui ou non.
+        ("", "smoke" | "smoke_state" | "smoke_sensor_state" | "smoke_alarm_1") => Capability::Smoke,
         ("", "carbon_monoxide") => Capability::CarbonMonoxide,
         ("", "water_leak") => Capability::WaterLeak,
         ("", "illuminance") => Capability::Illuminance,
@@ -265,6 +273,9 @@ fn channel(group: &str, expose: &Expose) -> Option<(Capability, Channel)> {
             // Un seul mode ne laisse aucun choix.
             let modes = values.iter().filter(|value| heating_mode(value).is_some()).count();
             if capability == Capability::HeatingMode && modes < 2 {
+                return None;
+            }
+            if capability == Capability::Smoke && !values.iter().any(|value| value == SMOKE_ALARM) {
                 return None;
             }
             Format::Choice(values)
@@ -334,6 +345,12 @@ impl Channel {
                     Capability::HeatingMode => heating_mode(choice).map(State::HeatingMode),
                     Capability::Heating => Some(State::Heating(choice == "heat")),
                     Capability::LockJammed => Some(State::LockJammed(choice == "not_fully_locked")),
+                    // « unknown » ou « detecting » ne veut pas dire que tout va bien.
+                    Capability::Smoke => match choice {
+                        SMOKE_ALARM => Some(State::Smoke(true)),
+                        "normal" | "none" => Some(State::Smoke(false)),
+                        _ => None,
+                    },
                     _ => None,
                 };
             }
@@ -572,5 +589,35 @@ mod tests {
         assert_eq!(read(Capability::Smoke, json!(true)), Some(State::Smoke(true)));
         assert_eq!(read(Capability::WaterLeak, json!(false)), Some(State::WaterLeak(false)));
         assert_eq!(read(Capability::Illuminance, json!(120)), Some(State::Illuminance(Lux::new(120).unwrap())));
+    }
+
+    #[test]
+    fn smoke_is_read_in_every_form() {
+        let choice =
+            |name| json!({"type": "enum", "name": name, "property": name, "access": 1, "values": ["alarm", "normal"]});
+        let binary = json!({"type": "binary", "name": "smoke_alarm_1", "property": "smoke_alarm_1", "access": 1, "value_on": true, "value_off": false});
+        for (expose, smoke, clear) in [
+            (choice("smoke_state"), json!("alarm"), json!("normal")),
+            (choice("smoke_sensor_state"), json!("alarm"), json!("normal")),
+            (binary, json!(true), json!(false)),
+        ] {
+            let device = json!({"ieee_address": "0x1", "friendly_name": "cave", "type": "EndDevice", "definition": {"exposes": [expose]}});
+            let unit = serde_json::from_value::<Announced>(device).unwrap().units().remove(0);
+            let read = |value| unit.channels[&Capability::Smoke].decode(Capability::Smoke, &value);
+            assert_eq!(read(smoke), Some(State::Smoke(true)));
+            assert_eq!(read(clear), Some(State::Smoke(false)));
+            assert_eq!(read(json!("unknown")), None);
+        }
+    }
+
+    #[test]
+    fn a_huge_remote_keeps_the_first_actions() {
+        let values: Vec<_> = (0..800).map(|button| format!("{button:03}_single")).collect();
+        let device = json!({"ieee_address": "0x1", "friendly_name": "clavier", "type": "EndDevice", "definition": {"exposes": [
+            {"type": "enum", "name": "action", "property": "action", "access": 1, "values": values},
+        ]}});
+        let actions = serde_json::from_value::<Announced>(device).unwrap().units().remove(0).device.actions;
+        assert_eq!(actions.len(), MAX_ACTIONS);
+        assert!(actions.contains("000_single"));
     }
 }

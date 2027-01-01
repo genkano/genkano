@@ -55,6 +55,7 @@ Commencer par `genkanoctl status`, puis `genkanoctl logs genkano` ou `genkanoctl
 | Ce qu'on voit | Que faire |
 | --- | --- |
 | « Zigbee2MQTT ne répond pas » | Voir `genkanoctl logs genkano-zigbee`. La clé est-elle branchée ? `genkanoctl coordinator` la choisit de nouveau |
+| Un appareil Zigbee n'apparaît pas à l'ajout | Le retirer de son ancien réseau, puis garder son bouton appuyé près de la clé. Une clé ne sert qu'à un programme : arrêter ZHA ou l'autre Zigbee2MQTT s'il utilise la même. `genkanoctl logs genkano-zigbee` montre « joined » quand un appareil entre |
 | Un appareil est muet | Vérifier son courant ou sa pile, et le rapprocher d'une prise Zigbee qui relaie le réseau |
 | Une commande échoue | L'écran dit pourquoi. Genkano attend la confirmation de l'appareil, il ne suppose jamais qu'elle a réussi |
 | Le navigateur refuse la page | L'adresse commence-t-elle par `https` ? Le port 8420 est-il ouvert dans le pare-feu ? L'installateur donne la commande |
