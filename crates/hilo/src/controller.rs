@@ -84,9 +84,18 @@ pub struct Reply {
     pub body: Vec<u8>,
 }
 
-/// Aucune réponse n'est arrivée.
+/// Aucune réponse n'est arrivée, et pourquoi.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Lost;
+pub enum Lost {
+    /// Le serveur est introuvable, ou le compte n'a pas donné son jeton.
+    Unreachable,
+    /// La réponse a pris trop de temps.
+    TooSlow,
+    /// La réponse est trop longue.
+    TooBig,
+    /// Genkano n'a pas laissé partir la demande.
+    Forbidden,
+}
 
 /// Ce qu'il faut faire après un évènement, dans cet ordre.
 #[derive(Debug, Clone, PartialEq)]
@@ -283,10 +292,17 @@ impl Controller {
     pub fn answered(&mut self, call: Call, reply: Result<Reply, Lost>, now_ms: u64) -> Vec<Output> {
         let mut out = Vec::new();
         let status = reply.as_ref().map_or(0, |reply| reply.status);
+        let lost = reply.as_ref().err().copied();
         let good = reply.ok().filter(|reply| (200..300).contains(&reply.status)).map(|reply| reply.body);
-        let trouble = good.is_none().then(|| match status {
-            0 => format!("{UNREACHABLE} ({call:?})"),
-            _ => format!("Hilo refuse une demande ({call:?}, statut {status})"),
+        let trouble = good.is_none().then(|| {
+            let step = self.step(call);
+            match lost {
+                None => format!("Hilo refuse une demande ({step}, statut {status})"),
+                Some(Lost::Unreachable) => format!("{UNREACHABLE} ({step})"),
+                Some(Lost::TooSlow) => format!("Hilo répond trop lentement ({step})"),
+                Some(Lost::TooBig) => format!("Hilo répond trop longuement ({step})"),
+                Some(Lost::Forbidden) => format!("Genkano refuse la demande ({step})"),
+            }
         });
         if let Some(trouble) = trouble.as_ref().filter(|_| !matches!(call, Call::Order(_))) {
             if self.warned != Some((call, status)) {
@@ -310,6 +326,22 @@ impl Controller {
         }
         self.advance(now_ms, &mut out);
         out
+    }
+
+    /// Ce que cherchait une demande. Le serveur des connexions est choisi par Hilo :
+    /// son nom aide à comprendre un refus.
+    fn step(&self, call: Call) -> String {
+        match (call, &self.hub) {
+            (Call::Locations, _) => "logement".into(),
+            (Call::Negotiate, _) => "connexion".into(),
+            (Call::Greet, Hub::Greeting { url, .. }) => {
+                let host = url.split("://").nth(1).and_then(|rest| rest.split(['/', '?']).next()).unwrap_or_default();
+                format!("serveur {}", host.chars().take(60).collect::<String>())
+            }
+            (Call::Greet, _) => "serveur".into(),
+            (Call::Values, _) => "valeurs".into(),
+            (Call::Order(_), _) => "commande".into(),
+        }
     }
 
     /// La connexion est ouverte.
@@ -1078,7 +1110,7 @@ mod tests {
         let out = house.controller.answered(Call::Order(1), refused, 0);
         assert_eq!(out, [Output::Failed(1, "Hilo a refusé la commande (statut 400)".into())]);
         house.order(2, "10", target(230));
-        let out = house.controller.answered(Call::Order(2), Err(Lost), 0);
+        let out = house.controller.answered(Call::Order(2), Err(Lost::Unreachable), 0);
         assert_eq!(out, [Output::Failed(2, UNREACHABLE.into())]);
         assert!(matches!(house.order(3, "99", target(230))[..], [Output::Failed(3, _)]));
     }
@@ -1100,12 +1132,12 @@ mod tests {
         let (mut house, _) = House::open();
         assert_eq!(house.controller.closed(1_000), []);
         assert_eq!(calls(&house.controller.timer(1_000 + FIRST_RETRY_MS)), [Call::Negotiate]);
-        let out = house.controller.answered(Call::Negotiate, Err(Lost), 20_000);
-        assert_eq!(out, [Output::Warning("Hilo ne répond pas (Negotiate)".into())]);
+        let out = house.controller.answered(Call::Negotiate, Err(Lost::Unreachable), 20_000);
+        assert_eq!(out, [Output::Warning("Hilo ne répond pas (connexion)".into())]);
         assert_eq!(calls(&house.controller.timer(20_000 + FIRST_RETRY_MS)), []);
         assert_eq!(calls(&house.controller.timer(20_000 + 2 * FIRST_RETRY_MS)), [Call::Negotiate]);
         // Le journal ne répète pas la même panne.
-        assert_eq!(house.controller.answered(Call::Negotiate, Err(Lost), 51_000), []);
+        assert_eq!(house.controller.answered(Call::Negotiate, Err(Lost::Unreachable), 51_000), []);
     }
 
     #[test]
@@ -1119,12 +1151,15 @@ mod tests {
         let refused = Ok(Reply { status: 403, body: Vec::new() });
         let out = house.controller.answered(Call::Values, refused, POLL_MS);
         assert!(!out.iter().any(|one| matches!(one, Output::Available(_, false))), "{out:?}");
-        assert_eq!(house.controller.link().unwrap().state, "Hilo refuse une demande (Values, statut 403)");
+        assert_eq!(house.controller.link().unwrap().state, "Hilo refuse une demande (valeurs, statut 403)");
 
         let mut controller = Controller::new(b"");
         controller.start(0);
         controller.answered(Call::Locations, reply(json!([])), 0);
         assert_eq!(controller.link().unwrap().state, "ce compte Hilo n'a pas de logement");
+        controller.hub = Hub::Greeting { url: "https://x.example.com/client/?a=secret".into(), token: "b".into() };
+        controller.answered(Call::Greet, Err(Lost::Forbidden), 0);
+        assert_eq!(controller.link().unwrap().state, "Genkano refuse la demande (serveur x.example.com)");
         let mut controller = Controller { located: true, hub: Hub::Shaking, ..Controller::new(b"") };
         controller.location = Some(Location { id: 7, hilo_id: "urn:7".into() });
         controller.received("{}\u{1e}", 0);
@@ -1158,7 +1193,7 @@ mod tests {
         let (house, _) = House::open();
         let mut controller = Controller::new(&house.controller.saved());
         assert_eq!(calls(&controller.start(0)), [Call::Locations]);
-        let out = controller.answered(Call::Locations, Err(Lost), 0);
+        let out = controller.answered(Call::Locations, Err(Lost::Unreachable), 0);
         assert!(matches!(&out[1], Output::Devices(all) if all.len() == 2), "{out:?}");
         assert!(out.contains(&Output::Available(id("10"), false)));
         assert_eq!(calls(&controller.timer(POLL_MS)), [Call::Locations]);

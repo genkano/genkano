@@ -11,7 +11,8 @@ use genkano_hilo::{Call, Controller, Link, Lost, Method, Output, Reply, Request}
 use genkano_kit::account::Standing;
 use genkano_kit::provider::{self, Availability, Report};
 use genkano_kit::{
-    Answer, Event, Extension, Header, Order, StateChange, account, cards, extension, log, network, save, saved, wake_in,
+    Answer, Event, Extension, Header, Order, RequestFailure, StateChange, account, cards, extension, log, network,
+    save, saved, wake_in,
 };
 use genkano_model::DeviceId;
 
@@ -59,7 +60,7 @@ impl Extension for Hilo {
             Event::Answered(Answer { request, response }) => {
                 let Some(call) = self.asked.remove(&request) else { return };
                 let reply = response.map(|response| Reply { status: response.status, body: response.body });
-                self.controller.answered(call, reply.map_err(|_| Lost), now_ms)
+                self.controller.answered(call, reply.map_err(lost), now_ms)
             }
             Event::Ordered(Order { id, device, command }) => match (DeviceId::new(device), command.try_into()) {
                 (Ok(device), Ok(command)) => self.controller.command(id, &device, command, now_ms),
@@ -93,7 +94,7 @@ impl Hilo {
                     }
                     Err(refusal) => {
                         log::warning(&format!("demande refusée : {refusal:?}"));
-                        outputs.extend(self.controller.answered(call, Err(Lost), now_ms));
+                        outputs.extend(self.controller.answered(call, Err(Lost::Forbidden), now_ms));
                     }
                 },
                 Output::Connect(url, headers) => match network::connect(&url, &written(headers)) {
@@ -166,6 +167,14 @@ fn tell(output: Output) {
         Output::Failed(order, reason) => provider::failed(order, &reason),
         Output::Warning(warning) => log::warning(&warning),
         Output::Fetch(..) | Output::Connect(..) | Output::Say(_) | Output::Hang | Output::Save => {}
+    }
+}
+
+fn lost(failure: RequestFailure) -> Lost {
+    match failure {
+        RequestFailure::Unreachable => Lost::Unreachable,
+        RequestFailure::TooSlow => Lost::TooSlow,
+        RequestFailure::TooBig => Lost::TooBig,
     }
 }
 
