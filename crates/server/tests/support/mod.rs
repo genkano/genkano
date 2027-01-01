@@ -6,7 +6,7 @@
 mod extensions;
 
 #[allow(unused_imports)]
-pub use extensions::{built, built_simulated, shipped};
+pub use extensions::{built, shipped};
 
 use std::io::{BufRead, BufReader};
 use std::net::TcpListener;

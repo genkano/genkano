@@ -62,6 +62,34 @@ jobs:
       # cargo-nextest ne lance pas les exemples de la documentation.
       - run: cargo test --workspace --locked --doc
 
+  magasin:
+    name: Extensions du magasin
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: genkano
+      # Leurs essais avec ce Genkano : une maison à jour garde les extensions déjà installées.
+      - uses: actions/checkout@v7
+        with:
+          repository: Genkano/extensions
+          path: extensions
+      - run: rustup toolchain install stable --profile minimal --target wasm32-wasip2 && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            genkano
+            extensions
+      - run: sudo apt-get update && sudo apt-get install -y mosquitto
+      - run: sudo apparmor_parser -R /etc/apparmor.d/*mosquitto*
+      - run: cargo build --locked -p genkano-server
+        working-directory: genkano
+      - run: cargo test -p genkano-house --locked -- --include-ignored
+        working-directory: extensions
+        env:
+          GENKANO: ${{ github.workspace }}/genkano/target/debug/genkano
+
   performance:
     name: Mémoire, démarrage et latence
     runs-on: ubuntu-latest
