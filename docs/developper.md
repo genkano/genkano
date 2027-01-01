@@ -122,6 +122,14 @@ cd ui && npm run lint && npm run check && npm test && npm run build
 shellcheck -s sh installer/*.sh installer/*/*.sh installer/debian/p*
 ```
 
+GitHub lance les essais tous ensemble, avec [cargo-nextest](https://nexte.st), en deux fois moins de temps. L'essai de charge reste à part, parce que ses mesures demandent une machine libre. Les réglages sont dans `.config/nextest.toml`, et la même commande marche ici :
+
+```sh
+cargo nextest run --workspace --run-ignored all --no-fail-fast -E 'not binary(performance)'
+```
+
+Chaque essai a son propre programme, et d'autres tournent en même temps : un port se demande à `free_port`, jamais en dur, sauf celui qu'un vrai appareil impose, qu'un seul essai utilise.
+
 L'essai Matter, dans `crates/server/tests/matter.rs`, ajoute, pilote et retire des appareils virtuels avec le vrai matterjs-server. Il tourne aussi avec `--ignored`, une fois ses paquets installés :
 
 ```sh

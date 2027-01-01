@@ -2,6 +2,17 @@
 // IPv6 ne font rien et tout passe par IPv4, sur cette seule machine.
 import dgram from 'node:dgram';
 import { syncBuiltinESMExports } from 'node:module';
+import os from 'node:os';
+
+// Une adresse IPv6 annoncée serait essayée d'abord, et attendue longtemps pour rien.
+const interfaces = os.networkInterfaces;
+os.networkInterfaces = () =>
+	Object.fromEntries(
+		Object.entries(interfaces()).map(([name, addresses]) => [
+			name,
+			addresses.filter(({ family }) => family === 'IPv4')
+		])
+	);
 
 const create = dgram.createSocket;
 dgram.createSocket = (options, onMessage) => {
