@@ -1215,6 +1215,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "genkano-wyze"
+version = "0.5.1"
+dependencies = [
+ "genkano-model",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "genkano-zigbee"
 version = "0.5.1"
 dependencies = [

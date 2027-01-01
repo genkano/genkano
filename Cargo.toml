@@ -14,6 +14,7 @@ members = [
     "crates/samsung-tv",
     "crates/server",
     "crates/sim",
+    "crates/wyze",
     "crates/zigbee",
 ]
 # Compilées en WebAssembly, avec leurs propres outils.
