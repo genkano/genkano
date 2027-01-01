@@ -26,6 +26,16 @@ const FAILURES: u32 = 3;
 const AT_ONCE: usize = 3;
 const MAX_DEVICES: usize = 200;
 const MAX_ICE: usize = 8;
+/// Les caméras qui dorment pour épargner leurs piles. Celles-ci se réveillent par
+/// [`WAKE`], et rejoignent la connexion 10 à 20 secondes plus tard.
+const SLEEPERS: [&str; 1] = ["AN_RSCW"];
+const WAKE: &str = "https://devicemgmt-service-beta.wyze.com/device-management/api/action/run_action";
+/// Ce qui est dit à une caméra avant qu'elle écoute est perdu : elle est appelée de
+/// nouveau jusqu'à sa réponse.
+const AGAIN_MS: u64 = 4_000;
+const CALLS: u8 = 15;
+/// Une offre et ses chemins. Un navigateur en propose une dizaine.
+const MAX_SAID: usize = 64;
 
 /// La valeur qui dit si une prise est allumée, et celle qui dit si elle répond.
 const POWER: &str = "P3";
@@ -44,6 +54,8 @@ pub enum Call {
     Plug(String),
     /// Une commande de la maison.
     Order(u64),
+    /// Le réveil d'une caméra, pour une personne qui veut la voir.
+    Wake(u64),
     /// L'image d'une caméra, pour une personne qui la regarde.
     Live(u64),
 }
@@ -181,12 +193,19 @@ struct Viewer {
     met: bool,
     /// La caméra a répondu : l'image se passe ensuite de la connexion.
     answered: bool,
+    /// L'offre du navigateur et ses chemins, à redire.
+    said: Vec<String>,
+    /// Le navigateur ne fait que recevoir.
+    receives: bool,
+    /// Le prochain appel, et combien ont été faits.
+    again_ms: Option<u64>,
+    calls: u8,
 }
 
 /// Ce qu'une personne attend, avec son numéro.
 enum Wanted {
     Power { order: u64, mac: String, on: bool },
-    Live { viewer: u64, mac: String },
+    Live { viewer: u64, mac: String, awake: bool },
 }
 
 #[derive(Serialize, Deserialize)]
@@ -301,7 +320,7 @@ impl Controller {
             _ if self.expired => "le compte Wyze est à relier de nouveau",
             None => "cette caméra n'est plus dans le compte Wyze",
             Some(known) => {
-                self.wanted.push_back(Wanted::Live { viewer, mac: known.listed.mac.clone() });
+                self.wanted.push_back(Wanted::Live { viewer, mac: known.listed.mac.clone(), awake: false });
                 self.viewers.insert(viewer, Viewer::default());
                 return self.timer(now_ms);
             }
@@ -325,14 +344,47 @@ impl Controller {
     /// Un message de la caméra à cette personne.
     pub fn received(&mut self, viewer: u64, text: &str) -> Vec<Output> {
         let Some((known, signal)) = self.viewers.get_mut(&viewer).zip(signal::read(text)) else { return Vec::new() };
-        known.answered |= matches!(signal, Signal::Answer(_));
+        let signal = match signal {
+            // Appelée plusieurs fois, elle répond parfois plusieurs fois : la première compte.
+            Signal::Answer(_) if known.answered => return Vec::new(),
+            Signal::Answer(sdp) => {
+                (known.answered, known.again_ms) = (true, None);
+                known.said.clear();
+                Signal::Answer(if known.receives { signal::only_sends(&sdp) } else { sdp })
+            }
+            other => other,
+        };
         vec![Output::Tell(viewer, signal)]
     }
 
     /// Un message de cette personne à la caméra.
-    pub fn say(&self, viewer: u64, signal: &Signal) -> Vec<Output> {
-        let text = self.viewers.get(&viewer).and_then(|_| signal::written(signal));
-        text.map(|text| Output::Say(viewer, text)).into_iter().collect()
+    pub fn say(&mut self, viewer: u64, signal: Signal, now_ms: u64) -> Vec<Output> {
+        let Some(known) = self.viewers.get_mut(&viewer) else { return Vec::new() };
+        let signal = match signal {
+            Signal::Offer(sdp) => {
+                known.said.clear();
+                known.receives = signal::only_receives(&sdp);
+                (known.again_ms, known.calls) = (Some(now_ms.saturating_add(AGAIN_MS)), 1);
+                Signal::Offer(signal::playable(&sdp))
+            }
+            other => other,
+        };
+        let Some(text) = signal::written(&signal) else { return Vec::new() };
+        if !known.answered && known.said.len() < MAX_SAID {
+            known.said.push(text.clone());
+        }
+        vec![Output::Say(viewer, text)]
+    }
+
+    /// Appelle de nouveau les caméras qui n'ont pas répondu.
+    fn call_again(&mut self, now_ms: u64, out: &mut Vec<Output>) {
+        for (viewer, known) in &mut self.viewers {
+            if known.again_ms.is_some_and(|at_ms| now_ms >= at_ms) {
+                out.extend(known.said.iter().map(|text| Output::Say(*viewer, text.clone())));
+                known.calls += 1;
+                known.again_ms = (known.calls < CALLS).then(|| now_ms.saturating_add(AGAIN_MS));
+            }
+        }
     }
 
     /// La connexion d'une personne ne s'est pas ouverte, ou s'est coupée.
@@ -346,18 +398,21 @@ impl Controller {
     /// Du temps a passé.
     pub fn timer(&mut self, now_ms: u64) -> Vec<Output> {
         let mut out = Vec::new();
+        self.call_again(now_ms, &mut out);
         self.advance(now_ms, &mut out);
         out
     }
 
     /// Quand appeler [`timer`](Self::timer).
     pub fn wake_ms(&self) -> Option<u64> {
+        let again = self.viewers.values().filter_map(|known| known.again_ms).min();
         // Une demande en cours réveille aussi en revenant.
         if self.expired || self.flying.len() >= AT_ONCE {
-            return None;
+            return again;
         }
         let list = (!self.listing).then_some(self.list_ms);
-        list.into_iter().chain(self.plugs().filter(|plug| !plug.polling).map(|plug| plug.poll_ms)).min()
+        let plugs = self.plugs().filter(|plug| !plug.polling).map(|plug| plug.poll_ms);
+        again.into_iter().chain(list).chain(plugs).min()
     }
 
     /// Les prises à lire, une fois la liste venue.
@@ -387,8 +442,21 @@ impl Controller {
                 }
                 Err(problem) => out.push(Output::Failed(*order, problem.reason("la commande"))),
             },
+            Call::Wake(viewer) => {
+                // Sans ce réveil, elle est peut-être déjà debout : sa réponse le dira.
+                if let Err(problem) = answer {
+                    out.push(Output::Warning(problem.reason("le réveil de la caméra")));
+                }
+                if let Some((mac, awake)) = asked
+                    && self.viewers.contains_key(viewer)
+                {
+                    self.wanted.push_front(Wanted::Live { viewer: *viewer, mac, awake });
+                }
+            }
             Call::Live(viewer) => {
-                let found = answer.map_err(|problem| problem.reason("la caméra")).and_then(stream);
+                let found = answer
+                    .map_err(|problem| problem.reason("la caméra"))
+                    .and_then(|data| stream(&data, asked.is_some()));
                 match (self.viewers.get_mut(viewer), found) {
                     // Partie avant la réponse.
                     (None, _) => {}
@@ -428,9 +496,14 @@ impl Controller {
                         out.push(Output::Failed(order, "cet appareil n'est plus dans le compte Wyze".into()));
                     }
                 },
-                Wanted::Live { viewer, mac } => match self.devices.get(&mac) {
+                Wanted::Live { viewer, mac, awake } => match self.devices.get(&mac) {
+                    Some(known) if !awake && SLEEPERS.contains(&known.listed.model.as_str()) => {
+                        let request = wake(&known.listed, now_ms);
+                        self.flying.insert(Call::Wake(viewer), Some((mac, true)));
+                        out.push(Output::Fetch(Call::Wake(viewer), request));
+                    }
                     Some(known) => {
-                        self.flying.insert(Call::Live(viewer), None);
+                        self.flying.insert(Call::Live(viewer), awake.then_some((mac, true)));
                         out.push(Output::Fetch(Call::Live(viewer), live(&known.listed, now_ms)));
                     }
                     None => {
@@ -629,7 +702,7 @@ fn understand(reply: Result<Reply, Lost>) -> Result<Value, Problem> {
 }
 
 /// Où rencontrer la caméra, ou pourquoi elle ne se montre pas.
-fn stream(data: Value) -> Result<Stream, String> {
+fn stream(data: &Value, woken: bool) -> Result<Stream, String> {
     let camera = &data[0];
     let says = |name: &str| match &camera["property"][name] {
         Value::Null => None,
@@ -638,14 +711,15 @@ fn stream(data: Value) -> Result<Stream, String> {
     if says("iot-device::iot-state") == Some(false) {
         return Err("la caméra est hors ligne".into());
     }
-    if says("iot-device::iot-power") == Some(false) {
+    // Son réveil vient d'être demandé, et Wyze l'apprend plus tard.
+    if !woken && says("iot-device::iot-power") == Some(false) {
         return Err("la caméra est éteinte dans l'application Wyze".into());
     }
     let params = &camera["params"];
     let url = params["signaling_url"].as_str().filter(|url| !url.is_empty());
     let Some(url) = url else { return Err("Wyze ne donne pas l'image de ce modèle de caméra".into()) };
     // L'adresse est signée telle quelle, mais Wyze la code parfois deux fois.
-    let url = url.replace("%25", "%");
+    let url = url.replace("%2525", "%").replace("%25", "%");
     // L'hôte écrit « https » pour une connexion chiffrée, comme pour une demande.
     let url = format!("http{}", url.strip_prefix("ws").unwrap_or(&url));
     let servers = params["ice_servers"].as_array().map(Vec::as_slice).unwrap_or_default();
@@ -680,6 +754,24 @@ fn app(path: &str, listed: &Listed, fields: &Value, now_ms: u64) -> Request {
         all.extend(fields.clone());
     }
     post(path, &all, now_ms)
+}
+
+/// Le réveil que demande la page web de Wyze avant de montrer une caméra sur piles.
+fn wake(listed: &Listed, now_ms: u64) -> Request {
+    let body = json!({
+        "capabilities": [{
+            "iid": 1, "name": "iot-device",
+            "functions": [{"name": "wakeup", "in": {"wakeup-live-view": "1"}}],
+        }],
+        "nonce": now_ms,
+        "targetInfo": {"id": listed.mac, "productModel": listed.model, "type": "DEVICE"},
+        "transactionId": format!("{now_ms:032x}"),
+    });
+    Request {
+        url: WAKE.into(),
+        headers: headers(&[("authorization", "{{access}}")]),
+        body: body.to_string().into_bytes(),
+    }
 }
 
 /// La demande que fait la page web de Wyze pour montrer une caméra.
@@ -731,6 +823,12 @@ mod tests {
 
     fn power(on: &str) -> Result<Reply, Lost> {
         good(json!({"property_list": [{"pid": "P3", "value": on}, {"pid": "P5", "value": "1"}]}))
+    }
+
+    fn camera(state: u8, power: u8, url: &str) -> Result<Reply, Lost> {
+        good(json!([{"property": {"iot-device::iot-state": state, "iot-device::iot-power": power},
+            "params": {"signaling_url": url, "auth_token": "", "ice_servers":
+                [{"url": "turn:a:443", "username": "u", "credential": "c"}, {"url": "stun:b:443"}]}}]))
     }
 
     fn calls(out: &[Output]) -> Vec<Call> {
@@ -810,18 +908,13 @@ mod tests {
         assert!(request.headers.contains(&("signature2".into(), "{{signature}}".into())));
         assert!(request.headers.contains(&("requestid".into(), "12345".into())));
         let url = "wss://m-1.kinesisvideo.us-west-2.amazonaws.com/?X-Amz-ChannelARN=arn%253Aaws&X-Amz-Signature=a";
-        let camera = |state: u8, power: u8, url: &str| {
-            good(json!([{"property": {"iot-device::iot-state": state, "iot-device::iot-power": power},
-                "params": {"signaling_url": url, "auth_token": "", "ice_servers":
-                    [{"url": "turn:a:443", "username": "u", "credential": "c"}, {"url": "stun:b:443"}]}}]))
-        };
         let out = wyze.answered(&Call::Live(4), camera(1, 1, url), 0);
         let [Output::Connect(4, met)] = out.as_slice() else { panic!("{out:?}") };
         assert!(met.starts_with("https://m-1.") && met.contains("arn%3Aaws"), "{met}");
         let out = wyze.opened(4);
         let [Output::Ready(4, servers)] = out.as_slice() else { panic!("{out:?}") };
         assert_eq!((servers.len(), servers[0].username.as_str()), (2, "u"));
-        assert!(matches!(wyze.say(4, &Signal::Offer("v=0".into()))[..], [Output::Say(4, _)]));
+        assert!(matches!(wyze.say(4, Signal::Offer("v=0".into()), 0)[..], [Output::Say(4, _)]));
         // « {"sdp":"a"} » en base64.
         let text = r#"{"messageType":"SDP_ANSWER","messagePayload":"eyJzZHAiOiJhIn0="}"#;
         assert_eq!(wyze.received(4, text), [Output::Tell(4, Signal::Answer("a".into()))]);
@@ -882,5 +975,42 @@ mod tests {
         assert_eq!(wyze.wake_ms(), None);
         assert!(matches!(wyze.command(3, &id("P"), Command::SetPower(true), 0)[..], [Output::Failed(3, _)]));
         assert!(wyze.link().unwrap().trouble);
+    }
+
+    #[test]
+    fn a_sleeping_camera_is_woken_then_called_until_it_answers() {
+        let mut wyze = Controller::new(&[]);
+        wyze.start(0);
+        let list = json!({"device_list": [
+            {"mac": "S", "product_model": "AN_RSCW", "product_type": "Camera", "nickname": "Cour"}]});
+        wyze.answered(&Call::List, good(list), 0);
+        let out = wyze.watch(1, "S", 0);
+        let [Output::Fetch(Call::Wake(1), request)] = out.as_slice() else { panic!("{out:?}") };
+        let body: Value = serde_json::from_slice(&request.body).unwrap();
+        assert_eq!(body["targetInfo"]["productModel"], "AN_RSCW");
+        // Un réveil refusé n'empêche pas d'essayer.
+        let out = wyze.answered(&Call::Wake(1), Err(Lost::TooSlow), 0);
+        let [Output::Warning(_), Output::Fetch(Call::Live(1), _)] = out.as_slice() else { panic!("{out:?}") };
+        let url = "wss://m-1.kinesisvideo.us-west-2.amazonaws.com/?a=b";
+        // Wyze la croit encore éteinte.
+        let out = wyze.answered(&Call::Live(1), camera(1, 0, url), 0);
+        assert!(matches!(out[..], [Output::Connect(1, _)]), "{out:?}");
+        wyze.opened(1);
+        wyze.say(1, Signal::Offer("a=recvonly\r\n".into()), 1_000);
+        let path = crate::Candidate { candidate: "c".into(), mid: None, line: None };
+        wyze.say(1, Signal::Candidate(path), 1_100);
+        assert_eq!(wyze.wake_ms(), Some(5_000));
+        assert_eq!(wyze.timer(4_999), []);
+        assert!(matches!(wyze.timer(5_000)[..], [Output::Say(1, _), Output::Say(1, _)]));
+        assert_eq!(wyze.wake_ms(), Some(9_000));
+        // « {"sdp":"a=sendrecv"} » en base64.
+        let text = r#"{"messageType":"SDP_ANSWER","messagePayload":"eyJzZHAiOiJhPXNlbmRyZWN2In0="}"#;
+        assert_eq!(wyze.received(1, text), [Output::Tell(1, Signal::Answer("a=sendonly".into()))]);
+        assert_eq!(wyze.received(1, text), []);
+        assert_eq!(wyze.timer(9_000), []);
+        // Une personne partie pendant le réveil ne demande plus rien.
+        wyze.watch(2, "S", 9_000);
+        wyze.leave(2);
+        assert_eq!(wyze.answered(&Call::Wake(2), good(json!({})), 9_000), []);
     }
 }

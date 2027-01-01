@@ -1274,6 +1274,8 @@ export const en = {
 	'Voir en direct': 'Watch live',
 	'Image en direct de {name}': 'Live picture from {name}',
 	'Connexion à la caméra': 'Connecting to the camera',
+	'La caméra se réveille. Cela prend parfois une trentaine de secondes.':
+		'The camera is waking up. This sometimes takes about thirty seconds.',
 	'La caméra ne répond pas. Réessaie dans un instant.':
 		'The camera is not responding. Try again in a moment.',
 	'La liaison avec la caméra s’est coupée.': 'The connection to the camera was lost.',

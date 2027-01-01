@@ -27,6 +27,8 @@ struct Service {
     revoked: bool,
     on: bool,
     camera_on: bool,
+    /// Combien de fois la caméra a été réveillée.
+    woken: u32,
     asked: Vec<String>,
 }
 
@@ -35,7 +37,7 @@ type Shared = Arc<Mutex<Service>>;
 async fn serve() -> Shared {
     let listener = TcpListener::bind("0.0.0.0:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
-    let service = Service { port, given: 0, revoked: false, on: false, camera_on: true, asked: Vec::new() };
+    let service = Service { port, given: 0, revoked: false, on: false, camera_on: true, woken: 0, asked: Vec::new() };
     let service = Arc::new(Mutex::new(service));
     let shared = Arc::clone(&service);
     tokio::spawn(async move {
@@ -108,7 +110,14 @@ impl Service {
                 }
                 good(self.tokens())
             }
+            "/device-management/api/action/run_action" => {
+                assert_eq!((headers["authorization"], &body["targetInfo"]["id"]), (&*token, &json!("CAM1")));
+                assert_eq!(body["capabilities"][0]["functions"][0]["name"], "wakeup");
+                self.woken += 1;
+                good(json!({}))
+            }
             "/app/v4/camera/get-streams" => {
+                assert!(self.woken > 0);
                 assert_eq!((headers["access_token"], headers["authorization"]), (&*token, &*token));
                 assert_eq!(headers["signature2"].len(), 32);
                 let camera = &body["device_list"][0];
@@ -116,7 +125,7 @@ impl Service {
                 let url = format!("ws://127.0.0.1:{}/?X-Amz-Signature=a%252Fb", self.port);
                 let servers = json!([{"url": "turn:a.example:443", "username": "u", "credential": "c"}]);
                 good(json!([{
-                    "property": {"iot-device::iot-state": 1, "iot-device::iot-power": i32::from(self.camera_on)},
+                    "property": {"iot-device::iot-state": i32::from(self.camera_on), "iot-device::iot-power": 0},
                     "params": {"signaling_url": url, "ice_servers": servers, "auth_token": ""},
                 }]))
             }
@@ -125,7 +134,7 @@ impl Service {
                 {"mac": "PLUG", "product_model": "WLPPO", "product_type": "OutdoorPlug", "nickname": "Dehors"},
                 {"mac": "PLUG-0001", "product_model": "WLPPO-SUB", "product_type": "OutdoorPlug",
                     "nickname": "Guirlande"},
-                {"mac": "CAM1", "product_model": "HL_CAM4", "product_type": "Camera", "nickname": "Entrée"},
+                {"mac": "CAM1", "product_model": "AN_RSCW", "product_type": "Camera", "nickname": "Entrée"},
             ]})),
             "/app/v2/device/get_property_list" => {
                 let on = if self.on { "1" } else { "0" };
@@ -146,9 +155,14 @@ const PASSWORD: &str = "19ff59e135cce19e3493402cb3884628";
 /// La caméra, qui répond à une offre comme à travers Amazon Kinesis.
 async fn camera(stream: TcpStream) {
     let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+    // Elle se réveille, et manque la première offre.
+    let mut asleep = true;
     while let Some(Ok(message)) = socket.next().await {
         // Un ping n'a pas d'autre réponse que celle de la connexion.
         let Message::Text(text) = message else { continue };
+        if std::mem::take(&mut asleep) {
+            continue;
+        }
         let heard: Value = serde_json::from_str(&text).unwrap();
         assert_eq!(heard["recipientClientId"], "MASTER");
         let payload = BASE64_STANDARD.decode(heard["messagePayload"].as_str().unwrap()).unwrap();
@@ -167,7 +181,12 @@ async fn camera(stream: TcpStream) {
 /// change pas de longueur : des zéros comblent la différence.
 fn program(port: u16) -> Vec<u8> {
     let mut program = built("extensions/wyze", "wyze");
-    for host in ["app.wyzecam.com", "auth-prod.api.wyze.com", "kinesisvideo.us-west-2.amazonaws.com"] {
+    for host in [
+        "app.wyzecam.com",
+        "auth-prod.api.wyze.com",
+        "devicemgmt-service-beta.wyze.com",
+        "kinesisvideo.us-west-2.amazonaws.com",
+    ] {
         let from = format!("https://{host}");
         let end = format!("177.0.0.1:{port}");
         let to = format!("http://{}{end}", "0".repeat(from.len() - 7 - end.len()));
@@ -269,7 +288,7 @@ async fn a_wyze_account_shows_its_plug_and_its_camera() {
     service.lock().unwrap().camera_on = false;
     let mut picture = watch(&url, &cookie, "wyze:CAM1").await.unwrap();
     let told = wait_for(&mut picture, |_| true).await;
-    let reason = "la caméra est éteinte dans l'application Wyze";
+    let reason = "la caméra est hors ligne";
     assert_eq!(told, json!({"type": "failed", "reason": reason}));
 
     // Après un redémarrage, le jeton durable suffit, et le mot de passe n'est nulle part.

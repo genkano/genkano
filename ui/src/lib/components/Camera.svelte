@@ -33,7 +33,13 @@
 				srcObject={viewer.stream ?? undefined}
 				onplaying={() => viewer.shown()}
 			></video>
-			{#if viewer.status === 'waiting'}<p role="status">{t('Connexion à la caméra')}</p>{/if}
+			{#if viewer.status === 'waiting'}
+				<p role="status">
+					{viewer.slow
+						? t('La caméra se réveille. Cela prend parfois une trentaine de secondes.')
+						: t('Connexion à la caméra')}
+				</p>
+			{/if}
 		</div>
 		<Button variant="outlined" aria-label={named(t('Arrêter'))} onclick={() => viewer.stop()}>
 			{t('Arrêter')}
@@ -78,5 +84,7 @@
 		inset: 0;
 		display: grid;
 		place-items: center;
+		padding: var(--space-3);
+		text-align: center;
 	}
 </style>

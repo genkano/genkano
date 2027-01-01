@@ -78,7 +78,7 @@ impl Extension for Wyze {
                 _ => vec![Output::Failed(id, "la commande est illisible".into())],
             },
             Event::Watched(Viewing { id, device }) => self.controller.watch(id, &device, now_ms),
-            Event::Signaled(Signaling { viewing, signal }) => self.controller.say(viewing, &heard(signal)),
+            Event::Signaled(Signaling { viewing, signal }) => self.controller.say(viewing, heard(signal), now_ms),
             Event::Unwatched(viewer) => self.controller.leave(viewer),
             Event::Timer => self.controller.timer(now_ms),
             _ => return,
