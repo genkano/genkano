@@ -2,12 +2,15 @@
 	import { LOCALE, t } from '#lib/i18n/index.ts';
 	import { said } from '#lib/i18n/phrases.ts';
 	import { request } from '#lib/api.ts';
+	import { logAddress } from '#lib/logs.ts';
 	import { concerned, leaks, rightsOf, stateOf } from '#lib/extension.ts';
 	import type { Entrusted, Extension, ExtensionCard, Offer, Snapshot } from '#lib/model.ts';
+	import { getVersions } from '#lib/versions.svelte.ts';
 	import AccountLink from './AccountLink.svelte';
 	import Button from './Button.svelte';
 	import Choice from './Choice.svelte';
 	import ExtensionTile from './ExtensionTile.svelte';
+	import Spinner from './Spinner.svelte';
 	import Switch from './Switch.svelte';
 
 	interface Props {
@@ -23,6 +26,8 @@
 
 	let { extension, home, cards, update, onchange }: Props = $props();
 
+	const versions = getVersions();
+	const stage = $derived(versions.stageOf(extension.id));
 	const waiting = $derived(extension.status === 'to_accept');
 	const own = $derived(cards.filter((card) => card.extension === extension.id));
 	const groups = $derived(rightsOf(extension));
@@ -89,11 +94,8 @@
 	}
 
 	async function upgrade() {
-		if (busy) return;
-		busy = true;
-		problem = await request('POST', `store/${extension.id}`);
+		await versions.install([extension.id]);
 		await onchange();
-		busy = false;
 	}
 
 	function pick(ids: string[], wanted: boolean) {
@@ -106,7 +108,10 @@
 	<div class="head">
 		<div>
 			<h2>{name}</h2>
-			<p class={{ fallen: extension.status === 'fallen' }}>{stateOf(extension)}</p>
+			<p class={{ fallen: extension.status === 'fallen' }}>
+				{#if extension.status === 'starting'}<Spinner />{/if}
+				{stateOf(extension)}
+			</p>
 		</div>
 		{#if !waiting && given}
 			<Switch
@@ -147,6 +152,7 @@
 		</p>
 	{/if}
 	{#if problem}<p role="alert">{problem}</p>{/if}
+	{#if versions.problems[extension.id]}<p role="alert">{versions.problems[extension.id]}</p>{/if}
 
 	{#if update}
 		<div class="update">
@@ -156,15 +162,21 @@
 					installed: extension.version
 				})}
 			</p>
-			<Button
-				aria-label={t('Mettre à jour {name}', { name })}
-				confirm={t('Mettre à jour l’extension {name} depuis le magasin.', { name })}
-				aria-busy={busy}
-				disabled={busy}
-				onclick={upgrade}
-			>
-				{t('Mettre à jour')}
-			</Button>
+			{#if stage === 'waiting'}
+				<span>{t('En attente')}</span>
+			{:else}
+				<Button
+					aria-label={stage
+						? t('Mise à jour de {name}', { name })
+						: t('Mettre à jour {name}', { name })}
+					confirm={t('Mettre à jour l’extension {name} depuis le magasin.', { name })}
+					aria-busy={stage === 'running'}
+					disabled={busy || versions.work !== undefined}
+					onclick={upgrade}
+				>
+					{#if stage}<Spinner />{t('Mise à jour')}{:else}{t('Mettre à jour')}{/if}
+				</Button>
+			{/if}
 		</div>
 	{/if}
 
@@ -336,6 +348,11 @@
 				)}
 			{:else}
 				{t('Sans signature : rien ne prouve qui l’a écrite, ni qui écrira ses mises à jour.')}
+			{/if}
+			{#if !waiting}
+				<a href={logAddress(extension.id)} aria-label={t('Voir le journal de {name}', { name })}>
+					{t('Voir le journal')}
+				</a>
 			{/if}
 		</p>
 	{:else}

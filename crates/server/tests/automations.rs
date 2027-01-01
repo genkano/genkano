@@ -24,6 +24,7 @@ async fn start(accounts: Option<Arc<Accounts>>) -> String {
         accounts,
         backups: None,
         updates: Arc::default(),
+        logs: Default::default(),
         encrypted: false,
         remote: None,
     };
