@@ -716,6 +716,32 @@ export const en = {
 	'Pièce introuvable': 'Room not found',
 	'Aucun appareil dans cette pièce.': 'No devices in this room.',
 	'Placer un appareil': 'Place a device',
+	'Les appareils de cette pièce sont masqués.': 'The devices in this room are hidden.',
+
+	// Appareils affichés
+	'Choisir les appareils affichés': 'Choose the devices shown',
+	'Appareils affichés': 'Devices shown',
+	'Retour aux appareils': 'Back to devices',
+	'{shown} appareils affichés sur {total}': '{shown} of {total} devices shown',
+	'{shown} appareil affiché sur {total}': '{shown} of {total} devices shown',
+	'Un appareil masqué disparaît de la maison, des pièces et du plan, pour tout le monde. Il marche toujours : les automatisations s’en servent, et un détecteur donne encore l’alerte.':
+		'A hidden device disappears from the home, the rooms and the floor plan, for everyone. It still works: automations use it, and a detector still raises the alarm.',
+	'Tout masquer': 'Hide all',
+	'Tout afficher': 'Show all',
+	'Afficher {name}': 'Show {name}',
+	Masqué: 'Hidden',
+	'«\u00a0Informations\u00a0» choisit ce que montre un appareil affiché.':
+		'“Information” chooses what a shown device displays.',
+	Informations: 'Information',
+	'Informations, {name}': 'Information, {name}',
+	'Chauffe ou non': 'Heating or not',
+	Ouverture: 'Opening',
+	Clarté: 'Brightness',
+	Fumée: 'Smoke',
+	'Monoxyde de carbone': 'Carbon monoxide',
+	'Fuite d’eau': 'Water leak',
+	Pile: 'Battery',
+	'Dernier appui': 'Last press',
 
 	// Apparence et tablette murale
 	Exemple: 'Example',

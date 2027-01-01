@@ -1,5 +1,5 @@
 import { t } from './i18n';
-import { isOn, numberOf, type LiveHome } from './live';
+import { isOn, numberOf, shownOf, type LiveHome } from './live';
 import type { Position, Rect } from './model';
 
 export interface Lamp {
@@ -18,7 +18,7 @@ export interface Lamp {
 /** Les lampes posées sur le plan : ce qui s'allume et se tamise. */
 export function lampsOf(live: LiveHome): Lamp[] {
 	const busy = new Set(Object.values(live.pending));
-	return live.home.devices.flatMap(({ id, name, placement, capabilities }) => {
+	return shownOf(live).flatMap(({ id, name, placement, capabilities }) => {
 		if (!placement || !capabilities.includes('power') || !capabilities.includes('brightness')) {
 			return [];
 		}

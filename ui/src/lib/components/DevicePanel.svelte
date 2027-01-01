@@ -2,6 +2,7 @@
 	import { t } from '#lib/i18n/index.ts';
 	import type { Connection } from '#lib/connection.svelte.ts';
 	import { colorName } from '#lib/color.ts';
+	import { statesOf } from '#lib/details.ts';
 	import { describe, MODES } from '#lib/format.ts';
 	import { colorOf, heatingModeOf, isOn, numberOf, switchOf, vacuumOf } from '#lib/live.ts';
 	import type { Capability, Device } from '#lib/model.ts';
@@ -103,7 +104,7 @@
 
 	/** Les mesures de l'appareil, sans ce que le panneau montre déjà. */
 	const measures = $derived(
-		(live.states[device.id] ?? [])
+		statesOf(live, device)
 			.filter(({ capability }) =>
 				['vacuum', 'temperature', 'heating', 'consumption', 'battery', 'humidity'].includes(
 					capability

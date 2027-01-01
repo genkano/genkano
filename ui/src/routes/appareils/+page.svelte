@@ -3,6 +3,7 @@
 	import { request } from '#lib/api.ts';
 	import Button from '#lib/components/Button.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
+	import Link from '#lib/components/Link.svelte';
 	import DeviceList from '#lib/components/DeviceList.svelte';
 	import EsphomeForm from '#lib/components/EsphomeForm.svelte';
 	import MatterForm from '#lib/components/MatterForm.svelte';
@@ -12,7 +13,7 @@
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import { concerns } from '#lib/health.ts';
 	import { rankOf } from '#lib/room.ts';
-	import { membersOf, type Member } from '#lib/live.ts';
+	import { membersOf, shownOf, type Member } from '#lib/live.ts';
 
 	const connection = getConnection();
 	const { live, ready, admin } = $derived(connection);
@@ -24,7 +25,7 @@
 	/** Ceux qu'une extension apporte d'elle-même, comme d'un compte en ligne. */
 	const brought = $derived.by(() => {
 		const joined = new Set(members.flatMap(({ devices }) => devices));
-		return live.home.devices
+		return shownOf(live)
 			.filter(({ id }) => !joined.has(id))
 			.sort(
 				(a, b) =>
@@ -81,7 +82,14 @@
 	}
 
 	const unplaced = ({ devices }: Member) =>
-		live.home.devices.some(({ id, placement }) => !placement && devices.includes(id));
+		live.home.devices.some(
+			({ id, hidden, placement }) => !placement && !hidden && devices.includes(id)
+		);
+	/** Rien de ce qu'il apporte ne se voit sur les écrans. */
+	const hidden = ({ devices }: Member) => {
+		const own = live.home.devices.filter(({ id }) => devices.includes(id));
+		return own.length > 0 && own.every(({ hidden }) => hidden);
+	};
 	const duration = (seconds: number) =>
 		seconds >= 60
 			? t('{value} min {value2} s', { value: Math.floor(seconds / 60), value2: seconds % 60 })
@@ -91,7 +99,13 @@
 <svelte:head><title>{t('Appareils')} · Genkano</title></svelte:head>
 
 <main>
-	<PageHeader title={t('Appareils')} />
+	<PageHeader title={t('Appareils')}>
+		{#if admin && live.home.devices.length > 0}
+			<Link class="button outlined" href="/appareils/affiches/">
+				{t('Choisir les appareils affichés')}
+			</Link>
+		{/if}
+	</PageHeader>
 	<Notices />
 
 	{#if connection.status === 'connecting'}
@@ -196,7 +210,13 @@
 				<h2>{fresh.length > 1 ? t('Nouveaux appareils') : t('Nouvel appareil')}</h2>
 				<ul>
 					{#each fresh as node (node.key)}
-						<NodeRow {node} fresh unplaced={unplaced(node)} disabled={!usable(node.source)} />
+						<NodeRow
+							{node}
+							fresh
+							hidden={hidden(node)}
+							unplaced={unplaced(node)}
+							disabled={!usable(node.source)}
+						/>
 					{/each}
 				</ul>
 			</section>
@@ -212,7 +232,12 @@
 				</h2>
 				<ul>
 					{#each troubled as node (node.key)}
-						<NodeRow {node} unplaced={unplaced(node)} disabled={!usable(node.source)} />
+						<NodeRow
+							{node}
+							hidden={hidden(node)}
+							unplaced={unplaced(node)}
+							disabled={!usable(node.source)}
+						/>
 					{/each}
 				</ul>
 			</section>
@@ -226,7 +251,12 @@
 				</h2>
 				<ul>
 					{#each healthy as node (node.key)}
-						<NodeRow {node} unplaced={unplaced(node)} disabled={!usable(node.source)} />
+						<NodeRow
+							{node}
+							hidden={hidden(node)}
+							unplaced={unplaced(node)}
+							disabled={!usable(node.source)}
+						/>
 					{/each}
 				</ul>
 			</section>

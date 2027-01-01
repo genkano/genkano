@@ -10,6 +10,7 @@
 	import WallHome from '#lib/components/WallHome.svelte';
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import { lampsOf, litRooms, summary } from '#lib/lighting.ts';
+	import { shownOf } from '#lib/live.ts';
 	import { getWall } from '#lib/wall.svelte.ts';
 
 	const connection = getConnection();
@@ -17,7 +18,7 @@
 
 	const { live, status, ready } = $derived(connection);
 	const floors = $derived(live.home.floors);
-	const unplaced = $derived(live.home.devices.filter((device) => !device.placement));
+	const unplaced = $derived(shownOf(live).filter((device) => !device.placement));
 	const lamps = $derived(lampsOf(live));
 
 	let chosen = $state<string>();
@@ -82,6 +83,11 @@
 			<section>
 				<h2>{t('Appareils sans place sur le plan')}</h2>
 				<DeviceList devices={unplaced} {connection} />
+				{#if connection.admin}
+					<p class="choose">
+						<a href="/appareils/affiches/">{t('Choisir les appareils affichés')}</a>
+					</p>
+				{/if}
 			</section>
 		{:else if ready && live.home.devices.length === 0}
 			<p>
@@ -113,6 +119,10 @@
 
 	section {
 		margin-top: var(--space-5);
+	}
+
+	.choose {
+		margin-top: var(--space-4);
 	}
 
 	.name {

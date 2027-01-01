@@ -3,9 +3,10 @@
 	import { request } from '#lib/api.ts';
 	import { cardName, type Known } from '#lib/board.ts';
 	import { getConnection } from '#lib/connection.svelte.ts';
+	import { pared } from '#lib/details.ts';
 	import { lampsOf, lightShare, roomLight } from '#lib/lighting.ts';
 	import { unlocking } from '#lib/automation.ts';
-	import { isOn, numberOf, switchOf, vacuumOf } from '#lib/live.ts';
+	import { isOn, numberOf, shownOf, switchOf, vacuumOf } from '#lib/live.ts';
 	import type { Card } from '#lib/model.ts';
 	import { bound, climateOf, controlIcon, glanceOf, isActive, valuesOf } from '#lib/room.ts';
 	import CurveCard from './CurveCard.svelte';
@@ -19,9 +20,11 @@
 	const connection = getConnection();
 	const { live, ready } = $derived(connection);
 	const name = $derived(cardName(card, known));
-	const device = $derived(
-		'device' in card ? live.home.devices.find(({ id }) => id === card.device) : undefined
-	);
+	const device = $derived.by(() => {
+		const found =
+			'device' in card ? live.home.devices.find(({ id }) => id === card.device) : undefined;
+		return found && pared(found);
+	});
 	const floor = $derived(
 		card.card === 'floor' ? live.home.floors.find(({ id }) => id === card.floor) : undefined
 	);
@@ -90,7 +93,7 @@
 		const light = roomLight(own);
 		const climate = climateOf(
 			live,
-			live.home.devices.filter(({ placement }) => placement?.room === id)
+			shownOf(live).filter(({ placement }) => placement?.room === id)
 		);
 		return {
 			id,
