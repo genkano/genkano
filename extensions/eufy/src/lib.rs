@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use genkano_eufy::{Action, Door, Driver, Link, Lost, Output, Reply, Request, Room, Touch};
+use genkano_eufy::{Action, Door, Driver, Link, Lost, Output, Reply, Request, Room, Touch, Water};
 use genkano_kit::account::Stage;
 use genkano_kit::controls::{self, Control, Panel, Reading, Shape};
 use genkano_kit::provider::{self, Availability, Report};
@@ -183,15 +183,22 @@ fn tell(output: Output) {
         }
         Output::Sent(order, expected) => provider::sent(order, expected.into()),
         Output::Failed(order, reason) => provider::failed(order, &reason),
-        Output::Rooms(all) => {
-            let panels: Vec<_> = all.into_iter().map(|(device, rooms)| panel(device, rooms)).collect();
+        Output::Panels(all) => {
+            let panels: Vec<_> = all.into_iter().map(panel).collect();
             if let Err(refusal) = controls::offer(&panels) {
-                log::error(&format!("pièces refusées : {refusal:?}"));
+                log::error(&format!("réglages refusés : {refusal:?}"));
             }
         }
         Output::Chosen(device, room, chosen) => say(device, room_id(room), ControlValue::On(chosen)),
         Output::Here(device, name) => {
             say(device, HERE.into(), ControlValue::Text(name.unwrap_or_else(|| "Inconnue".into())));
+        }
+        Output::Water(device, Water { clean, dirty }) => {
+            for (control, level) in [(CLEAN_WATER, clean), (DIRTY_WATER, dirty)] {
+                if let Some(level) = level {
+                    say(device.clone(), control.into(), ControlValue::Text(level));
+                }
+            }
         }
         Output::Adjusted(request, Ok(())) => controls::sent(request, &[], None),
         Output::Adjusted(request, Err(reason)) => controls::failed(request, &reason),
@@ -203,6 +210,8 @@ fn tell(output: Output) {
 
 const HERE: &str = "here";
 const CLEAN: &str = "clean";
+const CLEAN_WATER: &str = "clean-water";
+const DIRTY_WATER: &str = "dirty-water";
 const ROOM: &str = "room-";
 
 fn room_id(room: u32) -> String {
@@ -218,12 +227,22 @@ fn touched(control: &str, value: Option<ControlValue>) -> Option<Touch> {
     }
 }
 
-/// Où il est, les pièces à choisir, puis de quoi les nettoyer.
-fn panel(device: DeviceId, rooms: Vec<Room>) -> Panel {
+/// L'eau de sa base, où il est, les pièces à choisir, puis de quoi les nettoyer.
+fn panel(known: genkano_eufy::Panel) -> Panel {
+    let genkano_eufy::Panel { device, rooms, clean_water, dirty_water } = known;
     let control = |id: String, name: &str, shape| Control { id, name: name.into(), shape, confirm: None };
-    let mut all = vec![control(HERE.into(), "Pièce actuelle", Shape::Text)];
-    all.extend(rooms.iter().map(|Room { id, name }| control(room_id(*id), name, Shape::Switch)));
-    all.push(control(CLEAN.into(), "Nettoyer les pièces choisies", Shape::Button));
+    let mut all = Vec::new();
+    if clean_water {
+        all.push(control(CLEAN_WATER.into(), "Eau propre", Shape::Text));
+    }
+    if dirty_water {
+        all.push(control(DIRTY_WATER.into(), "Eau sale", Shape::Text));
+    }
+    if !rooms.is_empty() {
+        all.push(control(HERE.into(), "Pièce actuelle", Shape::Text));
+        all.extend(rooms.iter().map(|Room { id, name }| control(room_id(*id), name, Shape::Switch)));
+        all.push(control(CLEAN.into(), "Nettoyer les pièces choisies", Shape::Button));
+    }
     Panel { device: device.into(), controls: all }
 }
 

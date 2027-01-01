@@ -95,7 +95,7 @@ Pour la relier, dans « Extensions » : accepter l'extension, puis écrire le co
 
 L'aspirateur apparaît dans « Appareils », avec ses boutons, et dans sa pièce une fois placé sur le plan.
 
-Dans ses réglages, choisir des pièces puis appuyer sur « Nettoyer les pièces choisies ». Ce sont celles de la carte de l'application, et le choix s'efface quand le nettoyage commence. « Pièce actuelle » dit où l'aspirateur se trouve, après sa première sortie.
+Dans ses réglages, choisir des pièces puis appuyer sur « Nettoyer les pièces choisies ». Ce sont celles de la carte de l'application, et le choix s'efface quand le nettoyage commence. « Pièce actuelle » dit où l'aspirateur se trouve, après sa première sortie. « Eau propre » dit ce qui reste dans le réservoir de la base. « Eau sale » n'apparaît que si la base la mesure.
 
 À savoir :
 

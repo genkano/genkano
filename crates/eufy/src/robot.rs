@@ -9,6 +9,7 @@ use serde_json::{Map, Value};
 pub(crate) const CONTROL: &str = "152";
 pub(crate) const STATUS: &str = "153";
 pub(crate) const BATTERY: &str = "163";
+pub(crate) const STATION: &str = "173";
 
 /// Ce qu'un aspirateur fait, selon lui.
 mod doing {
@@ -145,6 +146,34 @@ pub(crate) fn battery(value: &Value) -> Option<Percent> {
     Percent::new(u8::try_from(level).ok()?).ok()
 }
 
+/// L'eau d'une base, en mots. Un aspirateur n'en dit parfois qu'une partie.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Water {
+    /// L'eau propre qui reste.
+    pub clean: Option<String>,
+    /// L'eau sale à vider.
+    pub dirty: Option<String>,
+}
+
+/// Lit l'eau dans l'état de la base. Ce qui manque n'est pas dit, et non vide.
+pub(crate) fn water(value: &Value) -> Option<Water> {
+    let message = message(value)?;
+    let all = fields(&message)?;
+    let level = |field: u32| {
+        Some(match number(&all, field) {
+            1 => "Moins de 25 %",
+            2 => "De 25 à 50 %",
+            3 => "De 50 à 75 %",
+            4 => "Plus de 75 %",
+            _ => return None,
+        })
+    };
+    // Un réservoir vide arrive comme un nombre sans valeur.
+    let exact = all.iter().rev().find(|(field, _)| *field == 5).and_then(|(_, part)| fields(part.bytes()));
+    let clean = exact.map(|part| format!("{} %", number(&part, 1).min(100)));
+    Some(Water { clean: clean.or_else(|| level(3).map(Into::into)), dirty: level(4).map(Into::into) })
+}
+
 /// Écrit une commande, avec un numéro que l'aspirateur répète.
 pub(crate) fn order(order: VacuumOrder, started: bool, number: u32) -> String {
     let method = match order {
@@ -238,6 +267,18 @@ pub(crate) mod tests {
             (level(json!("87")), level(json!(100)), level(json!("101")), level(json!(""))),
             (Some(87), Some(100), None, None)
         );
+    }
+
+    #[test]
+    fn water_is_told_only_when_known() {
+        let station = |message: Writer| water(&written(&message.done()).into()).map(|water| (water.clean, water.dirty));
+        let exact = |level: u32| Writer::default().bytes(5, &Writer::default().number(1, level).done());
+        assert_eq!(station(exact(76).number(3, 4_u32)), Some((Some("76 %".into()), None)));
+        assert_eq!(station(exact(0)), Some((Some("0 %".into()), None)));
+        let rough = Writer::default().number(3, 2_u32).number(4, 4_u32);
+        assert_eq!(station(rough), Some((Some("De 25 à 50 %".into()), Some("Plus de 75 %".into()))));
+        assert_eq!(station(Writer::default().bytes(2, &[8, 1])), Some((None, None)));
+        assert_eq!(water(&json!("?")), None);
     }
 
     #[test]

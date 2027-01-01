@@ -228,8 +228,7 @@ async fn robot(broker: u16, service: Shared) {
                 other => panic!("commande inconnue : {other}"),
             };
         }
-        let inner =
-            json!({"head": {}, "payload": {"protocol": 2, "data": {"153": state, "163": "64", "165": rooms()}}});
+        let inner = json!({"head": {}, "payload": {"protocol": 2, "data": {"153": state, "163": "64", "165": rooms(), "173": "BCoCCEw="}}});
         let told = json!({"head": {}, "payload": inner.to_string()}).to_string();
         client.publish(TOLD, QoS::AtLeastOnce, false, told).await.unwrap();
     }
@@ -348,6 +347,7 @@ async fn a_eufy_robot_is_linked_and_driven() {
 
     // Une pièce choisie se nettoie, puis le choix s'efface.
     state(&url, &cookie, |message| setting(message, "here") == "Salon").await;
+    state(&url, &cookie, |message| setting(message, "clean-water") == "76 %").await;
     let adjust = json!({"device": ROBOT, "control": "room-3", "value": true});
     screen.send(Message::text(adjust.to_string())).await.unwrap();
     state(&url, &cookie, |message| setting(message, "room-3") == true).await;

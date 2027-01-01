@@ -6,7 +6,9 @@ use serde_json::{Value, json};
 
 use crate::account::APP;
 use crate::map::{self, Outline, Piece, Room, Rooms};
-use crate::robot::{Activity, BATTERY, CONTROL, Listed, Points, STATUS, activity, battery, order, read, refusal};
+use crate::robot::{
+    Activity, BATTERY, CONTROL, Listed, Points, STATION, STATUS, Water, activity, battery, order, read, refusal, water,
+};
 use crate::{Account, Lost, Reply, Request};
 
 /// Entre deux lectures de la liste : un nouvel aspirateur est rare.
@@ -58,8 +60,10 @@ pub enum Output {
     Sent(u64, State),
     /// La commande n'est pas partie, ou l'aspirateur l'a refusée.
     Failed(u64, String),
-    /// Les pièces de tous les aspirateurs qui en ont, à la place des précédentes.
-    Rooms(Vec<(DeviceId, Vec<Room>)>),
+    /// Les réglages de tous les aspirateurs qui en ont, à la place des précédents.
+    Panels(Vec<Panel>),
+    /// L'eau de sa base. Ce qui manque n'est pas connu.
+    Water(DeviceId, Water),
     /// Cette pièce est choisie pour le prochain nettoyage, ou ne l'est plus.
     Chosen(DeviceId, u32, bool),
     /// La pièce où l'aspirateur se trouve, si elle est connue.
@@ -70,6 +74,19 @@ pub enum Output {
     Save,
     /// À écrire dans le journal.
     Warning(String),
+}
+
+/// Ce qui se règle ou se lit sur un aspirateur, en plus de son état.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Panel {
+    /// L'aspirateur.
+    pub device: DeviceId,
+    /// Ses pièces, si elles sont connues.
+    pub rooms: Vec<Room>,
+    /// Il dit l'eau propre qui reste.
+    pub clean_water: bool,
+    /// Il dit l'eau sale à vider.
+    pub dirty_water: bool,
 }
 
 /// La liaison avec eufy, en mots.
@@ -107,6 +124,7 @@ struct Known {
     chosen: BTreeSet<u32>,
     outline: Option<Outline>,
     place: Option<(i64, i64)>,
+    water: Water,
     /// La pièce dite à la maison.
     here: Option<Option<u32>>,
     /// Le nettoyage de pièces qui attend une réponse : son numéro chez l'aspirateur, celui
@@ -140,6 +158,7 @@ impl Known {
             chosen: BTreeSet::new(),
             outline: None,
             place: None,
+            water: Water::default(),
             here: None,
             starting: None,
         }
@@ -243,6 +262,23 @@ impl Known {
             self.here = Some(here);
             out.push(Output::Here(id, here.and_then(|here| rooms.name(here)).map(str::to_owned)));
         }
+    }
+
+    /// Retient l'eau de la base. Rend ce qui change, et vrai si un réglage apparaît.
+    fn fill(&mut self, points: &Points) -> Option<bool> {
+        let told = points.get(STATION).and_then(water)?;
+        let before = self.water.clone();
+        self.water = Water { clean: told.clean.or(before.clean.clone()), dirty: told.dirty.or(before.dirty.clone()) };
+        let new = self.water.clean.is_some() != before.clean.is_some()
+            || self.water.dirty.is_some() != before.dirty.is_some();
+        (self.water != before).then_some(new)
+    }
+
+    fn panel(&self) -> Option<Panel> {
+        let rooms = self.rooms.as_ref().map(|rooms| rooms.all.clone()).unwrap_or_default();
+        let (clean_water, dirty_water) = (self.water.clean.is_some(), self.water.dirty.is_some());
+        let shown = !rooms.is_empty() || clean_water || dirty_water;
+        shown.then_some(Panel { device: self.listed.id()?, rooms, clean_water, dirty_water })
     }
 
     fn cleans(&self) -> bool {
@@ -503,25 +539,35 @@ impl Controller {
         if known.cleans() && !before && self.maps {
             known.ask_ms = now_ms;
         }
-        if points.get(map::ROOMS).and_then(map::table).is_some_and(|rooms| known.learn(rooms)) {
+        let learned = points.get(map::ROOMS).and_then(map::table).is_some_and(|rooms| known.learn(rooms));
+        let filled = known.fill(&points);
+        if learned {
             out.push(Output::Save);
+        }
+        if learned || filled == Some(true) {
             self.show(&mut out);
+        } else if filled.is_some()
+            && let Some(id) = known.listed.id()
+        {
+            out.push(Output::Water(id, known.water.clone()));
         }
         out
     }
 
-    /// Montre les pièces de tous les aspirateurs, puis ce qui en est connu.
+    /// Montre les réglages de tous les aspirateurs, puis ce qui en est connu.
     fn show(&mut self, out: &mut Vec<Output>) {
-        let with = |known: &Known| Some((known.listed.id()?, known.rooms.as_ref()?.all.clone()));
-        let all: Vec<_> = self.devices.values().filter_map(with).collect();
-        if all.is_empty() {
+        let panels: Vec<_> = self.devices.values().filter_map(Known::panel).collect();
+        if panels.is_empty() {
             return;
         }
-        out.push(Output::Rooms(all.clone()));
-        for ((id, rooms), known) in all.into_iter().zip(self.devices.values_mut().filter(|known| known.rooms.is_some()))
-        {
-            let chosen = |room: Room| Output::Chosen(id.clone(), room.id, known.chosen.contains(&room.id));
+        out.push(Output::Panels(panels));
+        for known in self.devices.values_mut() {
+            let Some(Panel { device, rooms, .. }) = known.panel() else { continue };
+            let chosen = |room: Room| Output::Chosen(device.clone(), room.id, known.chosen.contains(&room.id));
             out.extend(rooms.into_iter().map(chosen));
+            if known.water != Water::default() {
+                out.push(Output::Water(device, known.water.clone()));
+            }
             known.here = None;
             known.locate(out);
         }
@@ -624,6 +670,7 @@ impl Controller {
             if self.broker.is_some() {
                 known.available(false, &mut told);
             }
+            learned |= known.fill(&points).is_some();
             if let Some(rooms) = points.get(map::ROOMS).and_then(map::table) {
                 learned |= known.learn(rooms);
             }
@@ -810,7 +857,18 @@ mod tests {
         let out = controller.message(TOPIC, &told(&json!({"165": map::tests::given()})), 2);
         let kitchen = Room { id: 3, name: "Cuisine".into() };
         let bedroom = Room { id: 5, name: "Chambre 2".into() };
-        assert_eq!(out[..2], [Output::Save, Output::Rooms(vec![(id(), vec![kitchen, bedroom])])]);
+        assert_eq!(
+            out[..2],
+            [
+                Output::Save,
+                Output::Panels(vec![Panel {
+                    device: id(),
+                    rooms: vec![kitchen, bedroom],
+                    clean_water: false,
+                    dirty_water: false
+                }])
+            ]
+        );
         assert_eq!(out[4], Output::Here(id(), None));
         assert_eq!(controller.link().unwrap().rooms, 2);
 
@@ -827,7 +885,20 @@ mod tests {
 
         // Les pièces survivent à un redémarrage.
         let mut again = Controller::new(account(), &controller.saved());
-        assert!(again.start(0).iter().any(|output| matches!(output, Output::Rooms(all) if all[0].1.len() == 2)));
+        assert!(again.start(0).iter().any(|output| matches!(output, Output::Panels(all) if all[0].rooms.len() == 2)));
+    }
+
+    #[test]
+    fn the_water_of_the_station_is_shown() {
+        let mut controller = ready();
+        let level = |base64: &str| told(&json!({"173": base64}));
+        // 76 %, puis 75 %, puis un message qui n'en parle pas.
+        let out = controller.message(TOPIC, &level("BCoCCEw="), 2);
+        let water = |clean: &str| Output::Water(id(), Water { clean: Some(clean.into()), dirty: None });
+        assert!(matches!(&out[0], Output::Panels(all) if all[0].clean_water && !all[0].dirty_water), "{out:?}");
+        assert_eq!(out[1..], [water("76 %")]);
+        assert_eq!(controller.message(TOPIC, &level("BCoCCEs="), 3), [water("75 %")]);
+        assert!(controller.message(TOPIC, &level("BBICCAE="), 4).is_empty());
     }
 
     #[test]

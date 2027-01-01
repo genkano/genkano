@@ -21,8 +21,8 @@ mod channel {
     pub(super) const POSITION: u64 = 7;
 }
 
-/// Genkano montre 40 réglages par appareil, dont deux qui ne sont pas des pièces.
-const MAX_ROOMS: usize = 38;
+/// Genkano montre 40 réglages par appareil, dont quatre qui ne sont pas des pièces.
+const MAX_ROOMS: usize = 36;
 const MAX_NAME: usize = 50;
 /// Une carte de 100 m de côté, à 5 cm par case.
 const MAX_CELLS: usize = 4_000_000;
