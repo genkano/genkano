@@ -292,3 +292,4 @@ cargo run --release -p genkano-extension --bin sign-extension -- sign auteur.key
 - Après un redémarrage, un appareil peut mettre un moment à annoncer ses valeurs : ne rien décider sans les connaître.
 - L'interface ne fait que grandir. Une extension compilée depuis la 0.11 marche dans les versions suivantes de Genkano sans être compilée de nouveau : ce qu'elle ne connaît pas ne lui est pas envoyé.
 - Une extension plus récente que la maison marche aussi si elle n'utilise rien de nouveau. Si elle utilise un cas ou une fonction ajoutés depuis, sa fiche le dit avec `"needs": "0.12"` : le magasin ne la propose alors qu'aux maisons qui les ont. Sans cela, Genkano la refuse à l'installation, ou l'arrête quand elle s'en sert.
+- Une maison laisse de côté ce que la fiche a de plus récent qu'elle, sauf dans `permissions` : un droit inconnu fait refuser l'extension. Vérifie l'orthographe de chaque nom, une faute ne sera pas signalée.
