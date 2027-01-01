@@ -322,8 +322,6 @@ const PHRASES: Record<string, string> = {
 		'an MQTT topic has 1 to {max} characters, “+” stands for one level and “#” for all the last ones',
 	"une adresse s'écrit « https://nom », « https://nom:port » ou « tls://nom:port », sans chemin ; « *. » devant un domaine complet désigne ses sous-domaines":
 		'an address is written “https://name”, “https://name:port” or “tls://name:port”, without a path; “*.” before a full domain means its subdomains',
-	"l'interface demandée s'écrit en deux nombres, comme 0.12":
-		'the interface asked for is written as two numbers, like 0.12',
 	'une caméra se montre chez un site nommé en entier, comme « https://camera.example.com »':
 		'a camera is shown by a site named in full, like “https://camera.example.com”',
 	"une adresse d'Internet commence par https ; http est réservé au réseau de la maison":
