@@ -312,6 +312,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "eufy"
+version = "0.1.0"
+dependencies = [
+ "genkano-eufy",
+ "genkano-kit",
+ "genkano-model",
+]
+
+[[package]]
 name = "fiat-crypto"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -386,6 +395,19 @@ version = "0.6.0"
 dependencies = [
  "genkano-link",
  "genkano-model",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "genkano-eufy"
+version = "0.6.0"
+dependencies = [
+ "base64",
+ "genkano-link",
+ "genkano-model",
+ "getrandom",
+ "md-5",
  "serde",
  "serde_json",
 ]
