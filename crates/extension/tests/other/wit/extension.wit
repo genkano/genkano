@@ -1,0 +1,67 @@
+/// Une interface qui n'a jamais existé. Il lui manque des cas, des champs et des
+/// évènements de la vraie, et elle en a d'autres, dans un autre ordre.
+package genkano:extension@0.99.0;
+
+interface types {
+    enum capability {
+        teleport,
+        temperature,
+        brightness,
+    }
+
+    variant state {
+        teleport(string),
+        temperature(s16),
+    }
+
+    variant command {
+        set-teleport(string),
+        set-brightness(u8),
+    }
+
+    record device {
+        capabilities: list<capability>,
+        id: string,
+        /// La vraie ne la donne pas.
+        mood: option<string>,
+    }
+
+    record state-change {
+        state: state,
+        device: string,
+    }
+
+    record press {
+        device: string,
+        action: string,
+    }
+
+    variant event {
+        teleported(string),
+        pressed(press),
+        state-changed(state-change),
+    }
+}
+
+interface home {
+    use types.{device, state, command};
+
+    enum refusal {
+        teleporting,
+        unknown-device,
+        other,
+    }
+
+    devices: func() -> list<device>;
+    states: func(device: string) -> list<state>;
+    send: func(device: string, command: command) -> result<_, refusal>;
+}
+
+world extension {
+    use types.{event};
+
+    import home;
+
+    export start: func() -> result<_, string>;
+    export handle: func(event: event);
+}

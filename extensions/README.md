@@ -236,4 +236,5 @@ cargo run --release -p genkano-extension --bin sign-extension -- sign auteur.key
 - Elle a 32 Mo de mémoire, 60 commandes et 60 demandes réseau par minute. Elle n'a ni fichiers ni accès direct au réseau.
 - `network::fetch` rend un numéro, et la réponse arrive plus tard dans `Event::Answered`.
 - Après un redémarrage, un appareil peut mettre un moment à annoncer ses valeurs : ne rien décider sans les connaître.
-- L'interface est encore expérimentale. Une extension compilée pour une autre version est refusée et doit être compilée de nouveau.
+- L'interface ne fait que grandir. Une extension compilée depuis la 0.11 marche dans les versions suivantes de Genkano sans être compilée de nouveau : ce qu'elle ne connaît pas ne lui est pas envoyé.
+- Une extension plus récente que la maison marche aussi si elle n'utilise rien de nouveau. Si elle utilise un cas ou une fonction ajoutés depuis, sa fiche le dit avec `"needs": "0.12"` : le magasin ne la propose alors qu'aux maisons qui les ont. Sans cela, Genkano la refuse à l'installation, ou l'arrête quand elle s'en sert.

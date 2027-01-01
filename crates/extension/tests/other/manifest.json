@@ -1,0 +1,9 @@
+{
+  "id": "essai",
+  "name": "Essai",
+  "version": "0.1.0",
+  "permissions": {
+    "read": ["temperature", "humidity", "occupancy"],
+    "control": ["power", "brightness"]
+  }
+}

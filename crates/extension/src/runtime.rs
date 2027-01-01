@@ -8,11 +8,11 @@ use genkano_model::{Capability, Command, DeviceId, DeviceStates, Event, EventKin
 use thiserror::Error;
 use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep, timeout};
-use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
+use wasmtime::component::{Component, HasSelf, InstancePre, Linker, ResourceTable};
 use wasmtime::{Engine, Store, StoreLimits, StoreLimitsBuilder, UpdateDeadline};
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
-use crate::catalog::fingerprint;
+use crate::catalog::{INTERFACE, fingerprint, knows};
 use crate::esphome::{Connection as EsphomeConnection, MAX_SENT};
 use crate::kept::{self, Kept};
 use crate::linking::{SignIn, SignIns};
@@ -20,6 +20,7 @@ use crate::live::{Meeting, Viewing, Viewings, WatchError};
 use crate::manifest::Local;
 use crate::matter::Connection as MatterConnection;
 use crate::mqtt::{Connection, Filter};
+use crate::named::{self, Named};
 use crate::network::{Prepared, client, public_roots, tls};
 use crate::peers::{Connection as PeersConnection, Hardware, Way};
 use crate::provider::Provider;
@@ -40,6 +41,7 @@ pub(crate) mod bindings {
         path: "wit",
         imports: { "genkano:extension/history": async },
         exports: { default: async },
+        additional_derives: [serde::Serialize, serde::Deserialize],
     });
 }
 
@@ -231,6 +233,8 @@ pub struct Runtime {
     kept: Option<Kept>,
     engine: Engine,
     linker: Arc<Linker<Guest>>,
+    /// Seulement ce dont les bibliothèques standard ont besoin.
+    bare: Arc<Linker<Guest>>,
     pulse: Arc<Pulse>,
     client: reqwest::Client,
     tls: Arc<rustls::ClientConfig>,
@@ -242,8 +246,17 @@ pub struct Program {
     fingerprint: Arc<str>,
     manifest: Manifest,
     author: Option<Author>,
-    /// Absent d'un programme fait pour une autre version de Genkano.
-    ready: Option<bindings::ExtensionPre<Guest>>,
+    /// Absent d'un programme que cette version de Genkano ne sait pas lancer.
+    ready: Option<Ready>,
+}
+
+/// Comment l'extension est reliée à l'hôte.
+#[derive(Clone)]
+enum Ready {
+    /// Faite pour cette version de l'interface.
+    Typed(bindings::ExtensionPre<Guest>),
+    /// Faite pour une autre, reliée par les noms.
+    Named(InstancePre<Guest>),
 }
 
 impl Program {
@@ -283,11 +296,12 @@ impl Runtime {
         let mut linker = Linker::new(&engine);
         // Les bibliothèques standard en ont besoin. Le contexte donné reste vide.
         wasmtime_wasi::p2::add_to_linker_async(&mut linker).map_err(incompatible)?;
+        let bare = Arc::new(linker.clone());
         bindings::Extension::add_to_linker::<_, HasSelf<_>>(&mut linker, |guest| guest).map_err(incompatible)?;
         let pulse = Pulse::start(engine.clone());
         let client = client(public_roots()).map_err(LoadError::Incompatible)?;
         let tls = tls(public_roots()).map_err(LoadError::Incompatible)?;
-        Ok(Self { engine, linker: Arc::new(linker), pulse, client, tls, kept })
+        Ok(Self { engine, linker: Arc::new(linker), bare, pulse, client, tls, kept })
     }
 
     /// De quoi chiffrer une connexion ouverte pour une extension.
@@ -301,17 +315,25 @@ impl Runtime {
         if program.len() > MAX_PROGRAM {
             return Err(LoadError::TooBig);
         }
-        let Self { engine, linker, kept, .. } = self.clone();
+        let Self { engine, linker, bare, kept, .. } = self.clone();
         let compiled = tokio::task::spawn_blocking(move || {
             let manifest = Manifest::within(&program).map_err(|error| LoadError::Manifest(shortened(&error)))?;
             let author = signature::author(&program).map_err(|_| LoadError::Altered)?;
             if let Some(kept) = kept {
                 kept.prepare(&program);
             }
+            if let Some(needs) = manifest.needs().filter(|needs| !knows(needs)) {
+                return Err(LoadError::Incompatible(format!(
+                    "elle demande l'interface {needs}, celle-ci est {INTERFACE}"
+                )));
+            }
             let component = Component::from_binary(&engine, &program).map_err(incompatible)?;
-            let ready = linker.instantiate_pre(&component).and_then(bindings::ExtensionPre::new);
+            let ready = match linker.instantiate_pre(&component).and_then(bindings::ExtensionPre::new) {
+                Ok(ready) => Ready::Typed(ready),
+                Err(_) => Ready::Named(named::link(&engine, &bare, &component).map_err(incompatible)?),
+            };
             let fingerprint = fingerprint(&program).into();
-            Ok(Program { fingerprint, manifest, author, ready: Some(ready.map_err(incompatible)?) })
+            Ok(Program { fingerprint, manifest, author, ready: Some(ready) })
         });
         compiled.await.map_err(|error| LoadError::Incompatible(error.to_string()))?
     }
@@ -373,9 +395,18 @@ impl Runtime {
         store.epoch_deadline_callback(|_| Ok(UpdateDeadline::YieldCustom(1, Box::pin(sleep(BEAT)))));
         let _beating = self.pulse.beat();
         let ready = timeout(START_TIME, async {
-            let extension = prepared.instantiate_async(&mut store).await?;
-            let started = extension.call_start(&mut store).await?;
-            Ok((extension, started))
+            Ok(match prepared {
+                Ready::Typed(prepared) => {
+                    let extension = prepared.instantiate_async(&mut store).await?;
+                    let started = extension.call_start(&mut store).await?;
+                    (Exported::Typed(extension), started)
+                }
+                Ready::Named(prepared) => {
+                    let extension = Named::instantiate(prepared, &mut store).await?;
+                    let started = extension.start(&mut store).await?;
+                    (Exported::Named(extension), started)
+                }
+            })
         });
         let (extension, started) = finished(ready.await)?;
         started.map_err(|reason| Failure::NotStarted(shortened(&reason)))?;
@@ -395,9 +426,23 @@ fn finished<T>(result: Result<wasmtime::Result<T>, tokio::time::error::Elapsed>)
     }
 }
 
+enum Exported {
+    Typed(bindings::Extension),
+    Named(Named),
+}
+
+impl Exported {
+    async fn handle(&self, store: &mut Store<Guest>, event: &types::Event) -> wasmtime::Result<()> {
+        match self {
+            Self::Typed(extension) => extension.call_handle(store, event).await,
+            Self::Named(extension) => extension.handle(store, event).await,
+        }
+    }
+}
+
 /// Une extension en marche. Après un échec, elle ne doit plus servir.
 pub(crate) struct Instance {
-    extension: bindings::Extension,
+    extension: Exported,
     store: Store<Guest>,
     pulse: Arc<Pulse>,
 }
@@ -507,7 +552,7 @@ impl Instance {
         // commencerait par une pause.
         self.store.set_epoch_deadline(2);
         let _beating = self.pulse.beat();
-        finished(timeout(time, self.extension.call_handle(&mut self.store, &event)).await)
+        finished(timeout(time, self.extension.handle(&mut self.store, &event)).await)
     }
 }
 
