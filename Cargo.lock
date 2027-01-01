@@ -1164,6 +1164,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "genkano-eufy"
+version = "0.6.0"
+dependencies = [
+ "base64 0.23.1",
+ "genkano-link",
+ "genkano-model",
+ "md-5",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "genkano-extension"
 version = "0.6.0"
 dependencies = [

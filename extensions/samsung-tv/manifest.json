@@ -1,7 +1,7 @@
 {
   "id": "samsung-tv",
   "name": "Samsung TV",
-  "version": "0.1.1",
+  "version": "0.1.0",
   "description": "Allume, éteint et règle le volume des téléviseurs Samsung récents, sans compte Samsung.",
   "permissions": {
     "provide": true,

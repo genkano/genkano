@@ -13,7 +13,9 @@ use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
-use support::{Folder, Running, Socket, free_port, http, open, read, shipped, start_server_with, wait_for};
+use support::{
+    Folder, Running, Socket, free_port, http, open, read, shipped, start_server_with, wait_for, wait_longer_for,
+};
 use tokio::net::TcpListener;
 use tokio::time::{Instant, sleep};
 use tokio_tungstenite::accept_async;
@@ -209,7 +211,8 @@ async fn a_large_matter_home_fits_in_the_extension() {
     let (_, cookie) = http(&url, "POST", "setup", "", &person).await;
     let mut screen = open(&url, &cookie).await.unwrap();
     // Une lampe, et les cinq appareils du pont, cent fois.
-    let home = wait_for(&mut screen, |message| names(message).len() == 600).await;
+    // Quatre secondes sur une machine libre, mais seize déjà sur une machine chargée.
+    let home = wait_longer_for(&mut screen, Duration::from_secs(60), |message| names(message).len() == 600).await;
     println!("600 appareils en {:?}, {:.1} Mo", started.elapsed(), server.memory_mb());
     let devices = home["home"]["devices"].as_array().unwrap();
     let lamp = devices.iter().rfind(|device| device["name"] == "Lampe").unwrap()["id"].as_str().unwrap();
