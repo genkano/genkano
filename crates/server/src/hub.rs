@@ -151,10 +151,19 @@ struct EsphomeView<'a> {
     nodes: &'a [Node],
 }
 
+/// Comment une extension relie ses appareils.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Way {
+    /// Ils demandent un accord sur leur écran, au lieu d'un code.
+    pub(crate) consent: bool,
+    /// Un relais Bluetooth les joint, au lieu du réseau.
+    pub(crate) bluetooth: bool,
+}
+
 /// Une extension qui relie des appareils du réseau, et ces appareils.
 struct Linked {
     name: String,
-    consent: bool,
+    way: Way,
     nodes: Vec<Node>,
 }
 
@@ -165,13 +174,15 @@ struct LinkedView<'a> {
     name: &'a str,
     /// Ces appareils demandent un accord sur leur écran, au lieu d'un code.
     consent: bool,
+    /// Un relais Bluetooth les joint, au lieu du réseau.
+    bluetooth: bool,
     nodes: &'a [Node],
 }
 
 fn linked_views(linked: &BTreeMap<ExtensionId, Linked>) -> Vec<LinkedView<'_>> {
     let mut views = Vec::new();
-    for (extension, Linked { name, consent, nodes }) in linked {
-        views.push(LinkedView { extension, name, consent: *consent, nodes });
+    for (extension, Linked { name, way: Way { consent, bluetooth }, nodes }) in linked {
+        views.push(LinkedView { extension, name, consent: *consent, bluetooth: *bluetooth, nodes });
     }
     views
 }
@@ -579,12 +590,12 @@ impl Hub {
     }
 
     /// Une extension commence à relier des appareils du réseau, ou s'arrête. Son
-    /// nom vient avec la façon de les relier : par un accord à l'écran, ou non.
-    pub(crate) fn link(&self, id: &ExtensionId, running: Option<(String, bool)>) {
+    /// nom vient avec la façon de les relier : par un accord à l'écran, ou par Bluetooth.
+    pub(crate) fn link(&self, id: &ExtensionId, running: Option<(String, Way)>) {
         let mut world = self.world();
         match running {
-            Some((name, consent)) => {
-                world.linked.insert(id.clone(), Linked { name, consent, nodes: Vec::new() });
+            Some((name, way)) => {
+                world.linked.insert(id.clone(), Linked { name, way, nodes: Vec::new() });
             }
             None if world.linked.remove(id).is_none() => return,
             None => {}

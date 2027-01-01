@@ -3,7 +3,7 @@
 /// Elle ne fait que grandir : on y ajoute des fonctions, des interfaces et des cas,
 /// sans rien retirer ni renommer, et un champ ajouté à un `record` est un `option`.
 /// Une extension compilée pour une version plus ancienne continue ainsi de marcher.
-package genkano:extension@0.12.0;
+package genkano:extension@0.13.0;
 
 interface types {
     /// Ce qu'un appareil sait faire ou mesurer.
@@ -397,6 +397,25 @@ interface types {
         signal: signal,
     }
 
+    /// Ce qu'un appareil Bluetooth dit à tout le voisinage, sous le numéro d'un
+    /// fabricant.
+    record bluetooth-maker {
+        company: u16,
+        data: list<u8>,
+    }
+
+    record bluetooth-opened {
+        peer: string,
+        announced: list<bluetooth-maker>,
+    }
+
+    /// La suite de `read` ou de `write`.
+    record bluetooth-answer {
+        peer: string,
+        /// La valeur lue, ou rien de plus après une écriture. Vide après un échec.
+        value: option<list<u8>>,
+    }
+
     variant event {
         state-changed(state-change),
         /// Un appui sur le bouton d'un appareil visible.
@@ -448,6 +467,11 @@ interface types {
         /// La personne est partie : ce qui a été ouvert pour elle est à fermer.
         unwatched(u64),
         adjusted(adjustment),
+        bluetooth-opened(bluetooth-opened),
+        /// L'appareil n'a pas pu être joint, ou la connexion s'est coupée. Elle ne se
+        /// rouvre pas d'elle-même. L'évènement donne l'identifiant de l'appareil.
+        bluetooth-closed(string),
+        bluetooth-answered(bluetooth-answer),
     }
 }
 
@@ -588,6 +612,9 @@ interface controls {
     record choice {
         value: string,
         label: string,
+        /// Ce qui va se passer, si la personne doit d'abord l'accepter. Seulement pour
+        /// un geste de `actions`.
+        confirm: option<string>,
     }
 
     record range {
@@ -609,6 +636,11 @@ interface controls {
         button,
         /// Une information, sans rien à changer.
         text,
+        /// Un texte à écrire, avec le nombre de caractères permis, 200 au plus.
+        entry(u16),
+        /// Un élément d'une liste et ce qu'on peut en faire, 4 gestes au plus. Sa
+        /// valeur le décrit, et `adjusted` donne le geste choisi.
+        actions(list<choice>),
     }
 
     record control {
@@ -620,11 +652,14 @@ interface controls {
         /// Ce qui va se passer, si la personne doit d'abord l'accepter. À écrire pour
         /// tout ce qui ouvre, efface ou ne se défait pas.
         confirm: option<string>,
+        /// L'onglet où le montrer, dans une fenêtre à part. Les onglets suivent l'ordre
+        /// des réglages. Sans lui, il reste avec les commandes de l'appareil.
+        group: option<string>,
     }
 
     record panel {
         device: string,
-        /// Dans l'ordre où les montrer, 40 au plus.
+        /// Dans l'ordre où les montrer, 120 au plus.
         controls: list<control>,
     }
 
@@ -744,6 +779,37 @@ interface peers {
     /// Le certificat que l'extension montre aux appareils, en DER. Genkano garde
     /// sa clé. Vide si la fiche n'en demande pas.
     identity: func() -> list<u8>;
+}
+
+/// Les appareils Bluetooth de la maison, avec la permission `bluetooth`. Un
+/// administrateur les ajoute un par un, et l'évènement `peers` en donne la liste.
+/// Genkano les joint par un appareil ESPHome de la maison qui sert de relais, et
+/// seulement s'ils s'annoncent sous un des fabricants de la fiche.
+interface bluetooth {
+    enum refusal {
+        /// La permission n'a pas été acceptée.
+        not-allowed,
+        /// Cet appareil n'est pas ou plus ajouté.
+        unknown,
+        /// La connexion n'est pas ouverte.
+        offline,
+        /// La réponse à la demande d'avant n'est pas encore arrivée.
+        busy,
+        /// Trop de demandes en une minute, ou plus de 512 octets.
+        too-many,
+    }
+
+    /// Joint un appareil, et ferme la connexion qui existait. L'évènement
+    /// `bluetooth-opened` ou `bluetooth-closed` suit, en moins d'une minute.
+    open: func(peer: string) -> result<_, refusal>;
+    /// Ferme une connexion. Aucun évènement ne suit.
+    close: func(peer: string);
+    /// Lit une valeur. `characteristic` est son identifiant complet, comme
+    /// `00002a00-0000-1000-8000-00805f9b34fb`. La réponse arrive dans l'évènement
+    /// `bluetooth-answered`.
+    read: func(peer: string, characteristic: string) -> result<_, refusal>;
+    /// Écrit une valeur. L'évènement `bluetooth-answered` suit.
+    write: func(peer: string, characteristic: string, data: list<u8>) -> result<_, refusal>;
 }
 
 /// L'accès à la maison depuis Internet, avec la permission `tunnel`. L'extension
@@ -1275,6 +1341,7 @@ world extension {
 
     import account;
     import automation;
+    import bluetooth;
     import cards;
     import clock;
     import controls;

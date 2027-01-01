@@ -13,6 +13,11 @@ genkano-link.workspace = true
 genkano-model.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+thiserror.workspace = true
+
+[features]
+# Un relais Bluetooth simulé, pour les essais de l'hôte et du serveur.
+simulated = []
 
 [lints]
 workspace = true

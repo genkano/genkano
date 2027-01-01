@@ -55,10 +55,10 @@ fn tell(control: &str, value: ControlValue) {
 }
 
 fn controls() -> Vec<Control> {
-    let one = |id: &str, name: &str, shape| Control { id: id.into(), name: name.into(), shape, confirm: None };
+    let one = |id: &str, name: &str, shape| Control { id: id.into(), name: name.into(), shape, confirm: None, group: None };
     let choices = |all: &[(&str, &str)]| {
         Shape::Choice(
-            all.iter().map(|(value, label)| Choice { value: (*value).into(), label: (*label).into() }).collect(),
+            all.iter().map(|(value, label)| Choice { value: (*value).into(), label: (*label).into(), confirm: None }).collect(),
         )
     };
     let programs = [

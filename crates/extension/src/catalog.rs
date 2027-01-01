@@ -12,7 +12,7 @@ use crate::{MAX_PROGRAM, Manifest};
 
 /// L'interface que cet hôte offre aux extensions, celle de `wit/extension.wit`.
 /// Chaque deuxième nombre y ajoute, sans rien retirer.
-pub const INTERFACE: &str = "0.12";
+pub const INTERFACE: &str = "0.13";
 /// La plus ancienne interface que cet hôte sait encore servir. Avant elle, chaque
 /// version retirait ou changeait quelque chose.
 const OLDEST: [u32; 2] = [0, 11];

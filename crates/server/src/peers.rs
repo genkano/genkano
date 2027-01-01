@@ -6,8 +6,8 @@ use std::sync::{Arc, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use genkano_extension::{
-    ExtensionId, Local, MAX_PEERS, Manifest, Peer, PeerFound, PeerIdentity, Peers, PeersSetup, peer_answers,
-    peers_found,
+    BluetoothAddress, BluetoothFound, BluetoothSetup, ExtensionId, Local, MAX_PEERS, Nearby, Peer, PeerFound,
+    PeerIdentity, Peers, PeersSetup, Permissions, peer_answers, peers_found,
 };
 use genkano_link::{Request, RequestError, ShownCode};
 use rusqlite::OptionalExtension;
@@ -16,12 +16,40 @@ use tokio::sync::watch;
 
 use crate::Hub;
 use crate::esphome::host;
-use crate::hub::Source;
+use crate::hub::{Source, Way};
 use crate::store::{Store, StoreError};
 
 /// Le temps d'une recherche : un appareil répond d'habitude en une seconde.
 const SEARCH: Duration = Duration::from_secs(4);
+/// Un relais doit d'abord être joint, et un appareil Bluetooth ne s'annonce pas en continu.
+const LISTEN: Duration = Duration::from_secs(10);
 const MAX_NAME: usize = 60;
+
+/// Le genre d'appareils qu'une extension relie, d'après sa fiche.
+pub(crate) enum Kinship {
+    Local(Local),
+    Bluetooth(Nearby),
+}
+
+impl Kinship {
+    pub(crate) fn of(permissions: &Permissions) -> Option<Self> {
+        let local = permissions.local().cloned().map(Self::Local);
+        local.or_else(|| permissions.bluetooth().cloned().map(Self::Bluetooth))
+    }
+
+    pub(crate) fn way(&self) -> Way {
+        match self {
+            Self::Local(local) => Way { consent: local.consent(), bluetooth: false },
+            Self::Bluetooth(_) => Way { consent: false, bluetooth: true },
+        }
+    }
+}
+
+/// Ce que reçoit une extension pour joindre ses appareils.
+pub(crate) enum Acquainted {
+    Local(PeersSetup),
+    Bluetooth(BluetoothSetup),
+}
 
 /// Les appareils de chaque extension en marche, qui les suit.
 pub(crate) type Lists = std::sync::Mutex<BTreeMap<ExtensionId, watch::Sender<Peers>>>;
@@ -47,6 +75,14 @@ pub(crate) enum PeerRefused {
     Stopped,
     #[error("Écris l'adresse de l'appareil, comme 192.168.1.40 ou salon.local.")]
     InvalidHost,
+    #[error("Écris l'adresse Bluetooth de l'appareil, comme c0:ff:ee:00:11:22.")]
+    InvalidAddress,
+    #[error("Ajoute d'abord un appareil ESPHome qui sert de relais Bluetooth, près de l'appareil.")]
+    NoRelay,
+    #[error(
+        "Aucun relais n'entend cet appareil. Vérifie qu'il est allumé, près du relais, et qu'aucun téléphone n'y est connecté."
+    )]
+    Unheard,
     #[error("Choisis un nom de {MAX_NAME} caractères au plus.")]
     InvalidName,
     #[error("Cette extension relie déjà {MAX_PEERS} appareils. Retires-en un d'abord.")]
@@ -102,37 +138,68 @@ fn checked(NewPeer { host: written, name }: NewPeer) -> Result<Peer, PeerRefused
     Ok(Peer { host, name })
 }
 
+/// Un nom annoncé vient d'un inconnu : il est coupé à la bonne longueur.
+fn named(BluetoothFound { address, name }: BluetoothFound) -> PeerFound {
+    let host = address.to_string();
+    let name = name.map(|name| name.chars().filter(|c| !c.is_control()).take(MAX_NAME).collect::<String>());
+    PeerFound { name: name.filter(|name| !name.trim().is_empty()).unwrap_or_else(|| host.clone()), model: None, host }
+}
+
 impl Hub {
     /// Les appareils d'une extension en marche, et ce qu'elle sait relier.
-    fn peers(&self, id: &ExtensionId) -> Result<(Local, watch::Sender<Peers>), PeerRefused> {
+    fn peers(&self, id: &ExtensionId) -> Result<(Kinship, watch::Sender<Peers>), PeerRefused> {
         if self.world().is_simulated() {
             return Err(PeerRefused::Simulated);
         }
-        let local = self.extensions.local(id).ok_or(PeerRefused::Stopped)?;
+        let kinship = self.extensions.kinship(id).ok_or(PeerRefused::Stopped)?;
         let list = lists(&self.extensions.peers).get(id).cloned().ok_or(PeerRefused::Stopped)?;
-        Ok((local, list))
+        Ok((kinship, list))
     }
 
     /// Prépare ce qu'une extension reçoit pour joindre ses appareils.
-    pub(crate) async fn acquaint(&self, manifest: &Manifest) -> Result<Option<PeersSetup>, StoreError> {
-        let (id, local) = (manifest.id(), manifest.permissions().local());
-        let Some(local) = local.filter(|_| !self.world().is_simulated()) else { return Ok(None) };
-        let identity = if local.identity() { Some(self.store().identity(id.clone()).await?) } else { None };
+    pub(crate) async fn acquaint(&self, id: &ExtensionId, kinship: &Kinship) -> Result<Option<Acquainted>, StoreError> {
+        if self.world().is_simulated() {
+            return Ok(None);
+        }
+        let identity = match kinship {
+            Kinship::Local(local) if local.identity() => Some(self.store().identity(id.clone()).await?),
+            _ => None,
+        };
         // Un ajout en cours ne doit pas se perdre.
         let _saving = self.saving.lock().await;
         let peers = self.store().peers(id.clone()).await?;
         let mut all = lists(&self.extensions.peers);
         let sender = all.entry(id.clone()).or_insert_with(|| watch::Sender::new(Peers::default()));
         sender.send_replace(peers);
-        Ok(Some(PeersSetup { list: sender.subscribe(), identity }))
+        let list = sender.subscribe();
+        Ok(Some(match kinship {
+            Kinship::Local(_) => Acquainted::Local(PeersSetup { list, identity }),
+            Kinship::Bluetooth(_) => Acquainted::Bluetooth(BluetoothSetup { air: self.extensions.air().clone(), list }),
+        }))
+    }
+
+    /// Les appareils Bluetooth de ce genre qu'un relais entend.
+    async fn nearby(&self, nearby: &Nearby) -> Result<Vec<BluetoothFound>, PeerRefused> {
+        let air = self.extensions.air();
+        if air.has_boards() { Ok(air.found(nearby, LISTEN).await) } else { Err(PeerRefused::NoRelay) }
     }
 
     /// Relie un appareil. Le même, ajouté deux fois, change seulement de nom.
     pub(crate) async fn add_peer(&self, id: &ExtensionId, peer: NewPeer) -> Result<Added, PeerRefused> {
-        let (local, list) = self.peers(id)?;
-        let peer = checked(peer)?;
-        if !peer_answers(&local, &peer.host).await {
-            return Err(PeerRefused::Unreachable);
+        let (kinship, list) = self.peers(id)?;
+        let mut peer = checked(peer)?;
+        match &kinship {
+            Kinship::Local(local) if !peer_answers(local, &peer.host).await => return Err(PeerRefused::Unreachable),
+            Kinship::Local(_) => {}
+            Kinship::Bluetooth(nearby) => {
+                let address: BluetoothAddress = peer.host.parse().map_err(|_| PeerRefused::InvalidAddress)?;
+                // Un appareil déjà joint ne s'annonce plus : il peut quand même changer de nom.
+                let known = list.borrow().values().any(|known| known.host == peer.host);
+                if !known && !self.nearby(nearby).await?.iter().any(|found| found.address == address) {
+                    return Err(PeerRefused::Unheard);
+                }
+                peer.host = address.to_string();
+            }
         }
         let _saving = self.saving.lock().await;
         let mut peers = BTreeMap::clone(&list.borrow());
@@ -159,8 +226,11 @@ impl Hub {
 
     /// Les appareils de ce genre qui se présentent sur le réseau de la maison.
     pub(crate) async fn find_peers(&self, id: &ExtensionId) -> Result<Vec<Found>, PeerRefused> {
-        let (local, list) = self.peers(id)?;
-        let found = peers_found(&local, SEARCH).await;
+        let (kinship, list) = self.peers(id)?;
+        let found = match &kinship {
+            Kinship::Local(local) => peers_found(local, SEARCH).await,
+            Kinship::Bluetooth(nearby) => self.nearby(nearby).await?.into_iter().map(named).collect(),
+        };
         let known = Peers::clone(&list.borrow());
         let added = |host: &str| known.values().any(|peer| peer.host.eq_ignore_ascii_case(host));
         let shown = |PeerFound { name, model, host }: PeerFound| Found { added: added(&host), name, model, host };

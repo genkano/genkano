@@ -1161,6 +1161,7 @@ dependencies = [
  "genkano-model",
  "serde",
  "serde_json",
+ "thiserror",
 ]
 
 [[package]]

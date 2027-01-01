@@ -5,6 +5,7 @@
 //! tombe, elle seule est relancée. Son interface est dans `wit/extension.wit`.
 
 mod account;
+mod bluetooth;
 mod cards;
 mod catalog;
 mod clock;
@@ -36,12 +37,14 @@ mod interface {
 }
 
 pub use account::{Account, Keeper, LinkError, LinkedAccount, Linking, Tokens};
+pub use bluetooth::{Bluetooth, BluetoothFound, BluetoothSetup, Nearby};
 pub use cards::{Card, CardId};
 pub use catalog::{Badge, INTERFACE, InvalidOffer, Offer, Shelves, Version, publish, shelves};
 pub use esphome::{
     ESPHOME_PORT, EsphomeBoard, EsphomeBoards, EsphomeError, EsphomeFound, EsphomeIdentity, EsphomeKey, InvalidKey,
     MAX_BOARDS, esphome_found, esphome_identity,
 };
+pub use genkano_esphome::bluetooth::BluetoothAddress;
 pub use kept::{Kept, compile};
 pub use linking::{LinkStep, LinkSteps, Linker};
 pub use live::{Call, Candidate, IceServer, Signal, WatchError};

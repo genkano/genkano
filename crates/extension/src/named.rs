@@ -20,8 +20,8 @@ use wasmtime::{Engine, Error, Result, Store, bail, format_err};
 use crate::catalog::{PACKAGE, readable};
 use crate::runtime::Guest;
 use crate::runtime::bindings::genkano::extension::{
-    account, automation, cards, clock, controls, esphome, history, home, host, live, matter, mqtt, network, peers,
-    provider, screens, sockets, tunnel, types,
+    account, automation, bluetooth, cards, clock, controls, esphome, history, home, host, live, matter, mqtt, network,
+    peers, provider, screens, sockets, tunnel, types,
 };
 
 /// Ce que l'hôte copie au plus pour un seul appel : une valeur nommée prend bien
@@ -103,6 +103,10 @@ fn find(interface: &str, function: &str) -> Option<Call> {
         ("network", "connect") => now(|guest, (url, headers)| network::Host::connect(guest, url, headers)),
         ("network", "send") => now(|guest, (connection, message)| network::Host::send(guest, connection, message)),
         ("network", "close") => now(|guest, (connection,)| network::Host::close(guest, connection)),
+        ("bluetooth", "open") => now(|guest, (peer,)| bluetooth::Host::open(guest, peer)),
+        ("bluetooth", "close") => now(|guest, (peer,)| bluetooth::Host::close(guest, peer)),
+        ("bluetooth", "read") => now(|guest, (peer, one)| bluetooth::Host::read(guest, peer, one)),
+        ("bluetooth", "write") => now(|guest, (peer, one, data)| bluetooth::Host::write(guest, peer, one, data)),
         ("peers", "open") => now(|guest, (line,)| peers::Host::open(guest, line)),
         ("peers", "send") => now(|guest, (line, data)| peers::Host::send(guest, line, data)),
         ("peers", "close") => now(|guest, (line,)| peers::Host::close(guest, line)),
@@ -419,7 +423,9 @@ mod tests {
     #[test]
     fn the_interface_only_grows() {
         let now = described(include_str!("../wit/extension.wit"));
-        for (version, text) in [("0.11", include_str!("../wit-past/0.11.wit"))] {
+        for (version, text) in
+            [("0.11", include_str!("../wit-past/0.11.wit")), ("0.12", include_str!("../wit-past/0.12.wit"))]
+        {
             let past = described(text);
             let same = |past: &BTreeMap<String, String>, now: &BTreeMap<String, String>| {
                 for (name, ty) in past {
