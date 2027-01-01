@@ -23,13 +23,13 @@ const NAME: &str = "maison.example.com";
 fn visit(door: &Path, method: &str, path: &str, cookie: &str, more: &str, body: &Value) -> (u16, String, String) {
     let mut stream = UnixStream::connect(door).unwrap();
     let body = body.to_string();
-    write!(
-        stream,
+    let request = format!(
         "{method} {path} HTTP/1.1\r\nhost: {NAME}\r\ncookie: {cookie}\r\ncf-connecting-ip: 203.0.113.4\r\n{more}\
          connection: close\r\ncontent-length: {}\r\n\r\n{body}",
         body.len()
-    )
-    .unwrap();
+    );
+    // D'un seul coup : un refus arrive sans attendre le corps, puis la porte se ferme.
+    stream.write_all(request.as_bytes()).unwrap();
     let mut response = String::new();
     stream.read_to_string(&mut response).unwrap();
     let (head, body) = response.split_once("\r\n\r\n").unwrap();

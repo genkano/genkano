@@ -13,14 +13,18 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  verifier:
-    name: Format, analyse et tests
+  analyser:
+    name: Format et analyse
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy --target wasm32-wasip2 && rustup default stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            extensions
       - run: cargo fmt --all --check
       - run: cargo fmt --check --manifest-path crates/extension/tests/guest/Cargo.toml
       - run: cargo fmt --check --manifest-path crates/extension/tests/robot/Cargo.toml
@@ -30,7 +34,20 @@ jobs:
         run: |
           cargo clippy --workspace --all-targets --locked --manifest-path extensions/Cargo.toml -- -D warnings
           cargo test --workspace --locked --manifest-path extensions/Cargo.toml
-      - run: sudo apt-get update && sudo apt-get install -y mosquitto
+
+  essayer:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal --target wasm32-wasip2 && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@0.9.155
+      # La liste des paquets de la machine suffit presque toujours : la relire prend parfois des minutes.
+      - run: sudo apt-get install -y mosquitto || { sudo apt-get update && sudo apt-get install -y mosquitto; }
       # Ubuntu interdit à Mosquitto de lire le réglage écrit par l'essai de charge.
       - run: sudo apparmor_parser -R /etc/apparmor.d/*mosquitto*
       - uses: actions/setup-node@v7
@@ -39,7 +56,11 @@ jobs:
           cache: npm
           cache-dependency-path: crates/matter/tests/maison/package-lock.json
       - run: npm ci --prefix crates/matter/tests/maison
-      - run: cargo test --workspace --locked -- --include-ignored
+      - run: cargo nextest run --workspace --locked --no-run
+      # L'essai de charge a sa propre machine, plus bas : ses mesures demandent d'être seul.
+      - run: cargo nextest run --workspace --locked --run-ignored all --no-fail-fast -E 'not binary(performance)'
+      # cargo-nextest ne lance pas les exemples de la documentation.
+      - run: cargo test --workspace --locked --doc
 
   magasin:
     name: Extensions du magasin
@@ -59,15 +80,26 @@ jobs:
         with:
           workspaces: |
             genkano
+            genkano/extensions
             extensions
-      - run: sudo apt-get update && sudo apt-get install -y mosquitto
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@0.9.155
+      - run: sudo apt-get install -y mosquitto || { sudo apt-get update && sudo apt-get install -y mosquitto; }
       - run: sudo apparmor_parser -R /etc/apparmor.d/*mosquitto*
       - run: cargo build --locked -p genkano-server
         working-directory: genkano
-      - run: cargo test -p genkano-house --locked -- --include-ignored
+      # Les extensions Bluetooth passent par l'extension livrée qui relie les appareils ESPHome.
+      - run: |
+          cargo build --locked --release --target wasm32-wasip2 -p esphome
+          mkdir "$RUNNER_TEMP/shipped"
+          cp target/wasm32-wasip2/release/esphome.wasm "$RUNNER_TEMP/shipped/"
+        working-directory: genkano/extensions
+      - run: cargo nextest run -p genkano-house --locked --run-ignored all --no-fail-fast
         working-directory: extensions
         env:
           GENKANO: ${{ github.workspace }}/genkano/target/debug/genkano
+          GENKANO_SHIPPED: ${{ runner.temp }}/shipped
 
   performance:
     name: Mémoire, démarrage et latence
@@ -77,22 +109,19 @@ jobs:
       - uses: actions/checkout@v7
       - run: rustup toolchain install stable --profile minimal --target wasm32-wasip2 && rustup default stable
       - uses: Swatinem/rust-cache@v2
-      - run: sudo apt-get update && sudo apt-get install -y mosquitto
+      - run: sudo apt-get install -y mosquitto || { sudo apt-get update && sudo apt-get install -y mosquitto; }
       - run: sudo apparmor_parser -R /etc/apparmor.d/*mosquitto*
       - run: cargo test --release --locked -p genkano-server --test performance -- --ignored --nocapture
 
   arm64:
     name: Compilation ARM64
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
-    env:
-      CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
     steps:
       - uses: actions/checkout@v7
-      - run: rustup toolchain install stable --profile minimal --target aarch64-unknown-linux-gnu && rustup default stable
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
       - uses: Swatinem/rust-cache@v2
-      - run: sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu
-      - run: cargo build --workspace --release --locked --target aarch64-unknown-linux-gnu
+      - run: cargo build --workspace --release --locked
 
   interface:
     name: Interface
