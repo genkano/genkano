@@ -542,8 +542,10 @@ pub struct Manifest {
     needs: Option<String>,
 }
 
+/// Ce que cette version ne connaît pas est laissé de côté : une extension plus récente
+/// ajoute ainsi à sa fiche sans exiger une mise à jour de Genkano. Ce qui donne un droit
+/// est dans `permissions`, où tout nom inconnu est refusé.
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct RawManifest {
     id: ExtensionId,
     name: String,
@@ -726,6 +728,15 @@ mod tests {
             let written = WRITTEN.replacen(right, wrong, 1);
             assert!(serde_json::from_str::<Manifest>(&written).is_err(), "{wrong}");
         }
+    }
+
+    #[test]
+    fn a_later_manifest_is_read_but_never_a_later_right() {
+        let known: Manifest = serde_json::from_str(WRITTEN).unwrap();
+        let later = WRITTEN.replacen(r#""permissions""#, r#""later":{"en":{}},"permissions""#, 1);
+        assert_eq!(serde_json::from_str::<Manifest>(&later).unwrap(), known);
+        let right = WRITTEN.replacen(r#""read""#, r#""later":true,"read""#, 1);
+        assert!(serde_json::from_str::<Manifest>(&right).is_err());
     }
 
     #[test]
