@@ -249,6 +249,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "genkano-wyze"
+version = "0.5.1"
+dependencies = [
+ "genkano-model",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "genkano-zigbee"
 version = "0.5.1"
 dependencies = [
@@ -731,6 +740,15 @@ dependencies = [
  "serde_json",
  "unicode-ident",
  "wasmparser",
+]
+
+[[package]]
+name = "wyze"
+version = "0.1.0"
+dependencies = [
+ "genkano-kit",
+ "genkano-model",
+ "genkano-wyze",
 ]
 
 [[package]]

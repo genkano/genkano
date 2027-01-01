@@ -47,7 +47,7 @@ pub use wit_bindgen;
 pub use bindings::genkano::extension::types::{
     Answer, Ask, Capability, Color, Command, Device, EsphomeLink, EsphomeMessage, Event, Exposure, Header, Heating,
     Linking, Message, Order, Pairing, Peer, PeerData, PeerLine, PeerOpened, Press, Removal, Renaming, RequestFailure,
-    Response, Room, Setting, State, StateChange, Tap, Visit, Wish,
+    Response, Room, Setting, State, StateChange, Tap, Viewing, Visit, Wish,
 };
 
 /// Le chemin que `convert.rs` attend, ici comme dans l'hôte.
@@ -141,6 +141,13 @@ pub mod peers {
 /// [`opened`](tunnel::opened) ou [`failed`](tunnel::failed).
 pub mod tunnel {
     pub use crate::bindings::genkano::extension::tunnel::{Failure, Route, failed, opened};
+}
+
+/// Les caméras montrées en direct, avec la permission `live`. Chaque demande arrive
+/// dans [`Event::Watched`](crate::Event::Watched), et attend [`opened`](live::opened)
+/// ou [`failed`](live::failed).
+pub mod live {
+    pub use crate::bindings::genkano::extension::live::{IceServer, Meeting, Refusal, failed, offer, opened};
 }
 
 /// Les automatisations de la maison, avec la permission `automation`. Les

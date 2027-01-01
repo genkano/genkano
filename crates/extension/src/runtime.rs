@@ -15,6 +15,7 @@ use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 use crate::catalog::fingerprint;
 use crate::esphome::{Connection as EsphomeConnection, MAX_SENT};
 use crate::kept::{self, Kept};
+use crate::live::{Meeting, Viewing, Viewings, WatchError};
 use crate::manifest::Local;
 use crate::matter::Connection as MatterConnection;
 use crate::mqtt::{Connection, Filter};
@@ -27,8 +28,8 @@ use crate::stream::Streams;
 use crate::tunnel::{Exposing, Exposings};
 use crate::{Account, Card, CardId, Grant, LinkedAccount, Manifest};
 use bindings::genkano::extension::{
-    account, automation, cards, clock, esphome, history, home, host, matter, mqtt, network, peers, provider, screens,
-    tunnel, types,
+    account, automation, cards, clock, esphome, history, home, host, live, matter, mqtt, network, peers, provider,
+    screens, tunnel, types,
 };
 
 pub(crate) mod bindings {
@@ -287,6 +288,11 @@ impl Runtime {
         Ok(Self { engine, linker: Arc::new(linker), pulse, client, tls, kept })
     }
 
+    /// De quoi chiffrer une connexion ouverte pour une extension.
+    pub(crate) fn tls(&self) -> Arc<rustls::ClientConfig> {
+        Arc::clone(&self.tls)
+    }
+
     /// Vérifie et compile une extension. Le travail peut prendre plusieurs
     /// secondes sur une petite machine : il se fait à côté du serveur.
     pub async fn load(&self, program: Vec<u8>) -> Result<Program, LoadError> {
@@ -351,6 +357,7 @@ impl Runtime {
             published: Budget::new(MAX_PUBLISHED),
             visits: Visits::default(),
             exposings: Exposings::default(),
+            viewings: Viewings::default(),
             told: Budget::new(MAX_TOLD),
         };
         let mut store = Store::new(&self.engine, guest);
@@ -460,6 +467,12 @@ impl Instance {
         self.handle(types::Event::Exposing(exposure)).await
     }
 
+    /// Transmet la demande d'une personne qui veut voir une caméra.
+    pub(crate) async fn watched(&mut self, viewing: Viewing) -> Result<(), Failure> {
+        let viewing = self.store.data_mut().viewings.open(viewing);
+        self.handle(types::Event::Watched(viewing)).await
+    }
+
     /// Transmet une nouvelle au moteur d'automatisations. La première contient
     /// toute la maison : elle peut prendre plus de temps.
     pub(crate) async fn news(&mut self, news: String) -> Result<(), Failure> {
@@ -533,6 +546,7 @@ pub(crate) struct Guest {
     published: Budget,
     visits: Visits,
     exposings: Exposings,
+    viewings: Viewings,
     told: Budget,
 }
 
@@ -824,6 +838,27 @@ impl tunnel::Host for Guest {
 
     fn failed(&mut self, exposure: u64, reason: tunnel::Failure) {
         self.exposings.answer(exposure, Err(reason.into()));
+    }
+}
+
+impl live::Host for Guest {
+    fn offer(&mut self, cameras: Vec<String>) -> Result<(), live::Refusal> {
+        if self.grant.permissions.live().is_empty() || !self.grant.permissions.provide() {
+            return Err(live::Refusal::NotAllowed);
+        }
+        self.provider.show(&cameras)
+    }
+
+    fn opened(&mut self, viewing: u64, meeting: live::Meeting) {
+        let meeting = Meeting::new(meeting, self.grant.permissions.live());
+        if let Err(WatchError::Refused(reason)) = &meeting {
+            tracing::warn!(extension = %self.label, reason, "image d'une caméra refusée");
+        }
+        self.viewings.answer(viewing, meeting);
+    }
+
+    fn failed(&mut self, viewing: u64, reason: String) {
+        self.viewings.answer(viewing, Err(WatchError::Refused(shortened(&reason))));
     }
 }
 

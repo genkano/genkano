@@ -1,12 +1,14 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use genkano_model::{Event, EventKind};
+use genkano_model::{DeviceId, Event, EventKind};
+use rustls::ClientConfig;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep, sleep_until, timeout};
 
 use crate::esphome::Connection as EsphomeConnection;
+use crate::live::{Call, VIEW_TIME, Viewing, WatchError};
 use crate::matter::Connection as MatterConnection;
 use crate::mqtt::Connection;
 use crate::peers::Connection as PeersConnection;
@@ -54,6 +56,7 @@ pub(crate) enum Incoming {
     },
     Visited(Visit),
     Exposing(Exposing),
+    Watched(Viewing),
     /// Ce qui ne concerne qu'elle.
     Direct(types::Event),
 }
@@ -85,6 +88,7 @@ pub struct Extension {
     courier: Courier,
     rules: Option<Arc<dyn Rules>>,
     health: watch::Receiver<Health>,
+    tls: Arc<ClientConfig>,
     task: JoinHandle<()>,
 }
 
@@ -109,6 +113,7 @@ impl Extension {
         // Un jeton donné à un service ne part jamais vers un autre.
         let account = account.filter(|account| grant.permissions.account().is_some_and(|asked| account.suits(asked)));
         let rules = rules.filter(|_| grant.permissions.automation());
+        let tls = runtime.tls();
         let (events, received) = mpsc::channel(BACKLOG);
         let (report, health) = watch::channel(Health::Starting);
         let courier = Courier { provider: Arc::clone(&provider), events };
@@ -127,7 +132,7 @@ impl Extension {
             rules: rules.clone(),
             report,
         };
-        Some(Self { grant, courier, rules, health, task: tokio::spawn(life.run(received)) })
+        Some(Self { grant, courier, rules, health, tls, task: tokio::spawn(life.run(received)) })
     }
 
     /// Transmet un évènement sans jamais attendre l'extension.
@@ -156,6 +161,12 @@ impl Extension {
     /// De quoi lui demander un tunnel, si elle en a le droit.
     pub fn exposer(&self) -> Option<Exposer> {
         self.grant.permissions.tunnel().then(|| Exposer(self.courier.events.clone()))
+    }
+
+    /// De quoi voir ses caméras, si elle en a le droit.
+    pub fn watcher(&self) -> Option<Watcher> {
+        let allowed = !self.grant.permissions.live().is_empty() && self.grant.permissions.provide();
+        allowed.then(|| Watcher { courier: self.courier.clone(), tls: Arc::clone(&self.tls) })
     }
 
     /// De quoi commander les appareils qu'elle apporte.
@@ -194,6 +205,27 @@ impl Exposer {
             Ok(answer) => answer.unwrap_or(Err(ExposureError::Stopped)),
             Err(_) => Err(ExposureError::Unreachable),
         }
+    }
+}
+
+/// Demande à une extension de montrer ses caméras.
+pub struct Watcher {
+    courier: Courier,
+    tls: Arc<ClientConfig>,
+}
+
+impl Watcher {
+    /// Ouvre la connexion où une caméra attend l'offre d'un navigateur.
+    pub async fn watch(self, device: &DeviceId) -> Result<Call, WatchError> {
+        let own = self.courier.provider.own(device).ok_or(WatchError::Stopped)?;
+        let (reply, answer) = oneshot::channel();
+        let asked = Incoming::Watched(Viewing { device: own, reply });
+        self.courier.events.try_send(asked).map_err(|_| WatchError::Stopped)?;
+        let meeting = match timeout(VIEW_TIME, answer).await {
+            Ok(answer) => answer.unwrap_or(Err(WatchError::Stopped))?,
+            Err(_) => return Err(WatchError::Unreachable),
+        };
+        meeting.join(self.tls).await
     }
 }
 
@@ -284,6 +316,7 @@ impl Life {
                     Some(Incoming::Tapped { card, button }) => instance.tapped(card, button).await?,
                     Some(Incoming::Visited(visit)) => instance.visited(visit).await?,
                     Some(Incoming::Exposing(exposing)) => instance.exposing(exposing).await?,
+                    Some(Incoming::Watched(viewing)) => instance.watched(viewing).await?,
                     Some(Incoming::Direct(event)) => instance.direct(event).await?,
                     None => return Ok(()),
                 },

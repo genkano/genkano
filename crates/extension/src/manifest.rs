@@ -228,6 +228,9 @@ pub struct Permissions {
     /// accords donnés aux autres extensions.
     #[serde(skip_serializing_if = "Option::is_none")]
     account: Option<Account>,
+    /// De même. Les serveurs où une caméra rencontre un navigateur.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    live: BTreeSet<Address>,
 }
 
 #[derive(Deserialize)]
@@ -259,6 +262,8 @@ struct RawPermissions {
     tunnel: bool,
     #[serde(default)]
     account: Option<Account>,
+    #[serde(default)]
+    live: BTreeSet<Address>,
 }
 
 impl TryFrom<RawPermissions> for Permissions {
@@ -279,8 +284,9 @@ impl TryFrom<RawPermissions> for Permissions {
             local,
             tunnel,
             account,
+            live,
         } = raw;
-        if network.len() > MAX_ADDRESSES {
+        if network.len() > MAX_ADDRESSES || live.len() > MAX_ADDRESSES {
             return Err(InvalidManifest::TooManyAddresses);
         }
         if mqtt.len() > MAX_FILTERS {
@@ -306,6 +312,7 @@ impl TryFrom<RawPermissions> for Permissions {
                 local,
                 tunnel,
                 account,
+                live,
             }),
         }
     }
@@ -402,6 +409,11 @@ impl Permissions {
         self.tunnel
     }
 
+    /// Les serveurs où ses caméras rencontrent un navigateur. Vide, elle n'en montre pas.
+    pub fn live(&self) -> &BTreeSet<Address> {
+        &self.live
+    }
+
     /// Le compte en ligne qu'une personne doit relier.
     pub fn account(&self) -> Option<&Account> {
         self.account.as_ref()
@@ -422,6 +434,7 @@ impl Permissions {
             && self.read.is_subset(&other.read)
             && self.control.is_subset(&other.control)
             && self.network.is_subset(&other.network)
+            && self.live.is_subset(&other.live)
     }
 }
 

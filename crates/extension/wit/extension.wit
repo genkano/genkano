@@ -328,6 +328,13 @@ interface types {
         secret: string,
     }
 
+    /// Une personne veut voir une caméra.
+    record viewing {
+        /// À répéter dans la réponse.
+        id: u64,
+        device: string,
+    }
+
     variant event {
         state-changed(state-change),
         /// Un appui sur le bouton d'un appareil visible.
@@ -364,6 +371,8 @@ interface types {
         /// Une nouvelle pour le moteur d'automatisations, en JSON.
         automation(string),
         exposing(exposure),
+        /// Attend `live.opened` ou `live.failed`.
+        watched(viewing),
     }
 }
 
@@ -612,6 +621,40 @@ interface tunnel {
     /// Le tunnel existe et le nom y mène.
     opened: func(exposure: u64, route: route);
     failed: func(exposure: u64, reason: failure);
+}
+
+/// Les caméras que l'extension montre en direct, avec la permission `live`. Elle dit
+/// seulement où rencontrer la caméra : Genkano y porte l'offre du navigateur et
+/// rapporte la réponse. L'image va ensuite de la caméra au navigateur par WebRTC, sans
+/// passer par l'extension ni par Genkano, et n'est gardée nulle part.
+interface live {
+    /// Un serveur STUN ou TURN, qui aide deux machines à se joindre.
+    record ice-server {
+        url: string,
+        /// Vide sans nom ni mot de passe.
+        username: string,
+        credential: string,
+    }
+
+    record meeting {
+        /// Une connexion « wss » au format d'Amazon Kinesis Video Streams, déjà
+        /// signée, chez une adresse de la permission.
+        url: string,
+        servers: list<ice-server>,
+    }
+
+    enum refusal {
+        /// La permission n'a pas été acceptée.
+        not-allowed,
+        /// Trop d'appareils.
+        too-many,
+    }
+
+    /// Ceux de ses appareils qui sont des caméras. Un appareil inconnu est ignoré.
+    offer: func(cameras: list<string>) -> result<_, refusal>;
+    opened: func(viewing: u64, meeting: meeting);
+    /// La raison est montrée à la personne, en français.
+    failed: func(viewing: u64, reason: string);
 }
 
 /// Les automatisations de la maison, avec la permission `automation`. Genkano
@@ -1034,6 +1077,7 @@ world extension {
     import history;
     import home;
     import host;
+    import live;
     import matter;
     import mqtt;
     import network;

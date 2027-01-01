@@ -10,7 +10,7 @@ use genkano_extension::{
     Account, Author, Broker, Card, CardId, Courier, Devices, EsphomeBoards, Exposer, Extension, ExtensionId, Failure,
     Gathered, Grant, Health, HistoryError, House, Kept, LinkedAccount, LoadError, Local, Manifest, MatterServer,
     Measure, Offer, Permissions, Program, Refusal, Rules, Runtime, Screen, SeenDevice, SeenRoom, Setup, Shelves, Used,
-    Version, Visitor,
+    Version, Visitor, Watcher,
 };
 use genkano_link::Update;
 use genkano_model::{Capability, Command, Device, DeviceId, DeviceStates, Event};
@@ -310,6 +310,13 @@ impl Extensions {
         let all = self.all();
         let (_, installed) = all.iter().find(|(id, _)| Source::from(*id) == *source)?;
         installed.running.as_ref()?.courier()
+    }
+
+    /// De quoi voir les caméras d'une extension en marche.
+    pub(crate) fn watcher(&self, source: &Source) -> Option<Watcher> {
+        let all = self.all();
+        let (_, installed) = all.iter().find(|(id, _)| Source::from(*id) == *source)?;
+        installed.running.as_ref()?.watcher()
     }
 
     /// Les appareils du réseau qu'une extension en marche sait relier.

@@ -571,7 +571,7 @@ fn stream(data: Value) -> Result<Stream, String> {
         return Err("la caméra est éteinte dans l'application Wyze".into());
     }
     let params = &camera["params"];
-    let url = params["signaling_url"].as_str().filter(|url| url.starts_with("wss://"));
+    let url = params["signaling_url"].as_str().filter(|url| !url.is_empty());
     let Some(url) = url else { return Err("Wyze ne donne pas l'image de ce modèle de caméra".into()) };
     // L'adresse est signée telle quelle, mais Wyze la code parfois deux fois.
     let url = url.replace("%25", "%");
