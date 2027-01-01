@@ -203,11 +203,12 @@ async fn live(stream: TcpStream, service: Shared) {
 /// change pas de longueur : des zéros comblent la différence.
 fn program(port: u16) -> Vec<u8> {
     let mut program = built("extensions/hilo", "hilo");
-    for host in ["api.hiloenergie.com", "platform.hiloenergie.com", "connexion.hiloenergie.com", "service.signalr.net"]
+    for host in
+        ["api.hiloenergie.com", "platform.hiloenergie.com", "connexion.hiloenergie.com", "device.hiloenergie.com"]
     {
         let from = format!("https://{host}");
         // Le service des connexions est un autre serveur, qui ne reçoit pas le jeton.
-        let end = format!("177.0.0.{}:{port}", if host.starts_with("service") { 2 } else { 1 });
+        let end = format!("177.0.0.{}:{port}", if host.starts_with("device") { 2 } else { 1 });
         let to = format!("http://{}{end}", "0".repeat(from.len() - 7 - end.len()));
         assert_eq!(from.len(), to.len());
         let mut found = 0;

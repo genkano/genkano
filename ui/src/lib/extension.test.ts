@@ -110,7 +110,7 @@ describe('permissions d’une extension', () => {
 			authorize: 'https://connexion.hiloenergie.com/a?b=c',
 			redirect: 'https://my.home-assistant.io/redirect/oauth',
 			api: ['https://api.hiloenergie.com'],
-			stream: 'https://service.signalr.net'
+			stream: 'https://device.hiloenergie.com'
 		};
 		const asked = (granted: Permissions) =>
 			rightsOf(
@@ -128,7 +128,7 @@ describe('permissions d’une extension', () => {
 			},
 			{
 				key: 'stream',
-				text: 'une connexion ouverte avec service.signalr.net et ses sous-domaines',
+				text: 'une connexion ouverte avec device.hiloenergie.com et ses sous-domaines',
 				fresh: false,
 				serious: false
 			}

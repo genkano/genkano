@@ -193,8 +193,8 @@ mod tests {
 
     #[test]
     fn addresses_keep_their_question() {
-        let url = "https://a.service.signalr.net/client/?hub=devicehub&x=1";
-        let asked = "https://a.service.signalr.net/client/negotiate?hub=devicehub&x=1&negotiateVersion=1";
+        let url = "https://device.hiloenergie.com/client/?hub=devicehub&x=1";
+        let asked = "https://device.hiloenergie.com/client/negotiate?hub=devicehub&x=1&negotiateVersion=1";
         assert_eq!(negotiation(url).unwrap(), asked);
         assert_eq!(connection(url, "a/b="), format!("{url}&id=a%2Fb%3D"));
         assert_eq!(negotiation("ftp://a"), None);

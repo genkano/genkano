@@ -974,7 +974,7 @@ mod tests {
             assert_eq!(calls(&out), [Call::Locations]);
             let out = controller.answered(Call::Locations, reply(json!([{"id": 7, "locationHiloId": "urn:7"}])), 0);
             assert_eq!(calls(&out), [Call::Negotiate]);
-            let url = "https://x.service.signalr.net/client/?hub=devicehub";
+            let url = "https://device.hiloenergie.com/client/?hub=devicehub";
             let out = controller.answered(Call::Negotiate, reply(json!({"url": url, "accessToken": "secret"})), 0);
             assert_eq!(calls(&out), [Call::Greet]);
             let out = controller.answered(Call::Greet, reply(json!({"connectionToken": "n1"})), 0);
