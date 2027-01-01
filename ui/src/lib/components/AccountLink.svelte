@@ -1,8 +1,8 @@
 <script lang="ts">
-	import { ask, request } from '#lib/api.ts';
+	import { ask, request, SERVICE_PATIENCE } from '#lib/api.ts';
 	import { t } from '#lib/i18n/index.ts';
 	import { said } from '#lib/i18n/phrases.ts';
-	import type { AccountState, OnlineAccount } from '#lib/model.ts';
+	import type { AccountState, OnlineAccount, SignInStep, Squares } from '#lib/model.ts';
 	import AccountScan from './AccountScan.svelte';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
@@ -27,29 +27,36 @@
 	let address = $state('');
 	/** Ce que la personne écrit, effacé dès que c'est envoyé. */
 	let written = $state<Record<string, string>>();
-	/** La personne relie le compte avec un code QR. */
-	let scanning = $state(false);
+	/** Le code QR à balayer avec l'application du service. */
+	let code = $state.raw<Squares>();
+	/** Ce que la personne remplit : un formulaire du service, ou les champs de l'extension. */
+	const questions = $derived(account.form ?? account.own);
 	let forgetting = $state(false);
 	let busy = $state(false);
 	let problem = $state<string | null>(null);
 
 	async function begin() {
-		if (account.tuya) {
-			problem = null;
-			scanning = true;
-			return;
-		}
-		if (account.form) {
-			problem = null;
-			written = Object.fromEntries(account.form.fields.map(({ id }) => [id, '']));
+		problem = null;
+		if (questions?.fields.length) {
+			written = Object.fromEntries(questions.fields.map(({ id }) => [id, '']));
 			return;
 		}
 		busy = true;
-		const begun = await ask<{ url: string }>(path, null);
-		busy = false;
 		address = '';
-		problem = 'problem' in begun ? begun.problem : null;
-		page = 'answer' in begun ? begun.answer.url : undefined;
+		problem = await advance(account.own ? { fields: {} } : null);
+		busy = false;
+	}
+
+	/** Demande au serveur la suite de la connexion. Rend le problème à montrer. */
+	async function advance(body: unknown) {
+		const begun = await ask<SignInStep>(path, body, SERVICE_PATIENCE);
+		if ('problem' in begun) return begun.problem;
+		const next = begun.answer;
+		written = undefined;
+		if (next?.way === 'page') page = next.url;
+		else if (next?.way === 'scan') code = next;
+		else await onchange();
+		return null;
 	}
 
 	async function finish() {
@@ -63,6 +70,7 @@
 	}
 
 	async function signIn() {
+		if (account.own) return advance({ fields: written });
 		const refused = await request('PUT', path, { fields: written });
 		if (refused) return refused;
 		written = undefined;
@@ -70,9 +78,17 @@
 		return null;
 	}
 
-	async function linked() {
-		scanning = false;
-		await onchange();
+	async function scanned(refused: string | null) {
+		code = undefined;
+		problem = refused;
+		if (!refused) await onchange();
+	}
+
+	async function cancel() {
+		const waiting = code !== undefined;
+		page = written = code = undefined;
+		// Un code déjà lu par un téléphone ne doit plus rien relier.
+		if (waiting) problem = await request('DELETE', `${path}/linking`);
 	}
 
 	async function forget() {
@@ -95,25 +111,28 @@
 		{/if}
 	</p>
 
-	{#if written && account.form}
+	{#if written && questions}
 		<!-- Des mots de passe et des clés : un agent IA ne les voit pas. -->
 		<div data-agent-hidden>
-			{#if account.form.help}
+			{#if questions.help}
 				<p>
-					<a href={account.form.help} target="_blank" rel="noreferrer">
-						{t('Obtenir une clé chez {service}', { service })}
+					<a href={questions.help} target="_blank" rel="noreferrer">
+						{account.form
+							? t('Obtenir une clé chez {service}', { service })
+							: t('Aide de {service}', { service })}
 					</a>
 				</p>
 			{/if}
 			<Form action={t('Relier le compte')} onsubmit={signIn}>
-				{#each account.form.fields as { id, label, secret } (id)}
+				{#each questions.fields as field (field.id)}
 					<Field
-						label={said(label)}
-						type={secret ? 'password' : 'text'}
+						label={said(field.label)}
+						hint={'hint' in field && field.hint ? said(field.hint) : undefined}
+						type={field.secret ? 'password' : 'text'}
 						autocomplete="off"
 						autocapitalize="none"
 						spellcheck="false"
-						bind:value={written[id]}
+						bind:value={written[field.id]}
 					/>
 				{/each}
 				<p>
@@ -124,12 +143,12 @@
 				</p>
 			</Form>
 		</div>
-	{:else if scanning}
+	{:else if code}
 		<!-- Le code QR ouvre le compte à Genkano : un agent IA ne le voit pas. -->
 		<div data-agent-hidden>
-			<AccountScan {path} onlinked={linked} />
+			<AccountScan {path} {code} text={account.own?.scan} onend={scanned} />
 		</div>
-	{:else if page && !account.form && !account.tuya}
+	{:else if page && 'redirect' in account}
 		<!-- L'adresse porte un code : un agent IA ne la voit pas. -->
 		<div data-agent-hidden>
 			<ol>
@@ -164,14 +183,8 @@
 	{#if problem}<p role="alert">{problem}</p>{/if}
 
 	<div class="buttons">
-		{#if page || written || scanning}
-			<Button
-				variant="outlined"
-				onclick={() => {
-					page = written = undefined;
-					scanning = false;
-				}}
-			>
+		{#if page || written || code}
+			<Button variant="outlined" onclick={cancel}>
 				{t('Annuler la connexion')}
 			</Button>
 		{:else if forgetting}

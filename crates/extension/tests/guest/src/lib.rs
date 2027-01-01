@@ -14,8 +14,8 @@ use genkano::extension::mqtt;
 use genkano::extension::network::{Method, Refusal, Request, fetch};
 use genkano::extension::peers;
 use genkano::extension::provider;
-use genkano::extension::sockets;
 use genkano::extension::screens::{self, Arrangement, Content, Figure, Page, Section};
+use genkano::extension::sockets;
 use genkano::extension::tunnel;
 use genkano::extension::types::{Capability, Command, Header, PeerLine, RequestFailure, State, Visit};
 
@@ -212,7 +212,13 @@ impl Guest for Trial {
             | Event::PeerData(_)
             | Event::Ordered(_)
             | Event::Asked(_)
-            | Event::Automation(_) => {}
+            | Event::Automation(_)
+            | Event::Linking(_)
+            | Event::LinkingStopped(_)
+            | Event::SocketOpened(_)
+            | Event::SocketData(_)
+            | Event::SocketClosed(_)
+            | Event::Watched(_) => {}
         }
     }
 }

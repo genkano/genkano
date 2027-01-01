@@ -630,7 +630,7 @@ export interface ScreenPage {
 export type OnlineAccount = {
 	service: string;
 	/** Les seules adresses qui reçoivent l'accès au compte. */
-	api: string[];
+	api?: string[];
 	/** Un serveur et ses sous-domaines, avec qui garder une connexion ouverte. */
 	stream?: string;
 } & (
@@ -639,12 +639,31 @@ export type OnlineAccount = {
 			authorize: string;
 			redirect: string;
 			form?: undefined;
-			tuya?: undefined;
+			own?: undefined;
 	  }
-	| { form: AccountForm; tuya?: undefined }
-	/** Un code QR à balayer avec l'application Smart Life ou Tuya Smart. */
-	| { tuya: { client: string; schema: string }; form?: undefined }
+	| { form: AccountForm; own?: undefined }
+	/** L'extension relie elle-même le compte. */
+	| { own: OwnSignIn; form?: undefined }
 );
+
+/** Ce qu'une extension montre pour relier elle-même un compte. */
+export interface OwnSignIn {
+	fields: {
+		id: string;
+		label: string;
+		/** Où le trouver. */
+		hint?: string;
+		/** Il ne se montre pas pendant qu'il s'écrit. */
+		secret: boolean;
+	}[];
+	/** La page du service qui aide à les remplir. */
+	help?: string;
+	/** Quoi faire du code QR. */
+	scan?: string;
+}
+
+/** Ce qu'il faut faire ensuite pour relier un compte. Rien : il est relié. */
+export type SignInStep = { way: 'page'; url: string } | ({ way: 'scan' } & Squares) | undefined;
 
 /** Ce que la personne écrit pour relier un compte sans page de connexion. */
 export interface AccountForm {

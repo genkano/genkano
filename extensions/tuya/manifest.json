@@ -3,6 +3,7 @@
   "name": "Tuya",
   "version": "0.1.0",
   "description": "Suit et commande les prises, lumières, volets, thermostats et détecteurs de ton compte Smart Life ou Tuya Smart, par Internet.",
+  "needs": "0.12",
   "permissions": {
     "provide": true,
     "network": [

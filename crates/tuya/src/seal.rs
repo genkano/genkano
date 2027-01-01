@@ -12,9 +12,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::Sha256;
 
+use crate::CLIENT;
 use crate::account::Request;
 use crate::controller::{self, Method};
-use crate::{API, CLIENT};
 
 const NONCE: usize = 12;
 
@@ -96,8 +96,7 @@ impl Seal {
 
     /// La demande chiffrée et signée, vers la région du compte.
     pub(crate) fn request(&self, session: &Session, asked: &controller::Request, now_ms: u64) -> Option<Request> {
-        let path = asked.url.strip_prefix(API)?;
-        let (path, query) = path.split_once('?').unwrap_or((path, ""));
+        let (path, query) = asked.path.split_once('?').unwrap_or((&asked.path, ""));
         // Rien dans ces valeurs n'a besoin d'être échappé.
         let query = query.split('&').filter_map(|pair| pair.split_once('='));
         let query: Map<_, _> = query.map(|(name, value)| (name.to_owned(), value.into())).collect();
@@ -160,7 +159,7 @@ mod tests {
         assert_eq!(format!("{session:?}"), "Session(…)");
         let asked = controller::Request {
             method: Method::Post,
-            url: format!("{API}/v1/appareils?homeId=77"),
+            path: "/v1/appareils?homeId=77".into(),
             body: b"{\"a\":1}".to_vec(),
         };
         let seal = Seal::new(&session.refresh).unwrap();

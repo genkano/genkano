@@ -67,7 +67,7 @@ Copier `window-heating`, l'ajouter aux `members` de `Cargo.toml`, puis changer t
 | --- | --- |
 | `read` | Les valeurs que l'extension peut lire et suivre |
 | `control` | Les réglages qu'elle peut changer |
-| `network` | Les serveurs qu'elle peut joindre, comme `https://api.example.com` |
+| `network` | Les serveurs qu'elle peut joindre, comme `https://api.example.com`. `https://*.example.com` désigne les sous-domaines, et `tls://mqtt.example.com:8883` une connexion ouverte par `sockets` |
 | `history` | Avec `true`, le passé des valeurs de `read`, sur deux ans. Seules la température, l'humidité et la consommation sont gardées |
 | `place` | L'endroit de la maison, arrondi à 0,1 degré |
 | `mqtt` | Les sujets du courtier MQTT qu'elle peut suivre et écrire, comme `zigbee2mqtt/#`, 10 au plus |
@@ -193,7 +193,36 @@ Un service sans page de connexion prend `form` à la place de `authorize`, `toke
 
 Genkano fait ces demandes lui-même, et ne garde que le jeton durable. Dans ses demandes vers les adresses `api`, l'extension écrit `{{access}}` là où va le jeton, dans un en-tête ou dans le corps, et `{{signature}}` dans l'en-tête qui porte la signature.
 
-Un compte Smart Life ou Tuya Smart prend `tuya` à la place, comme dans `extensions/tuya` : `{"client", "schema"}`, le programme que Tuya reconnaît, et une seule adresse dans `api`. La personne balaie un code QR. L'extension écrit ses demandes en clair vers cette adresse : Genkano les chiffre, les envoie au serveur de la région du compte, et rend la réponse déchiffrée. `network::connect` vers `/v1.0/m/life/ha/access/config` ouvre les messages du service, et `network::send` dit lesquels suivre : `{"homes": ["7"], "devices": [{"id": "abc", "points": true}]}`.
+### Relier le compte soi-même
+
+Quand le service demande autre chose, l'extension mène la connexion, avec `own` et sans `api`. `extensions/tuya` en est l'exemple :
+
+```json
+"account": {
+  "service": "Exemple",
+  "own": {
+    "fields": [{ "id": "email", "label": "Courriel" }, { "id": "password", "label": "Mot de passe", "secret": true }],
+    "scan": "Balaie ce code avec l'application."
+  }
+}
+```
+
+| Dans `own` | Effet |
+| --- | --- |
+| `fields` | Ce que la personne écrit d'abord, 6 champs au plus. `hint`, facultatif, dit où le trouver. Sans champ, la connexion commence aussitôt |
+| `help` | Facultatif : la page du service qui aide à les remplir |
+| `scan` | Facultatif : quoi faire du code QR, si l'extension en montre un |
+
+1. `Event::Linking` apporte un numéro et les champs remplis. Répondre en moins de 30 secondes avec `account::step` : `Stage::Scan` montre un code QR, `Stage::Failed` dit pourquoi cela échoue, `Stage::Done` finit.
+2. Garder la session avec `save` avant `Stage::Done` : l'extension redémarre aussitôt avec elle.
+3. `Event::LinkingStopped` dit que la personne a renoncé.
+4. Si le service ne veut plus du compte, `account::expired` le montre à la personne.
+
+Genkano efface la mémoire de l'extension quand la personne oublie le compte. Un mot de passe ne se garde pas, et rien de tout cela ne va dans le journal.
+
+Les appels passent par `network::fetch`, signés par l'extension. Pour un service qui parle autre chose que HTTP, `sockets::open` ouvre une connexion chiffrée, 2 au plus, vers une adresse `tls://nom:port` de `network`. Elle accepte un certificat à montrer et des autorités à ajouter, en DER. `genkano_link::mqtt` y parle MQTT.
+
+### Suivre le compte
 
 `account::state` dit si le compte manque, s'il est relié, ou si le service n'en veut plus. L'extension redémarre quand il change. Sans compte, offrir une liste vide. Avec un compte refusé, garder la liste et annoncer les appareils absents : la place qu'ils ont sur le plan ne bouge pas.
 
@@ -235,6 +264,7 @@ cargo run --release -p genkano-extension --bin sign-extension -- sign auteur.key
 - `start` a 10 secondes, chaque évènement 2 secondes. Pour attendre, `wake_in` envoie `Event::Timer` plus tard. Un nouvel appel remplace le précédent.
 - Une extension qui plante est relancée, et repart de `start`. `save` garde jusqu'à 64 Ko d'un démarrage à l'autre, `saved` les rend.
 - Elle a 32 Mo de mémoire, 60 commandes et 60 demandes réseau par minute. Elle n'a ni fichiers ni accès direct au réseau.
+- `save` écrit aussitôt sur le disque dix fois de suite, puis une fois toutes les 10 secondes : ne garder que ce qui doit survivre à un redémarrage.
 - `network::fetch` rend un numéro, et la réponse arrive plus tard dans `Event::Answered`.
 - Après un redémarrage, un appareil peut mettre un moment à annoncer ses valeurs : ne rien décider sans les connaître.
 - L'interface ne fait que grandir. Une extension compilée depuis la 0.11 marche dans les versions suivantes de Genkano sans être compilée de nouveau : ce qu'elle ne connaît pas ne lui est pas envoyé.
