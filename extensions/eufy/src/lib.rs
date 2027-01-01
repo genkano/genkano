@@ -6,12 +6,13 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use genkano_eufy::{Action, Door, Driver, Link, Lost, Output, Reply, Request};
+use genkano_eufy::{Action, Door, Driver, Link, Lost, Output, Reply, Request, Room, Touch};
 use genkano_kit::account::Stage;
+use genkano_kit::controls::{self, Control, Panel, Reading, Shape};
 use genkano_kit::provider::{self, Availability, Report};
 use genkano_kit::{
-    Answer, Event, Extension, Header, Order, RequestFailure, SignIn, SocketData, StateChange, account, cards,
-    extension, log, network, save, saved, sockets, wake_in,
+    Adjustment, Answer, ControlValue, Event, Extension, Header, Order, RequestFailure, SignIn, SocketData, StateChange,
+    account, cards, extension, log, network, save, saved, sockets, wake_in,
 };
 use genkano_model::DeviceId;
 
@@ -63,6 +64,12 @@ impl Extension for Eufy {
                 (Ok(device), Ok(command)) => self.driver.command(id, &device, command, now_ms),
                 _ => vec![Action::House(Output::Failed(id, "la commande est illisible".into()))],
             },
+            Event::Adjusted(Adjustment { id, device, control, value }) => {
+                match (DeviceId::new(device), touched(&control, value)) {
+                    (Ok(device), Some(touch)) => self.driver.adjust(id, &device, touch, now_ms),
+                    _ => vec![Action::House(Output::Adjusted(id, Err("ce réglage est inconnu".into())))],
+                }
+            }
             Event::Timer => self.driver.timer(now_ms),
             _ => return,
         };
@@ -144,9 +151,15 @@ fn asked(Request { url, headers, body }: Request) -> network::Request {
 }
 
 /// Montre où en est la liaison : sans cela, une panne ne se lirait que dans le journal.
-fn show(Link { state, trouble, devices }: Link) {
+fn show(Link { state, trouble, devices, rooms, map }: Link) {
     let state = cards::Line { important: trouble, ..cards::line("État", &state) };
-    let lines = vec![state, cards::line("Aspirateurs", &devices.to_string())];
+    let rooms = if rooms == 0 { "Pas encore reçues".into() } else { rooms.to_string() };
+    let lines = vec![
+        state,
+        cards::line("Aspirateurs", &devices.to_string()),
+        cards::line("Pièces", &rooms),
+        cards::line("Carte", if map { "Reçue" } else { "Pas encore reçue" }),
+    ];
     let card = cards::Card { id: "link".into(), title: "Liaison avec eufy".into(), lines, buttons: Vec::new() };
     if let Err(refusal) = cards::show(&[card]) {
         log::warning(&format!("carte refusée : {refusal:?}"));
@@ -170,10 +183,52 @@ fn tell(output: Output) {
         }
         Output::Sent(order, expected) => provider::sent(order, expected.into()),
         Output::Failed(order, reason) => provider::failed(order, &reason),
+        Output::Rooms(all) => {
+            let panels: Vec<_> = all.into_iter().map(|(device, rooms)| panel(device, rooms)).collect();
+            if let Err(refusal) = controls::offer(&panels) {
+                log::error(&format!("pièces refusées : {refusal:?}"));
+            }
+        }
+        Output::Chosen(device, room, chosen) => say(device, room_id(room), ControlValue::On(chosen)),
+        Output::Here(device, name) => {
+            say(device, HERE.into(), ControlValue::Text(name.unwrap_or_else(|| "Inconnue".into())));
+        }
+        Output::Adjusted(request, Ok(())) => controls::sent(request, &[], None),
+        Output::Adjusted(request, Err(reason)) => controls::failed(request, &reason),
         Output::Warning(warning) => log::warning(&warning),
         // Le compte s'en est déjà chargé.
         Output::Fetch(..) | Output::Renew | Output::Subscribe(_) | Output::Publish(..) | Output::Save => {}
     }
+}
+
+const HERE: &str = "here";
+const CLEAN: &str = "clean";
+const ROOM: &str = "room-";
+
+fn room_id(room: u32) -> String {
+    format!("{ROOM}{room}")
+}
+
+/// Ce que la personne change, d'après l'identifiant du réglage.
+fn touched(control: &str, value: Option<ControlValue>) -> Option<Touch> {
+    match value {
+        None if control == CLEAN => Some(Touch::Clean),
+        Some(ControlValue::On(chosen)) => Some(Touch::Room(control.strip_prefix(ROOM)?.parse().ok()?, chosen)),
+        _ => None,
+    }
+}
+
+/// Où il est, les pièces à choisir, puis de quoi les nettoyer.
+fn panel(device: DeviceId, rooms: Vec<Room>) -> Panel {
+    let control = |id: String, name: &str, shape| Control { id, name: name.into(), shape, confirm: None };
+    let mut all = vec![control(HERE.into(), "Pièce actuelle", Shape::Text)];
+    all.extend(rooms.iter().map(|Room { id, name }| control(room_id(*id), name, Shape::Switch)));
+    all.push(control(CLEAN.into(), "Nettoyer les pièces choisies", Shape::Button));
+    Panel { device: device.into(), controls: all }
+}
+
+fn say(device: DeviceId, control: String, value: ControlValue) {
+    controls::tell(&[Reading { device: device.into(), control, value: Some(value) }]);
 }
 
 fn now_ms() -> u64 {

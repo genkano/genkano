@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::account::APP;
+use crate::map::{self, Outline, Piece, Room, Rooms};
 use crate::robot::{Activity, BATTERY, CONTROL, Listed, Points, STATUS, activity, battery, order, read, refusal};
 use crate::{Account, Lost, Reply, Request};
 
@@ -20,9 +21,12 @@ const ASK_AGAIN_MS: u64 = 30_000;
 const SILENCES: u32 = 3;
 const MAX_ROBOTS: usize = 20;
 
+const REFUSED: &str = "l'aspirateur refuse la commande";
 const GONE: &str = "cet aspirateur n'est plus dans le compte eufy";
 const OFFLINE: &str = "eufy ne répond pas";
 const SILENT: &str = "l'aspirateur ne répond pas";
+/// L'hôte attend dix secondes la suite d'un réglage.
+const START_MS: u64 = 8_000;
 /// Valeurs différentes retenues d'un aspirateur, pour dire ce qu'il envoie.
 const MAX_SEEN: usize = 12;
 
@@ -54,6 +58,14 @@ pub enum Output {
     Sent(u64, State),
     /// La commande n'est pas partie, ou l'aspirateur l'a refusée.
     Failed(u64, String),
+    /// Les pièces de tous les aspirateurs qui en ont, à la place des précédentes.
+    Rooms(Vec<(DeviceId, Vec<Room>)>),
+    /// Cette pièce est choisie pour le prochain nettoyage, ou ne l'est plus.
+    Chosen(DeviceId, u32, bool),
+    /// La pièce où l'aspirateur se trouve, si elle est connue.
+    Here(DeviceId, Option<String>),
+    /// La demande faite par un réglage a réussi, ou pourquoi elle a échoué.
+    Adjusted(u64, Result<(), String>),
     /// Ce que rend [`Controller::saved`] a changé.
     Save,
     /// À écrire dans le journal.
@@ -69,6 +81,10 @@ pub struct Link {
     pub trouble: bool,
     /// Combien d'aspirateurs la maison reçoit.
     pub devices: usize,
+    /// Combien de leurs pièces sont connues.
+    pub rooms: usize,
+    /// La carte d'un aspirateur est arrivée.
+    pub map: bool,
 }
 
 struct Known {
@@ -86,6 +102,25 @@ struct Known {
     unreadable: bool,
     /// La dernière commande partie, avec son numéro chez l'aspirateur.
     ordered: Option<(u32, u64)>,
+    rooms: Option<Rooms>,
+    /// Les pièces choisies, dans l'ordre où elles sont montrées.
+    chosen: BTreeSet<u32>,
+    outline: Option<Outline>,
+    place: Option<(i64, i64)>,
+    /// La pièce dite à la maison.
+    here: Option<Option<u32>>,
+    /// Le nettoyage de pièces qui attend une réponse : son numéro chez l'aspirateur, celui
+    /// de la demande, et jusqu'à quand attendre.
+    starting: Option<(u32, u64, u64)>,
+}
+
+/// Ce que la personne touche dans les réglages d'un aspirateur.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Touch {
+    /// Choisir cette pièce, ou non.
+    Room(u32, bool),
+    /// Nettoyer les pièces choisies.
+    Clean,
 }
 
 impl Known {
@@ -101,7 +136,20 @@ impl Known {
             seen: BTreeSet::new(),
             unreadable: false,
             ordered: None,
+            rooms: None,
+            chosen: BTreeSet::new(),
+            outline: None,
+            place: None,
+            here: None,
+            starting: None,
         }
+    }
+
+    /// Les sujets à suivre : ses réponses, puis sa carte.
+    fn follow(&self, maps: bool) -> Vec<Output> {
+        let answers = self.topic("res");
+        let map = maps.then(|| answers.replacen("cmd/", "biz/", 1));
+        [Some(answers), map].into_iter().flatten().map(Output::Subscribe).collect()
     }
 
     fn topic(&self, end: &str) -> String {
@@ -123,7 +171,12 @@ impl Known {
         if let Some(number) = points.get(CONTROL).and_then(refusal)
             && let Some((_, order)) = self.ordered.take_if(|(known, _)| *known == number)
         {
-            out.push(Output::Failed(order, "l'aspirateur refuse la commande".into()));
+            out.push(Output::Failed(order, REFUSED.into()));
+        }
+        if let Some(number) = points.get(CONTROL).and_then(refusal)
+            && let Some((_, request, _)) = self.starting.take_if(|(known, ..)| *known == number)
+        {
+            out.push(Output::Adjusted(request, Err(REFUSED.into())));
         }
         if let Some(value) = points.get(STATUS) {
             match activity(value, self.activity) {
@@ -132,6 +185,14 @@ impl Known {
                     self.unreadable = false;
                     // Redite même sans changement : elle confirme peut-être une commande.
                     out.push(Output::State(id.clone(), State::Vacuum(activity.vacuum)));
+                    if activity.vacuum == Vacuum::Cleaning
+                        && let Some((_, request, _)) = self.starting.take()
+                    {
+                        out.push(Output::Adjusted(request, Ok(())));
+                        // Le choix a servi.
+                        let served = std::mem::take(&mut self.chosen);
+                        out.extend(served.into_iter().map(|room| Output::Chosen(id.clone(), room, false)));
+                    }
                 }
                 None => {
                     // Redit à chaque message, il remplirait le journal.
@@ -152,6 +213,42 @@ impl Known {
 }
 
 impl Known {
+    /// Retient les pièces. Rend vrai si elles changent.
+    fn learn(&mut self, rooms: Rooms) -> bool {
+        let changed = self.rooms.as_ref() != Some(&rooms);
+        if changed {
+            self.chosen.retain(|id| rooms.name(*id).is_some());
+            self.rooms = Some(rooms);
+        }
+        changed
+    }
+
+    fn take(&mut self, piece: Piece) -> bool {
+        match piece {
+            Piece::Rooms(rooms) => return self.learn(rooms),
+            Piece::Outline(outline) => self.outline = Some(outline),
+            Piece::Position(place) => self.place = Some(place),
+        }
+        false
+    }
+
+    /// Dit à la maison la pièce où il se trouve, si elle change.
+    fn locate(&mut self, out: &mut Vec<Output>) {
+        let (Some(rooms), Some(id)) = (&self.rooms, self.listed.id()) else { return };
+        let here = match (&self.outline, self.place) {
+            (Some(outline), Some(place)) => outline.room(place, rooms),
+            _ => None,
+        };
+        if self.here != Some(here) {
+            self.here = Some(here);
+            out.push(Output::Here(id, here.and_then(|here| rooms.name(here)).map(str::to_owned)));
+        }
+    }
+
+    fn cleans(&self) -> bool {
+        self.activity.is_some_and(|activity| activity.vacuum == Vacuum::Cleaning)
+    }
+
     /// Pourquoi la maison ne sait pas ce que fait cet aspirateur.
     fn missing(&self) -> Option<String> {
         if self.activity.is_some() {
@@ -172,6 +269,8 @@ impl Known {
 #[derive(Serialize, Deserialize)]
 struct Memory {
     devices: Vec<Listed>,
+    #[serde(default)]
+    rooms: BTreeMap<String, Rooms>,
 }
 
 /// Suit les aspirateurs d'un compte eufy.
@@ -194,13 +293,22 @@ pub struct Controller {
     others: Vec<String>,
     linked: Option<Link>,
     sequence: u32,
+    /// Suit aussi la carte. Si le courtier coupe avant tout message, il n'en veut peut-être pas :
+    /// la connexion suivante s'en passe.
+    maps: bool,
+    /// Un message est arrivé depuis la connexion.
+    heard: bool,
 }
 
 impl Controller {
     /// Reprend les aspirateurs déjà connus de ce compte.
     pub fn new(account: Account, saved: &[u8]) -> Self {
-        let devices = serde_json::from_slice(saved).map_or_else(|_| Vec::new(), |Memory { devices }| devices);
-        let known = |listed: Listed| (listed.serial.clone(), Known::new(listed));
+        let (devices, mut rooms) = serde_json::from_slice(saved)
+            .map_or_else(|_| Default::default(), |Memory { devices, rooms }| (devices, rooms));
+        let known = |listed: Listed| {
+            let rooms = rooms.remove(&listed.serial);
+            (listed.serial.clone(), Known { rooms, ..Known::new(listed) })
+        };
         Self {
             account,
             client: None,
@@ -216,13 +324,16 @@ impl Controller {
             others: Vec::new(),
             linked: None,
             sequence: 0,
+            maps: true,
+            heard: false,
         }
     }
 
     /// Ce qui doit survivre à un redémarrage. Le compte se garde à part, en secret.
     pub fn saved(&self) -> Vec<u8> {
         let devices = self.devices.values().map(|known| known.listed.clone()).collect();
-        serde_json::to_vec(&Memory { devices }).unwrap_or_default()
+        let rooms = self.devices.iter().filter_map(|(serial, known)| Some((serial.clone(), known.rooms.clone()?)));
+        serde_json::to_vec(&Memory { devices, rooms: rooms.collect() }).unwrap_or_default()
     }
 
     /// Le compte suivi.
@@ -234,6 +345,7 @@ impl Controller {
     pub fn start(&mut self, now_ms: u64) -> Vec<Output> {
         let mut out = Vec::new();
         self.offer(&mut out);
+        self.show(&mut out);
         self.advance(now_ms, &mut out);
         out
     }
@@ -260,7 +372,8 @@ impl Controller {
     pub fn connected(&mut self, client: String, now_ms: u64) -> Vec<Output> {
         self.client = Some(client);
         self.broker = None;
-        let mut out: Vec<_> = self.devices.values().map(|known| Output::Subscribe(known.topic("res"))).collect();
+        self.heard = false;
+        let mut out: Vec<_> = self.devices.values().flat_map(|known| known.follow(self.maps)).collect();
         for known in self.devices.values_mut() {
             (known.ask_ms, known.silences) = (now_ms, 0);
         }
@@ -270,13 +383,18 @@ impl Controller {
 
     /// Le courtier ne répond plus, ou pas, et pourquoi.
     pub fn disconnected(&mut self, reason: &'static str) -> Vec<Output> {
-        self.client = None;
+        if self.client.take().is_some() && !self.heard {
+            self.maps = !self.maps;
+        }
         let mut out = Vec::new();
         if self.broker.replace(reason) != Some(reason) {
             out.push(Output::Warning(reason.into()));
         }
         for known in self.devices.values_mut() {
             known.ordered = None;
+            if let Some((_, request, _)) = known.starting.take() {
+                out.push(Output::Adjusted(request, Err(OFFLINE.into())));
+            }
             known.available(false, &mut out);
         }
         out
@@ -303,11 +421,50 @@ impl Controller {
             return failed("l'aspirateur est à sa base");
         }
         self.sequence = self.sequence.wrapping_add(1);
-        let sequence = u32::try_from(now_ms / 1000 % 1_000_000_000).unwrap_or_default().wrapping_add(self.sequence);
+        let sequence = signature(self.sequence, now_ms);
         known.ordered = Some((sequence, number));
         let started = known.activity.is_some_and(|activity| activity.started);
         let data = json!({CONTROL: order(asked, started, sequence)});
         vec![sent, message(known, client, &self.account, 2, &data, self.sequence, now_ms)]
+    }
+
+    /// La personne touche un réglage de l'aspirateur.
+    pub fn adjust(&mut self, request: u64, device: &DeviceId, touch: Touch, now_ms: u64) -> Vec<Output> {
+        let failed = |reason: &str| vec![Output::Adjusted(request, Err(reason.into()))];
+        let Some(known) = self.devices.get_mut(device.as_str()) else { return failed(GONE) };
+        let Some(rooms) = &known.rooms else { return failed("les pièces ne sont pas encore connues") };
+        let Touch::Room(room, chosen) = touch else { return self.clean(request, device, now_ms) };
+        if rooms.name(room).is_none() {
+            return failed("cette pièce n'est plus sur la carte");
+        }
+        if chosen {
+            known.chosen.insert(room);
+        } else {
+            known.chosen.remove(&room);
+        }
+        vec![Output::Adjusted(request, Ok(())), Output::Chosen(device.clone(), room, chosen)]
+    }
+
+    fn clean(&mut self, request: u64, device: &DeviceId, now_ms: u64) -> Vec<Output> {
+        let failed = |reason: &str| vec![Output::Adjusted(request, Err(reason.into()))];
+        let Some(known) = self.devices.get_mut(device.as_str()) else { return failed(GONE) };
+        let Some(client) = &self.client else { return failed(OFFLINE) };
+        if known.available == Some(false) {
+            return failed(SILENT);
+        }
+        if known.cleans() || known.starting.is_some() {
+            return failed("l'aspirateur nettoie déjà");
+        }
+        let Some(rooms) = &known.rooms else { return failed(GONE) };
+        let chosen: Vec<_> = rooms.all.iter().map(|room| room.id).filter(|id| known.chosen.contains(id)).collect();
+        if chosen.is_empty() {
+            return failed("aucune pièce n'est choisie");
+        }
+        self.sequence = self.sequence.wrapping_add(1);
+        let sequence = signature(self.sequence, now_ms);
+        let data = json!({CONTROL: map::order(rooms.map, &chosen, sequence)});
+        known.starting = Some((sequence, request, now_ms.saturating_add(START_MS)));
+        vec![message(known, client, &self.account, 2, &data, self.sequence, now_ms)]
     }
 
     /// Un message du courtier.
@@ -315,6 +472,18 @@ impl Controller {
         let mut out = Vec::new();
         let serial = topic.split('/').nth(3).unwrap_or_default();
         let Some(known) = self.devices.get_mut(serial) else { return out };
+        self.heard = true;
+        if topic.starts_with("biz/") {
+            let Some(piece) = map::piece(payload) else { return out };
+            let learned = known.take(piece);
+            if learned {
+                out.push(Output::Save);
+                self.show(&mut out);
+            } else {
+                known.locate(&mut out);
+            }
+            return out;
+        }
         let Some(points) = serde_json::from_slice(payload).ok().and_then(|whole| points(whole, 0)) else {
             out.push(Output::Warning("message d'un aspirateur illisible".into()));
             return out;
@@ -328,8 +497,34 @@ impl Controller {
         }
         known.ask_ms = now_ms.saturating_add(ASK_MS);
         known.available(true, &mut out);
+        let before = known.cleans();
         known.told(&points, &mut out);
+        // Un nettoyage commence : sa position devient utile.
+        if known.cleans() && !before && self.maps {
+            known.ask_ms = now_ms;
+        }
+        if points.get(map::ROOMS).and_then(map::table).is_some_and(|rooms| known.learn(rooms)) {
+            out.push(Output::Save);
+            self.show(&mut out);
+        }
         out
+    }
+
+    /// Montre les pièces de tous les aspirateurs, puis ce qui en est connu.
+    fn show(&mut self, out: &mut Vec<Output>) {
+        let with = |known: &Known| Some((known.listed.id()?, known.rooms.as_ref()?.all.clone()));
+        let all: Vec<_> = self.devices.values().filter_map(with).collect();
+        if all.is_empty() {
+            return;
+        }
+        out.push(Output::Rooms(all.clone()));
+        for ((id, rooms), known) in all.into_iter().zip(self.devices.values_mut().filter(|known| known.rooms.is_some()))
+        {
+            let chosen = |room: Room| Output::Chosen(id.clone(), room.id, known.chosen.contains(&room.id));
+            out.extend(rooms.into_iter().map(chosen));
+            known.here = None;
+            known.locate(out);
+        }
     }
 
     /// Du temps a passé.
@@ -343,13 +538,19 @@ impl Controller {
     pub fn wake_ms(&self) -> Option<u64> {
         let list = (!self.listing && !self.expired).then_some(self.list_ms);
         let asks = self.devices.values().filter(|_| self.client.is_some()).map(|known| known.ask_ms);
-        list.into_iter().chain(asks).min()
+        let starts = self.devices.values().filter_map(|known| known.starting.map(|(.., until_ms)| until_ms));
+        list.into_iter().chain(asks).chain(starts).min()
     }
 
     fn advance(&mut self, now_ms: u64, out: &mut Vec<Output>) {
         if !self.listing && !self.expired && now_ms >= self.list_ms {
             self.listing = true;
             out.push(Output::Fetch(Call::List, self.account.list()));
+        }
+        for known in self.devices.values_mut() {
+            if let Some((_, request, _)) = known.starting.take_if(|(.., until_ms)| now_ms >= *until_ms) {
+                out.push(Output::Adjusted(request, Err("l'aspirateur n'a pas confirmé le nettoyage".into())));
+            }
         }
         let Some(client) = &self.client else { return };
         for known in self.devices.values_mut().filter(|known| now_ms >= known.ask_ms) {
@@ -361,6 +562,13 @@ impl Controller {
             known.silences += 1;
             self.sequence = self.sequence.wrapping_add(1);
             out.push(message(known, client, &self.account, 3, &json!({}), self.sequence, now_ms));
+            if self.maps && (known.cleans() || known.rooms.is_none() || known.outline.is_none()) {
+                for value in map::watch(now_ms) {
+                    self.sequence = self.sequence.wrapping_add(1);
+                    let data = json!({STATUS: value});
+                    out.push(message(known, client, &self.account, 2, &data, self.sequence, now_ms));
+                }
+            }
         }
     }
 
@@ -397,7 +605,7 @@ impl Controller {
             self.others = others;
         }
         let mut before = std::mem::take(&mut self.devices);
-        let mut told = Vec::new();
+        let (mut told, mut learned) = (Vec::new(), false);
         for (listed, points) in found.into_iter().take(MAX_ROBOTS) {
             let known = before.remove(&listed.serial);
             let new = known.is_none();
@@ -406,7 +614,7 @@ impl Controller {
             if new {
                 known.ask_ms = now_ms;
                 if self.client.is_some() {
-                    told.push(Output::Subscribe(known.topic("res")));
+                    told.extend(known.follow(self.maps));
                 }
             }
             // Le courtier sait mieux que la liste ce que l'aspirateur fait.
@@ -416,10 +624,14 @@ impl Controller {
             if self.broker.is_some() {
                 known.available(false, &mut told);
             }
+            if let Some(rooms) = points.get(map::ROOMS).and_then(map::table) {
+                learned |= known.learn(rooms);
+            }
             self.devices.insert(known.listed.serial.clone(), known);
         }
-        if self.offer(&mut out) {
+        if self.offer(&mut out) | learned {
             out.push(Output::Save);
+            self.show(&mut out);
         }
         out.extend(told);
         self.advance(now_ms, &mut out);
@@ -463,10 +675,22 @@ impl Controller {
         } else {
             ("Relié", false)
         };
-        let link = Link { state: state.into(), trouble, devices: self.devices.len() };
+        let rooms = self.devices.values().filter_map(|known| known.rooms.as_ref());
+        let link = Link {
+            state: state.into(),
+            trouble,
+            devices: self.devices.len(),
+            rooms: rooms.map(|rooms| rooms.all.len()).sum(),
+            map: self.devices.values().any(|known| known.outline.is_some()),
+        };
         let changed = self.linked.as_ref() != Some(&link);
         changed.then(|| self.linked.insert(link).clone())
     }
+}
+
+/// Le numéro d'une commande, différent même après un redémarrage.
+fn signature(sequence: u32, now_ms: u64) -> u32 {
+    u32::try_from(now_ms / 1000 % 1_000_000_000).unwrap_or_default().wrapping_add(sequence)
 }
 
 /// Un message pour un aspirateur : `protocol` vaut 2 pour commander, 3 pour tout lire.
@@ -581,6 +805,69 @@ mod tests {
     }
 
     #[test]
+    fn chosen_rooms_are_cleaned_once() {
+        let mut controller = ready();
+        let out = controller.message(TOPIC, &told(&json!({"165": map::tests::given()})), 2);
+        let kitchen = Room { id: 3, name: "Cuisine".into() };
+        let bedroom = Room { id: 5, name: "Chambre 2".into() };
+        assert_eq!(out[..2], [Output::Save, Output::Rooms(vec![(id(), vec![kitchen, bedroom])])]);
+        assert_eq!(out[4], Output::Here(id(), None));
+        assert_eq!(controller.link().unwrap().rooms, 2);
+
+        assert!(matches!(&controller.adjust(1, &id(), Touch::Clean, 2)[..], [Output::Adjusted(1, Err(_))]));
+        let out = controller.adjust(2, &id(), Touch::Room(5, true), 2);
+        assert_eq!(out, [Output::Adjusted(2, Ok(())), Output::Chosen(id(), 5, true)]);
+        assert!(matches!(&controller.adjust(3, &id(), Touch::Room(9, true), 2)[..], [Output::Adjusted(3, Err(_))]));
+        let asked = sent(&controller.adjust(4, &id(), Touch::Clean, 1000));
+        assert_eq!(asked["data"]["152"], map::order(8, &[5], controller.devices["AAA"].starting.unwrap().0));
+        let out = controller.message(TOPIC, &told(&json!({"153": status(5, Some((6, 0)))})), 2000);
+        let clean = Output::State(id(), State::Vacuum(Vacuum::Cleaning));
+        assert_eq!(out, [clean, Output::Adjusted(4, Ok(())), Output::Chosen(id(), 5, false)]);
+        assert!(matches!(&controller.adjust(5, &id(), Touch::Clean, 2000)[..], [Output::Adjusted(5, Err(_))]));
+
+        // Les pièces survivent à un redémarrage.
+        let mut again = Controller::new(account(), &controller.saved());
+        assert!(again.start(0).iter().any(|output| matches!(output, Output::Rooms(all) if all[0].1.len() == 2)));
+    }
+
+    #[test]
+    fn a_silent_start_fails() {
+        let mut controller = ready();
+        controller.message(TOPIC, &told(&json!({"165": map::tests::given()})), 2);
+        controller.adjust(1, &id(), Touch::Room(3, true), 2);
+        controller.adjust(2, &id(), Touch::Clean, 2);
+        assert_eq!(controller.wake_ms(), Some(2 + START_MS));
+        assert!(matches!(&controller.timer(2 + START_MS)[..], [Output::Adjusted(2, Err(_))]));
+        controller.adjust(3, &id(), Touch::Clean, 2);
+        let out = controller.disconnected("coupé");
+        assert!(out.iter().any(|output| matches!(output, Output::Adjusted(3, Err(_)))), "{out:?}");
+    }
+
+    #[test]
+    fn a_robot_is_followed_from_room_to_room() {
+        const MAP: &str = "biz/eufy_home/T2351/AAA/res";
+        let mut controller = ready();
+        controller.message(TOPIC, &told(&json!({"165": map::tests::given()})), 2);
+        assert!(controller.message(MAP, &map::tests::at(-100, -50), 3).is_empty());
+        let here = |name: &str| [Output::Here(id(), Some(name.into()))];
+        assert_eq!(controller.message(MAP, &map::tests::plan(), 3), here("Cuisine"));
+        assert!(controller.message(MAP, &map::tests::at(-60, -50), 3).is_empty());
+        assert_eq!(controller.message(MAP, &map::tests::at(-90, 10), 3), here("Chambre 2"));
+        assert!(controller.message(MAP, b"abc", 3).is_empty());
+        assert!(controller.link().unwrap().map);
+    }
+
+    #[test]
+    fn a_broker_that_refuses_the_map_is_joined_without_it() {
+        let mut controller = ready();
+        let follows = |out: Vec<Output>| out.iter().filter(|one| matches!(one, Output::Subscribe(_))).count();
+        controller.disconnected("coupé");
+        assert_eq!(follows(controller.connected("nom".into(), 5)), 2);
+        controller.disconnected("coupé");
+        assert_eq!(follows(controller.connected("nom".into(), 6)), 1);
+    }
+
+    #[test]
     fn an_order_starts_then_resumes() {
         let mut controller = ready();
         let clean = Command::SetVacuum(VacuumOrder::Clean);
@@ -589,13 +876,13 @@ mod tests {
         let first = sent(&out);
         assert_eq!(
             (&first["protocol"], &first["data"]["152"]),
-            (&2.into(), &order(VacuumOrder::Clean, false, 3).into())
+            (&2.into(), &order(VacuumOrder::Clean, false, 5).into())
         );
         controller.message(TOPIC, &told(&json!({"153": status(5, Some((6, 0)))})), 2000);
         let out = controller.message(TOPIC, &told(&json!({"153": status(0, None)})), 3000);
         assert_eq!(out, [Output::State(id(), State::Vacuum(Vacuum::Paused))]);
         let again = sent(&controller.command(2, &id(), clean, 1000));
-        assert_eq!(again["data"]["152"], order(VacuumOrder::Clean, true, 4));
+        assert_eq!(again["data"]["152"], order(VacuumOrder::Clean, true, 6));
     }
 
     #[test]
@@ -671,8 +958,8 @@ mod tests {
     fn a_refused_order_fails() {
         let mut controller = ready();
         controller.command(7, &id(), Command::SetVacuum(VacuumOrder::Clean), 1000);
-        // Refus de la première commande : méthode 0, numéro 3, résultat 1.
-        let refused = json!({"152": "BBADGAE="});
+        // Refus de la première commande : méthode 0, numéro 5, résultat 1.
+        let refused = json!({"152": "BBAFGAE="});
         assert_eq!(
             controller.message(TOPIC, &told(&refused), 0),
             [Output::Failed(7, "l'aspirateur refuse la commande".into())]

@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::account::pem;
+use crate::controller::Touch;
 use crate::{Account, Broker, Call, Controller, Link, Login, Lost, Output, Reply, Request, Step};
 
 const ALIVE_S: u16 = 60;
@@ -326,6 +327,13 @@ impl Driver {
         out
     }
 
+    /// La personne touche un réglage.
+    pub fn adjust(&mut self, request: u64, device: &DeviceId, touch: Touch, now_ms: u64) -> Vec<Action> {
+        let mut out = Vec::new();
+        self.with(&mut out, |controller| controller.adjust(request, device, touch, now_ms));
+        out
+    }
+
     /// Du temps a passé.
     pub fn timer(&mut self, now_ms: u64) -> Vec<Action> {
         let mut out = Vec::new();
@@ -413,11 +421,9 @@ mod tests {
         assert_eq!((door.host.as_str(), door.port, door.certificates.len()), ("aiot-mqtt-us.anker.com", 8883, 2));
         driver.answered(fetched(&out), reply(&list()), 1);
         let out = open(&mut driver, 2);
-        // Un abonnement, puis une question.
-        assert!(
-            matches!(&out[..], [Action::Send(follow), Action::Send(ask)] if follow[0] == 0x82 && ask[0] == 0x32),
-            "{out:?}"
-        );
+        // Ses réponses et sa carte, puis une question et la demande de la carte.
+        let first = |action: &Action| if let Action::Send(bytes) = action { bytes[0] } else { 0 };
+        assert_eq!(out.iter().map(first).collect::<Vec<_>>(), [0x82, 0x82, 0x32, 0x32, 0x32]);
 
         let told = json!({"payload": {"data": {"153": status(3, None)}}}).to_string();
         let topic = "cmd/eufy_home/T2351/AAA/res";

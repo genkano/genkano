@@ -29,6 +29,7 @@ const PASSWORD: &str = " mot eufy ";
 const ROBOT: &str = "eufy:AAA111";
 const ASKED: &str = "cmd/eufy_home/T2351/AAA111/req";
 const TOLD: &str = "cmd/eufy_home/T2351/AAA111/res";
+const MAP: &str = "biz/eufy_home/T2351/AAA111/res";
 const ACCOUNT: &str = "extensions/eufy/account";
 
 /// Ce que sait le service.
@@ -96,6 +97,25 @@ impl Service {
 /// Un état de l'aspirateur : 3 à sa base, 5 en train de nettoyer, 7 sur le retour.
 fn doing(state: u8) -> String {
     STANDARD.encode([2, 0x10, state])
+}
+
+/// La cuisine et le salon d'une carte, comme les donne l'aspirateur.
+fn rooms() -> String {
+    let room = |id: u8, name: &str| {
+        let text = [&[8, id, 0x12, u8::try_from(name.len()).unwrap()], name.as_bytes()].concat();
+        [&[0x12, u8::try_from(text.len()).unwrap()], &text[..]].concat()
+    };
+    let table = [vec![8, 7], room(3, "Cuisine"), room(4, "Salon")].concat();
+    let length = u8::try_from(table.len()).unwrap();
+    STANDARD.encode([&[length + 2, 10, length], &table[..]].concat())
+}
+
+/// Un morceau de carte, avec sa longueur.
+fn piece(channel: u8, body: &[u8]) -> String {
+    let length = u8::try_from(body.len()).unwrap();
+    let data: String = [&[length], body].concat().iter().map(|byte| format!("{byte:02x}")).collect();
+    let data = json!({"channel_id": channel, "clear_type": 0, "data_type": 0, "offset": 0, "len": 1, "data": data});
+    json!({"head": {}, "payload": json!({"protocol": 41, "data": data}).to_string()}).to_string()
 }
 
 /// Un nettoyage en pause.
@@ -175,6 +195,15 @@ async fn robot(broker: u16, service: Shared) {
         let whole: Value = serde_json::from_slice(&message.payload).unwrap();
         let payload: Value = serde_json::from_str(whole["payload"].as_str().unwrap()).unwrap();
         assert_eq!((&payload["device_sn"], &payload["account_id"]), (&json!("AAA111"), &json!("moi")));
+        if let Some(asked) = payload["data"]["153"].as_str() {
+            // La seconde demande apporte la carte : deux cases de 50 cm, et lui dans la seconde.
+            if STANDARD.decode(asked).unwrap().ends_with(&[0x10, 1]) {
+                let plan = piece(4, &[8, 7, 0x18, 2, 0x20, 1, 0x28, 50, 0x3a, 2, 3 << 2 | 2, 4 << 2 | 2, 0x40, 2]);
+                client.publish(MAP, QoS::AtLeastOnce, false, plan).await.unwrap();
+                client.publish(MAP, QoS::AtLeastOnce, false, piece(7, &[10, 2, 8, 100])).await.unwrap();
+            }
+            continue;
+        }
         if let Some(order) = payload["data"]["152"].as_str() {
             let order = STANDARD.decode(order).unwrap();
             // Il répète la commande qu'il refuse, puis le dit.
@@ -193,13 +222,14 @@ async fn robot(broker: u16, service: Shared) {
                 continue;
             }
             state = match order {
-                0 | 14 => doing(5),
+                0 | 1 | 14 => doing(5),
                 6 => doing(7),
                 13 => paused(),
                 other => panic!("commande inconnue : {other}"),
             };
         }
-        let inner = json!({"head": {}, "payload": {"protocol": 2, "data": {"153": state, "163": "64"}}});
+        let inner =
+            json!({"head": {}, "payload": {"protocol": 2, "data": {"153": state, "163": "64", "165": rooms()}}});
         let told = json!({"head": {}, "payload": inner.to_string()}).to_string();
         client.publish(TOLD, QoS::AtLeastOnce, false, told).await.unwrap();
     }
@@ -263,6 +293,12 @@ fn says(what: &'static str) -> impl Fn(&Value) -> bool {
     }
 }
 
+/// La valeur d'un réglage de l'aspirateur.
+fn setting(message: &Value, id: &str) -> Value {
+    let controls = message["controls"][ROBOT].as_array().cloned().unwrap_or_default();
+    controls.into_iter().find(|control| control["id"] == id).map_or(Value::Null, |mut control| control["value"].take())
+}
+
 fn away(message: &Value) -> bool {
     message["unavailable"].as_array().is_some_and(|all| !all.is_empty())
 }
@@ -309,6 +345,19 @@ async fn a_eufy_robot_is_linked_and_driven() {
     }
     // Un nettoyage en pause reprend, il ne recommence pas.
     assert_eq!(service.lock().unwrap().orders, [0, 13, 14, 6]);
+
+    // Une pièce choisie se nettoie, puis le choix s'efface.
+    state(&url, &cookie, |message| setting(message, "here") == "Salon").await;
+    let adjust = json!({"device": ROBOT, "control": "room-3", "value": true});
+    screen.send(Message::text(adjust.to_string())).await.unwrap();
+    state(&url, &cookie, |message| setting(message, "room-3") == true).await;
+    let adjust = json!({"device": ROBOT, "control": "clean"});
+    screen.send(Message::text(adjust.to_string())).await.unwrap();
+    state(&url, &cookie, says("cleaning")).await;
+    state(&url, &cookie, |message| setting(message, "room-3") == false).await;
+    assert_eq!(service.lock().unwrap().orders.pop(), Some(1));
+    let mut screen = open(&url, &cookie).await.unwrap();
+    assert_eq!(order(&mut screen, "dock").await, "confirmed");
 
     // Après un redémarrage, la personne n'a rien à refaire, même avec un vieux jeton.
     drop(server);

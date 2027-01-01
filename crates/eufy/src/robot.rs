@@ -88,20 +88,20 @@ impl Listed {
 }
 
 /// Lit un message, écrit avec sa longueur puis en base 64.
-fn message(value: &Value) -> Option<Vec<u8>> {
+pub(crate) fn message(value: &Value) -> Option<Vec<u8>> {
     let bytes = STANDARD.decode(value.as_str()?).ok()?;
     let (length, rest) = varint(&bytes)?;
     Some(rest.get(..usize::try_from(length).ok()?)?.to_vec())
 }
 
-fn written(message: &[u8]) -> String {
+pub(crate) fn written(message: &[u8]) -> String {
     let mut bytes = Vec::new();
     put_varint(&mut bytes, message.len() as u64);
     bytes.extend(message);
     STANDARD.encode(bytes)
 }
 
-fn number(all: &[(u32, Field<'_>)], field: u32) -> u64 {
+pub(crate) fn number(all: &[(u32, Field<'_>)], field: u32) -> u64 {
     all.iter().rev().find(|(known, _)| *known == field).map_or(0, |(_, value)| value.number())
 }
 

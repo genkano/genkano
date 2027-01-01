@@ -95,12 +95,14 @@ Pour la relier, dans « Extensions » : accepter l'extension, puis écrire le co
 
 L'aspirateur apparaît dans « Appareils », avec ses boutons, et dans sa pièce une fois placé sur le plan.
 
+Dans ses réglages, choisir des pièces puis appuyer sur « Nettoyer les pièces choisies ». Ce sont celles de la carte de l'application, et le choix s'efface quand le nettoyage commence. « Pièce actuelle » dit où l'aspirateur se trouve, après sa première sortie.
+
 À savoir :
 
 - eufy ne publie pas de connexion pour les maisons connectées. L'extension parle comme son application : eufy peut la changer ou la fermer sans prévenir, et le compte sera peut-être à relier de temps en temps.
 - La carte « Liaison avec eufy », dans « Extensions », dit si l'aspirateur répond, et ce qui bloque.
 - D'autres aspirateurs récents d'eufy parlent la même langue et apparaissent aussi, sans avoir été essayés. Les plus anciens ne sont pas pris en charge.
-- Le choix des pièces, la serpillière et la puissance restent dans l'application.
+- La serpillière, la puissance et le découpage des pièces restent dans l'application.
 - La carte « Liaison avec eufy », dans « Extensions », dit ce qui bloque.
 
 ### Hilo
