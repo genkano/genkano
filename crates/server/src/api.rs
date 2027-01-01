@@ -957,7 +957,9 @@ async fn begin_account(
         fields: BTreeMap<String, String>,
     }
     api.visitor(&headers).await?.admin()?;
-    let fields = if body.is_empty() { BTreeMap::new() } else { secret::<Written>(&body)?.fields };
+    // Une page de connexion n'a rien à savoir d'avance : la demande est vide, ou `null`.
+    let written = if body.is_empty() { None } else { secret::<Option<Written>>(&body)? };
+    let fields = written.map(|written| written.fields).unwrap_or_default();
     Ok(match api.hub.begin_account(&extension(id)?, fields).await? {
         Begun::Page(url) => json(&LinkNext::Page { url }),
         Begun::Scan(text) => json(&LinkNext::Scan(Squares::of(&text)?)),

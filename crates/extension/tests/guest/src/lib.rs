@@ -212,7 +212,13 @@ impl Guest for Trial {
             | Event::PeerData(_)
             | Event::Ordered(_)
             | Event::Asked(_)
-            | Event::Automation(_) => {}
+            | Event::Automation(_)
+            | Event::Linking(_)
+            | Event::LinkingStopped(_)
+            | Event::SocketOpened(_)
+            | Event::SocketData(_)
+            | Event::SocketClosed(_)
+            | Event::Watched(_) => {}
         }
     }
 }
