@@ -6,5 +6,12 @@
   "needs": "0.12",
   "permissions": {
     "provide": true
+  },
+  "translations": {
+    "en": {
+      "Un aspirateur imaginaire, avec des réglages qu'elle décrit.": "An imaginary vacuum, with settings it describes.",
+      "le robot est coincé": "the robot is stuck",
+      "Aspiration": "Suction"
+    }
   }
 }

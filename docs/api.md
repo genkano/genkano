@@ -53,6 +53,7 @@ Hors de la maison, seule une session ouverte avec un code est reconnue. Une dema
 | `reading` | La nouvelle valeur d'un de ces réglages : `device`, `control` et `value` |
 | `network`, `matter`, `esphome`, `linked`, `offline` | L'état des réseaux et des programmes qui relient les appareils |
 | `theme`, `cards`, `screens`, `automated` | L'apparence, les extensions, et si les automatisations sont exécutées |
+| `phrases` | Un nombre qui change avec les traductions apportées par les extensions, à relire avec `GET phrases/{langue}` |
 | `rejected` | Une commande refusée, avec sa raison |
 | `alive` | Toutes les dix secondes. Son absence trahit une connexion coupée |
 
@@ -164,8 +165,9 @@ curl http://127.0.0.1:8420/api/v1/automations --data '{
 | `POST store/{id}` | Installe ou met à jour cette extension depuis le magasin, sans corps. Même réponse que `POST extensions` |
 | `POST extensions/{id}/cards/{carte}/{bouton}` | Appuie sur le bouton d'une de ses cartes, ouvert aux membres |
 | `GET extensions/{id}/screens/{écran}` | Demande un de ses écrans, avec `zone` pour l'heure de la personne et les réglages de l'écran, ouvert aux membres |
+| `GET phrases/{langue}` | Les textes que les extensions installées traduisent dans cette langue, comme `en` : chaque phrase d'origine, puis sa traduction. Ouvert aux membres |
 
-Lire et changer les extensions demande un administrateur. Leurs cartes et leurs écrans sont ouverts aux membres.
+Lire et changer les extensions demande un administrateur. Leurs cartes, leurs écrans et leurs textes sont ouverts aux membres.
 
 ## Sauvegardes et mises à jour
 

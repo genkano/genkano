@@ -1,6 +1,8 @@
-import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
-import { english } from './phrases';
+import { existsSync, readFileSync } from 'node:fs';
+import { afterEach, describe, expect, it } from 'vitest';
+import { brought } from './brought.svelte';
+import { english, introduced, said } from './phrases';
+import { table, translate } from './table';
 
 const read = (path: string) =>
 	readFileSync(new URL(`../../../../${path}`, import.meta.url), 'utf8').split(
@@ -15,6 +17,12 @@ function found(path: string, pattern: RegExp): string[] {
 			// Un message de plusieurs lignes arrête le démarrage : il reste au terminal.
 			.filter((text) => !text.includes('\n'))
 	);
+}
+
+/** Ce que la fiche d'une extension traduit en anglais. */
+function translationsOf(name: string): Record<string, string> {
+	const path = new URL(`../../../../extensions/${name}/manifest.json`, import.meta.url);
+	return existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')).translations?.en ?? {}) : {};
 }
 
 /** Un message qui n'est qu'un trou est écrit ailleurs. */
@@ -42,10 +50,9 @@ const SOURCES: [string, RegExp][] = [
 		`crates/model/src/${name}.rs`,
 		ERRORS
 	]),
-	...['account', 'manifest', 'mqtt', 'network', 'runtime'].map((name): [string, RegExp] => [
-		`crates/extension/src/${name}.rs`,
-		ERRORS
-	]),
+	...['account', 'manifest', 'mqtt', 'network', 'runtime', 'translations'].map(
+		(name): [string, RegExp] => [`crates/extension/src/${name}.rs`, ERRORS]
+	),
 	['crates/link/src/controls.rs', /(?:error\(|, )"((?:cet|ce|l'|une) ?[^"{\n]*)"/g],
 	['crates/link/src/commands.rs', /"([^"\n]*l'[^"\n]*)"/g],
 	['crates/matter/src/controller.rs', /ok_or\("([^"]+)"\)/g],
@@ -78,7 +85,11 @@ describe('les messages du serveur', () => {
 	it.each(SOURCES)('sont traduits : %s', (path, pattern) => {
 		const texts = found(path, pattern);
 		expect(texts.length).toBeGreaterThan(0);
-		expect(texts.filter((text) => english(text) === text)).toEqual([]);
+		// Une extension du magasin peut traduire ses phrases dans sa propre fiche.
+		const own = table(translationsOf(path.split('/')[1]));
+		expect(
+			texts.filter((text) => english(text) === text && translate(text, [own]) === text)
+		).toEqual([]);
 	});
 
 	it('traduit aussi ce qui est dans un trou', () => {
@@ -107,5 +118,34 @@ describe('les messages du serveur', () => {
 			const { description } = JSON.parse(read(`extensions/${name}/manifest.json`));
 			expect(english(description), name).not.toBe(description);
 		}
+	});
+});
+
+describe("les textes d'une extension", () => {
+	afterEach(() => brought.follow(-1, async () => ({})));
+
+	it('se traduisent par sa propre fiche', async () => {
+		const phrases = { 'le robot a refusé ({code})': 'the robot refused ({code})' };
+		await brought.follow(1, async () => phrases);
+		expect(english('le robot a refusé (12)')).toBe('the robot refused (12)');
+		// Une extension peut aussi être écrite dans une autre langue que le français.
+		expect(said('le robot a refusé (12)')).toBe('the robot refused (12)');
+	});
+
+	it('ne changent pas ce que dit Genkano', async () => {
+		await brought.follow(1, async () => ({ 'Mot de passe': 'Anything' }));
+		expect(english('Mot de passe')).toBe('Password');
+	});
+
+	it('se relisent après un échec', async () => {
+		await brought.follow(1, () => Promise.reject(new Error('coupure')));
+		await brought.follow(1, async () => ({ Aspiration: 'Suction' }));
+		expect(english('Aspiration')).toBe('Suction');
+	});
+
+	it('se lisent dans le magasin avant son installation', () => {
+		const translations = { fr: { Vacuum: 'Aspirateur' } };
+		expect(introduced({ shipped: false, translations }, 'Vacuum')).toBe('Aspirateur');
+		expect(introduced({ shipped: false }, 'Vacuum')).toBe('Vacuum');
 	});
 });

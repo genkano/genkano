@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { LOCALE, several, t } from '#lib/i18n/index.ts';
-	import { said } from '#lib/i18n/phrases.ts';
+	import { introduced } from '#lib/i18n/phrases.ts';
 	import { request } from '#lib/api.ts';
 	import { logAddress } from '#lib/logs.ts';
 	import { concerned, leaks, rightsOf, stateOf } from '#lib/extension.ts';
@@ -56,9 +56,7 @@
 		...(sum.missing > 0 ? [{ value: String(sum.missing), label: t('hors ligne') }] : [])
 	]);
 
-	/** Une extension livrée se lit dans la langue de l'écran, une autre comme son auteur l'écrit. */
-	const shippedText = (text: string) => (extension.shipped ? said(text) : text);
-	const name = $derived(shippedText(extension.name));
+	const name = $derived(introduced(extension, extension.name));
 
 	/** `null` tant que la personne n'a rien ouvert ni fermé. */
 	let opened = $state<boolean | null>(null);
@@ -151,7 +149,7 @@
 			/>
 		{/if}
 	</div>
-	{#if extension.description}<p>{shippedText(extension.description)}</p>{/if}
+	{#if extension.description}<p>{introduced(extension, extension.description)}</p>{/if}
 	{#if extension.permissions.provide && ['stopped', 'outdated'].includes(extension.status)}
 		<p>{t('Ses appareils ne sont plus dans la maison. Leur place sur le plan est gardée.')}</p>
 	{/if}

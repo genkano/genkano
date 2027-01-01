@@ -11,7 +11,7 @@
 	import Picker from '#lib/components/Picker.svelte';
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import { LOCALE, several, t } from '#lib/i18n/index.ts';
-	import { said } from '#lib/i18n/phrases.ts';
+	import { introduced } from '#lib/i18n/phrases.ts';
 	import { asText, continued, lastMoment, matching } from '#lib/logs.ts';
 	import type { Extension, LogLine } from '#lib/model.ts';
 
@@ -38,7 +38,7 @@
 
 	const nameOf = (id: string) => {
 		const known = extensions.find((extension) => extension.id === id);
-		return known ? (known.shipped ? said(known.name) : known.name) : id;
+		return known ? introduced(known, known.name) : id;
 	};
 	const options = $derived([
 		{ value: ALL, label: t('Genkano et ses extensions') },

@@ -21,9 +21,7 @@
 </script>
 
 <svelte:head>
-	<title
-		>{!screen ? t('Écran') : screen.shipped ? said(screen.title) : screen.title} · Genkano</title
-	>
+	<title>{!screen ? t('Écran') : said(screen.title)} · Genkano</title>
 </svelte:head>
 
 {#if screen}

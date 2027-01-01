@@ -54,10 +54,7 @@
 </script>
 
 <main>
-	<PageHeader
-		title={screen.shipped ? said(screen.title) : screen.title}
-		text={shown?.answer.text ?? undefined}
-	>
+	<PageHeader title={said(screen.title)} text={shown?.answer.text ?? undefined}>
 		{#if !screen.shipped}<p class="tag">{t('Extension {name}', { name: screen.name })}</p>{/if}
 		{#if shown?.answer.now}
 			{const { label, capability } = $derived(shown.answer.now)}

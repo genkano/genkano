@@ -14,7 +14,7 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, delete, get, post, put};
 use axum::{Extension as Known, Router};
-use genkano_extension::{CardId, ExposureError, ExtensionId, LinkError, MAX_PROGRAM, Settings, at_home};
+use genkano_extension::{CardId, ExposureError, ExtensionId, LinkError, MAX_PROGRAM, Phrases, Settings, at_home};
 use genkano_link::{Code, Reading, Request, RequestError};
 use genkano_model::{Capability, Command, DeviceId, Plan};
 use qrcodegen::{QrCode, QrCodeEcc};
@@ -196,6 +196,7 @@ fn served(api: Api, interface: &Path, from: Recognize) -> Router {
         .route("/extensions/{id}/peers/found", get(find_peers))
         .route("/extensions/{id}/peers/{peer}", delete(remove_peer))
         .route("/extensions/{id}/peers/{peer}/code", put(pair_peer))
+        .route("/phrases/{language}", get(extension_phrases))
         .route("/store", get(known_offers))
         .route("/store/published", get(published_offers))
         .route("/store/{id}", post(install_offer))
@@ -917,6 +918,17 @@ async fn remove_board(
     let asker = api.visitor(&headers).await?.asker();
     api.boards().remove_board(asker, id).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Ce que disent les extensions, dans cette langue. Un membre voit aussi leurs appareils.
+async fn extension_phrases(
+    State(api): State<Api>,
+    UrlPath(language): UrlPath<String>,
+    headers: HeaderMap,
+) -> Result<Response, Refused> {
+    api.visitor(&headers).await?;
+    let translations = api.hub.translations();
+    Ok(json(&translations.phrases(&language).unwrap_or(&Phrases::new())))
 }
 
 async fn list_extensions(State(api): State<Api>, headers: HeaderMap) -> Result<Response, Refused> {

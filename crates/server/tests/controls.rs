@@ -5,7 +5,7 @@ mod support;
 
 use futures_util::SinkExt;
 use serde_json::{Value, json};
-use support::{Folder, Socket, built, http, install, open, start_server_with, wait_for};
+use support::{Folder, Socket, built, http, install, open, read, start_server_with, wait_for};
 use tokio_tungstenite::tungstenite::Message;
 
 /// Demande un changement et rend son dernier état.
@@ -38,6 +38,12 @@ async fn an_extension_brings_settings_genkano_does_not_know() {
             break socket;
         }
     };
+
+    // Elle apporte aussi ses textes dans d'autres langues.
+    let snapshot = wait_for(&mut open(&url, &cookie).await.unwrap(), |message| message["type"] == "snapshot").await;
+    assert!(snapshot["phrases"].as_u64().unwrap() > 0);
+    let english = read(&url, "phrases/en", &cookie).await;
+    assert_eq!(english["Aspiration"], "Suction");
 
     let asked = json!({"device": "robot:1", "control": "suction", "value": "max"});
     socket.send(Message::text(asked.to_string())).await.unwrap();

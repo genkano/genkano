@@ -27,7 +27,8 @@ function lampHome(): LiveHome {
 		theme: ORIGINAL,
 		cards: [],
 		screens: [],
-		automated: true
+		automated: true,
+		phrases: 0
 	});
 	return live;
 }
@@ -147,7 +148,8 @@ describe('état en direct', () => {
 			matter: null,
 			esphome: null,
 			linked: [],
-			theme: ORIGINAL
+			theme: ORIGINAL,
+			phrases: 0
 		});
 		expect(live.pending).toEqual({});
 	});

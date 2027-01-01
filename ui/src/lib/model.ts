@@ -292,6 +292,8 @@ export type ServerMessage =
 			cards: ExtensionCard[];
 			screens: ExtensionScreen[];
 			automated: boolean;
+			/** Change avec les textes des extensions, à lire dans `phrases/{langue}`. */
+			phrases: number;
 	  } & Snapshot)
 	| { type: 'theme'; theme: Theme }
 	/** Toutes les caméras de la maison. */
@@ -304,6 +306,7 @@ export type ServerMessage =
 	/** Tous les écrans des extensions en marche. */
 	| { type: 'screens'; screens: ExtensionScreen[] }
 	| { type: 'automated'; automated: boolean }
+	| { type: 'phrases'; phrases: number }
 	| { type: 'network'; network: Network }
 	| { type: 'matter'; matter: MatterNetwork }
 	| { type: 'esphome'; esphome: EsphomeNetwork }
@@ -400,6 +403,7 @@ export interface Offer {
 	name: string;
 	version: string;
 	description: string;
+	translations?: Translations;
 	permissions: Permissions;
 	/** Ce que le magasin a vérifié, ou `null` pour un autre magasin. */
 	badge: 'official' | 'verified' | 'checked' | 'unknown' | null;
@@ -762,12 +766,16 @@ export interface Permissions {
 /** Les appareils confiés à une extension : tous, ou seulement ceux-ci. */
 export type Entrusted = 'all' | { only: string[] };
 
+/** Les textes d'une extension dans d'autres langues que la sienne, par langue. */
+export type Translations = Record<string, Record<string, string> | undefined>;
+
 /** Une extension de `/api/v1/extensions`, écrite aussi dans `crates/server/src/extensions.rs`. */
 export type Extension = {
 	id: string;
 	name: string;
 	version: string;
 	description: string;
+	translations?: Translations;
 	/** L’empreinte de son auteur, ou `null` si elle n’est pas signée. */
 	author: string | null;
 	permissions: Permissions;

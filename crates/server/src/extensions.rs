@@ -10,7 +10,7 @@ use genkano_extension::{
     Account, Author, Broker, Card, CardId, Courier, Devices, EsphomeBoards, Exposer, Extension, ExtensionId, Failure,
     Gathered, Grant, Health, HistoryError, House, Kept, LinkedAccount, Linker, LoadError, Local, Manifest,
     MatterServer, Measure, Offer, Permissions, Program, Refusal, Rules, Runtime, Screen, SeenDevice, SeenRoom, Setup,
-    Shelves, Used, Version, Visitor, Watcher,
+    Shelves, Translations, Used, Version, Visitor, Watcher,
 };
 use genkano_link::Update;
 use genkano_model::{Capability, Command, Device, DeviceId, DeviceStates, Event};
@@ -370,6 +370,13 @@ impl Extensions {
             own.into_iter().map(move |card| Carried { extension: id.clone(), name: name.to_owned(), card })
         });
         cards.collect()
+    }
+
+    /// Les textes de toutes les extensions dans d'autres langues, même arrêtées : la raison
+    /// d'une panne se lit encore.
+    fn translations(&self) -> Translations {
+        let all = self.all();
+        Translations::union(all.values().map(|installed| installed.program.manifest().translations()))
     }
 
     /// Les écrans des extensions en marche.
@@ -768,6 +775,7 @@ async fn follow_cards(hub: Weak<Hub>, mut changed: watch::Receiver<()>) {
         {
             let Some(hub) = hub.upgrade() else { return };
             let extensions = &hub.extensions;
+            hub.translate(extensions.translations());
             hub.show(extensions.carried(), extensions.screens(), extensions.automates());
         }
         sleep(SHOW_GAP).await;
