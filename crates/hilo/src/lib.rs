@@ -11,7 +11,7 @@ mod device;
 mod hub;
 mod twin;
 
-pub use controller::{Call, Controller, Lost, Method, Output, Reply, Request};
+pub use controller::{Call, Controller, Link, Lost, Method, Output, Reply, Request};
 
 /// L'adresse qui donne le logement, ouvre la connexion et reçoit les commandes.
 pub const API: &str = "https://api.hiloenergie.com";

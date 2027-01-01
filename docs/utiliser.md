@@ -67,6 +67,8 @@ Genkano garde l'accès au compte, jamais le mot de passe. L'extension elle-même
 - Seul le premier logement du compte est suivi.
 - Un thermostat se règle par demi-degré. Un thermostat central ne se règle pas pendant qu'il climatise.
 - Les défis, les scènes et la passerelle Hilo ne sont pas montrés.
+- La carte « Liaison avec Hilo », dans « Extensions », dit combien d'appareils sont reçus, ou ce qui bloque.
+- Les appareils reçus sont dans « Appareils », et sous le plan tant qu'ils n'y ont pas de place.
 - « Oublier le compte Hilo » l'efface d'ici, sans rien changer chez Hilo.
 
 ## Dessiner le plan

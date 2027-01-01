@@ -3,6 +3,7 @@
 	import { request } from '#lib/api.ts';
 	import Button from '#lib/components/Button.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
+	import DeviceList from '#lib/components/DeviceList.svelte';
 	import EsphomeForm from '#lib/components/EsphomeForm.svelte';
 	import MatterForm from '#lib/components/MatterForm.svelte';
 	import NodeRow from '#lib/components/NodeRow.svelte';
@@ -19,6 +20,13 @@
 	const esphome = $derived(live.esphome);
 	const linked = $derived(live.linked);
 	const members = $derived(membersOf(live));
+	/** Ceux qu'une extension apporte d'elle-même, comme d'un compte en ligne. */
+	const brought = $derived.by(() => {
+		const joined = new Set(members.flatMap(({ devices }) => devices));
+		return live.home.devices
+			.filter(({ id }) => !joined.has(id))
+			.sort((a, b) => a.name.localeCompare(b.name, LOCALE, { numeric: true }));
+	});
 	const usable = (source: Member['source']) =>
 		ready && (source === 'linked' || !live.offline.includes(source));
 
@@ -85,7 +93,7 @@
 		<p>{t('Connexion à la maison')}</p>
 	{:else if !admin}
 		<p>{t('Seul un administrateur peut gérer les appareils.')}</p>
-	{:else if !network && !matter && !esphome && linked.length === 0}
+	{:else if !network && !matter && !esphome && linked.length === 0 && live.simulated}
 		<p>{t('La maison simulée n’a pas d’appareil réel.')}</p>
 	{:else}
 		<section class={['add', { open }]} aria-label={t('Ajouter un appareil')}>
@@ -216,6 +224,24 @@
 						<NodeRow {node} unplaced={unplaced(node)} disabled={!usable(node.source)} />
 					{/each}
 				</ul>
+			</section>
+		{/if}
+
+		{#if brought.length > 0}
+			<section>
+				<h2>{t('Apportés par une extension')}</h2>
+				<p>
+					{t('Ils s’ajoutent et se retirent dans leur propre application.')}
+					{#if brought.some(({ placement }) => !placement)}
+						<a href="/plan/">{t('Placer sur le plan')}</a>
+					{/if}
+				</p>
+				<DeviceList
+					devices={brought}
+					{live}
+					{ready}
+					onpower={(device, on) => connection.power(device.id, on)}
+				/>
 			</section>
 		{/if}
 

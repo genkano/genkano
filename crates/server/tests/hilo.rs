@@ -187,9 +187,9 @@ async fn live(stream: TcpStream, service: Shared) {
                 } else if text.contains("SubscribeToLocation") {
                     let devices = json!([
                         {"id": 10, "hiloId": "h10", "name": "Salon", "type": "Thermostat",
-                            "supportedAttributesList": "Power"},
+                            "supportedAttributesList": ["Power"]},
                         {"id": 11, "hiloId": "h11", "name": "Lampe", "type": "LightDimmer",
-                            "supportedAttributesList": "OnOff, Intensity"},
+                            "supportedAttributesList": ["OnOff", "Intensity"]},
                     ]);
                     socket.send(call("DeviceListInitialValuesReceived", devices)).await.unwrap();
                 }

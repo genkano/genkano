@@ -7,11 +7,11 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use genkano_hilo::{Call, Controller, Lost, Method, Output, Reply, Request};
+use genkano_hilo::{Call, Controller, Link, Lost, Method, Output, Reply, Request};
 use genkano_kit::account::Standing;
 use genkano_kit::provider::{self, Availability, Report};
 use genkano_kit::{
-    Answer, Event, Extension, Header, Order, StateChange, account, extension, log, network, save, saved, wake_in,
+    Answer, Event, Extension, Header, Order, StateChange, account, cards, extension, log, network, save, saved, wake_in,
 };
 use genkano_model::DeviceId;
 
@@ -121,6 +121,9 @@ impl Hilo {
                 other => tell(other),
             }
         }
+        if let Some(link) = self.controller.link() {
+            show(link);
+        }
         if let Some(at_ms) = self.controller.wake_ms() {
             let seconds = at_ms.saturating_sub(now_ms).div_ceil(1000);
             wake_in(u32::try_from(seconds).unwrap_or(u32::MAX));
@@ -131,6 +134,16 @@ impl Hilo {
         if let Some(number) = self.stream.take() {
             network::close(number);
         }
+    }
+}
+
+/// Montre où en est la liaison : sans cela, une panne ne se lirait que dans le journal.
+fn show(Link { state, trouble, devices }: Link) {
+    let state = cards::Line { important: trouble, ..cards::line("État", &state) };
+    let lines = vec![state, cards::line("Appareils", &devices.to_string())];
+    let card = cards::Card { id: "link".into(), title: "Liaison avec Hilo".into(), lines, buttons: Vec::new() };
+    if let Err(refusal) = cards::show(&[card]) {
+        log::warning(&format!("carte refusée : {refusal:?}"));
     }
 }
 

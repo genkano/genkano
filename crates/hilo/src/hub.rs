@@ -1,6 +1,8 @@
 //! La connexion ouverte avec le service, par SignalR en JSON : des messages séparés
 //! par le caractère 0x1e, après une poignée de main.
 
+use std::collections::BTreeSet;
+
 use serde_json::{Value, json};
 
 use crate::device::{self, Listed, Values};
@@ -31,8 +33,8 @@ pub(crate) enum Heard {
     Welcome,
     /// L'abonnement est refusé.
     Refused,
-    /// Tous les appareils.
-    Devices(Vec<Listed>),
+    /// Tous les appareils, et le genre de ceux que la maison ne montre pas.
+    Devices(Vec<Listed>, BTreeSet<String>),
     /// Un appareil ajouté ou changé.
     Added(Vec<Listed>),
     /// Des valeurs, par appareil.
@@ -65,7 +67,16 @@ fn heard(message: &Value) -> Option<Heard> {
             let all = arguments.first().and_then(Value::as_array).unwrap_or(arguments);
             match message["target"].as_str()? {
                 "DeviceListInitialValuesReceived" => {
-                    Some(Heard::Devices(all.iter().filter_map(Listed::read).collect()))
+                    let mut others = BTreeSet::new();
+                    let read = |raw| {
+                        let listed = Listed::read(raw);
+                        if listed.is_none() {
+                            others.insert(raw["type"].as_str().unwrap_or("?").chars().take(40).collect());
+                        }
+                        listed
+                    };
+                    let known = all.iter().filter_map(read).collect();
+                    Some(Heard::Devices(known, others))
                 }
                 "DeviceAdded" => Some(Heard::Added(all.iter().filter_map(Listed::read).collect())),
                 "DevicesValuesReceived" => Some(Heard::Values(all.iter().filter_map(value).collect())),
@@ -150,7 +161,9 @@ mod tests {
         let text = format!("{{}}{END}{}{list}{END}{{\"type\":3,\"invocationId\":\"1\"}}{END}", ping());
         let heard = read(&text);
         assert_eq!(heard[0], Heard::Welcome);
-        assert!(matches!(&heard[1], Heard::Devices(all) if all.len() == 1 && all[0].name == "Prise"));
+        assert!(
+            matches!(&heard[1], Heard::Devices(all, others) if all.len() == 1 && all[0].name == "Prise" && others.contains("Gateway"))
+        );
         assert_eq!(heard.len(), 2);
         assert_eq!(read("{\"error\":\"non\"}\u{1e}{\"type\":3,\"error\":\"non\"}"), [Heard::Closed, Heard::Refused]);
         assert_eq!(read("{\"type\":7}\u{1e}n'importe quoi\u{1e}"), [Heard::Closed]);

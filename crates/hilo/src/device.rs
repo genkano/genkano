@@ -71,7 +71,12 @@ impl Listed {
         // Le numéro 0 est celui des appareils sans numéro, et 1 celui du compteur.
         let id = raw["id"].as_u64().filter(|&id| id > 1)?;
         let name: String = text("name").chars().filter(|c| !c.is_control()).take(MAX_NAME).collect();
-        let list = text("supportedAttributesList").split(',').map(str::trim);
+        // Une liste, ou ses éléments dans un seul texte.
+        let list = match &raw["supportedAttributesList"] {
+            Value::Array(all) => all.iter().filter_map(Value::as_str).collect(),
+            other => other.as_str().unwrap_or_default().split(',').collect::<Vec<_>>(),
+        };
+        let list = list.into_iter().map(str::trim);
         Some(Self {
             id,
             hilo_id: text("hiloId").to_owned(),
@@ -260,6 +265,8 @@ mod tests {
         let thermostat = listed("Thermostat", "CurrentTemperature, Power, None").unwrap();
         assert_eq!((thermostat.name.as_str(), thermostat.kind), ("Salon", Kind::Thermostat));
         assert_eq!(thermostat.attributes, BTreeSet::from(["CurrentTemperature", "Power"].map(String::from)));
+        let array = json!({"id": 8, "type": "LightDimmer", "supportedAttributesList": ["OnOff", "Intensity"]});
+        assert!(Listed::read(&array).unwrap().attributes.contains("Intensity"));
         for other in ["Gateway", "Meter", "SmokeDetector", "Tracker", ""] {
             assert_eq!(listed(other, "Power"), None, "{other}");
         }

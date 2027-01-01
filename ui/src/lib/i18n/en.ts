@@ -1126,6 +1126,9 @@ export const en = {
 	'Ajouter un appareil {name}': 'Add a {name} device',
 	'D’autres marques se relient par une extension.': 'Other brands connect through an extension.',
 	'Voir les extensions': 'See extensions',
+	'Apportés par une extension': 'Brought by an extension',
+	'Ils s’ajoutent et se retirent dans leur propre application.':
+		'They are added and removed in their own app.',
 	'Agir avec un compte en ligne': 'Act with an online account',
 	'ton compte {service}, relié sur {site}': 'your {service} account, connected on {site}',
 	'une connexion ouverte avec {site} et ses sous-domaines':

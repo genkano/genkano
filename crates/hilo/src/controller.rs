@@ -115,6 +115,17 @@ pub enum Output {
     Warning(String),
 }
 
+/// La liaison avec le service, en mots.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Link {
+    /// Ce qu'elle fait, ou ce qui l'empêche.
+    pub state: String,
+    /// Quelque chose l'empêche.
+    pub trouble: bool,
+    /// Combien d'appareils la maison reçoit.
+    pub devices: usize,
+}
+
 /// Le logement suivi : le premier du compte.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Location {
@@ -224,6 +235,11 @@ pub struct Controller {
     expected: BTreeMap<(u64, Capability), Expected>,
     queue: VecDeque<Order>,
     flying: BTreeMap<u64, Order>,
+    /// Ce qui empêche la connexion ouverte, puis les questions.
+    hub_trouble: Option<String>,
+    values_trouble: Option<String>,
+    /// La dernière liaison montrée.
+    linked: Option<Link>,
     /// Le dernier refus écrit dans le journal, pour ne pas le répéter.
     warned: Option<(Call, u16)>,
 }
@@ -268,14 +284,22 @@ impl Controller {
         let mut out = Vec::new();
         let status = reply.as_ref().map_or(0, |reply| reply.status);
         let good = reply.ok().filter(|reply| (200..300).contains(&reply.status)).map(|reply| reply.body);
-        if good.is_none() && self.warned != Some((call, status)) && !matches!(call, Call::Order(_)) {
-            out.push(Output::Warning(match status {
-                0 => format!("{UNREACHABLE} ({call:?})"),
-                _ => format!("Hilo refuse une demande ({call:?}, statut {status})"),
-            }));
-            self.warned = Some((call, status));
+        let trouble = good.is_none().then(|| match status {
+            0 => format!("{UNREACHABLE} ({call:?})"),
+            _ => format!("Hilo refuse une demande ({call:?}, statut {status})"),
+        });
+        if let Some(trouble) = trouble.as_ref().filter(|_| !matches!(call, Call::Order(_))) {
+            if self.warned != Some((call, status)) {
+                out.push(Output::Warning(trouble.clone()));
+                self.warned = Some((call, status));
+            }
         } else if good.is_some() && self.warned.is_some_and(|(warned, _)| warned == call) {
             self.warned = None;
+        }
+        match call {
+            Call::Values => self.values_trouble = trouble,
+            Call::Locations | Call::Negotiate | Call::Greet if trouble.is_some() => self.hub_trouble = trouble,
+            _ => {}
         }
         match call {
             Call::Locations => self.located(good.as_deref(), now_ms, &mut out),
@@ -302,9 +326,14 @@ impl Controller {
 
     /// La connexion ne s'est pas ouverte, ou s'est coupée.
     pub fn closed(&mut self, now_ms: u64) -> Vec<Output> {
+        let mut out = Vec::new();
+        // Une coupure arrive de temps en temps. Sans liste, elle compte.
+        if !matches!(self.hub, Hub::Live) {
+            self.fail("Hilo a fermé la connexion avant de donner la liste", &mut out);
+        }
         self.hub = Hub::Closed;
         self.hub_retry.later(now_ms);
-        Vec::new()
+        out
     }
 
     /// Un message de la connexion.
@@ -316,7 +345,7 @@ impl Controller {
                 Heard::Welcome if matches!(self.hub, Hub::Shaking) => self.subscribe(false, now_ms, &mut out),
                 Heard::Welcome => {}
                 Heard::Refused => self.insist(now_ms, &mut out),
-                Heard::Devices(all) => self.list(all, now_ms, &mut out),
+                Heard::Devices(all, others) => self.list(all, &others, now_ms, &mut out),
                 Heard::Added(all) => {
                     let known: BTreeSet<_> = all.iter().map(|listed| listed.id).collect();
                     let others = self.devices.values().map(|known| known.listed.clone());
@@ -447,7 +476,7 @@ impl Controller {
         };
         let Some(location) = all.iter().find_map(read) else {
             if body.is_some() {
-                out.push(Output::Warning("ce compte Hilo n'a pas de logement".into()));
+                self.fail("ce compte Hilo n'a pas de logement", out);
             }
             self.location_retry.later(now_ms);
             // Les appareils connus se montrent quand même, sans réponse.
@@ -475,6 +504,9 @@ impl Controller {
         let text = |name: &str| answer[name].as_str().map(str::to_owned);
         let found = text("url").zip(text("accessToken"));
         let Some((next, (url, token))) = found.and_then(|found| Some((hub::negotiation(&found.0)?, found))) else {
+            if body.is_some() {
+                self.fail("Hilo n'a pas donné l'adresse de la connexion", out);
+            }
             self.hub = Hub::Closed;
             return self.hub_retry.later(now_ms);
         };
@@ -488,6 +520,9 @@ impl Controller {
         let answer: Value = body.and_then(|body| serde_json::from_slice(body).ok()).unwrap_or_default();
         // Un ancien service ne donne que le second.
         let Some(id) = answer["connectionToken"].as_str().or(answer["connectionId"].as_str()) else {
+            if body.is_some() {
+                self.fail("Hilo n'a pas donné le numéro de la connexion", out);
+            }
             return self.hub_retry.later(now_ms);
         };
         self.hub = Hub::Opening;
@@ -508,7 +543,7 @@ impl Controller {
         match self.hub {
             Hub::Waiting { number: false, .. } => self.subscribe(true, now_ms, out),
             Hub::Waiting { number: true, .. } => {
-                out.push(Output::Warning("Hilo n'a pas donné la liste des appareils".into()));
+                self.fail("Hilo n'a pas donné la liste des appareils", out);
                 self.hang(now_ms, out);
             }
             _ => {}
@@ -517,6 +552,9 @@ impl Controller {
 
     fn hang(&mut self, now_ms: u64, out: &mut Vec<Output>) {
         if matches!(self.hub, Hub::Shaking | Hub::Waiting { .. } | Hub::Live) {
+            if !matches!(self.hub, Hub::Live) && self.hub_trouble.is_none() {
+                self.fail("Hilo n'a pas répondu sur la connexion ouverte", out);
+            }
             self.hub = Hub::Closed;
             self.hub_retry.later(now_ms);
             out.push(Output::Hang);
@@ -524,8 +562,14 @@ impl Controller {
     }
 
     /// La liste complète des appareils.
-    fn list(&mut self, all: Vec<Listed>, now_ms: u64, out: &mut Vec<Output>) {
+    fn list(&mut self, all: Vec<Listed>, others: &BTreeSet<String>, now_ms: u64, out: &mut Vec<Output>) {
         self.hub = Hub::Live;
+        self.hub_trouble = None;
+        if all.is_empty() {
+            let others: Vec<_> = others.iter().map(String::as_str).collect();
+            let text = format!("Hilo ne donne aucun appareil connu ({})", others.join(", "));
+            self.fail(&text, out);
+        }
         self.hub_retry = Retry::default();
         // Une panne du service ne vide pas la maison.
         if all.is_empty() && !self.devices.is_empty() {
@@ -582,11 +626,15 @@ impl Controller {
             if body.is_some() && self.failures == 0 {
                 out.push(Output::Warning("Hilo n'a pas donné les valeurs des appareils".into()));
             }
+            self.values_trouble.get_or_insert_with(|| "Hilo n'a pas donné les valeurs des appareils".into());
             self.failures += 1;
             self.poll_ms = now_ms.saturating_add(self.poll_delay_ms);
             self.poll_delay_ms = (self.poll_delay_ms * 2).min(LONGEST_RETRY_MS);
             self.offer(out);
-            if self.failures >= FAILURES || first {
+            // La connexion ouverte donne aussi des valeurs : elle suffit à les garder.
+            if matches!(self.hub, Hub::Live) {
+                self.find_everyone(out);
+            } else if self.failures >= FAILURES || first {
                 self.lose_everyone(out);
             }
             return;
@@ -656,6 +704,30 @@ impl Controller {
             out.push(Output::Devices(all.clone()));
             self.offered = Some(all);
         }
+    }
+
+    /// La connexion n'aboutit pas : l'écran et le journal disent pourquoi.
+    fn fail(&mut self, trouble: &str, out: &mut Vec<Output>) {
+        if self.hub_trouble.as_deref() != Some(trouble) {
+            out.push(Output::Warning(trouble.into()));
+            self.hub_trouble = Some(trouble.into());
+        }
+    }
+
+    /// Où en est la liaison, à montrer à la personne. Rend `None` si rien n'a changé.
+    pub fn link(&mut self) -> Option<Link> {
+        let trouble = self.hub_trouble.as_ref().or(self.values_trouble.as_ref());
+        let state = match (&self.hub, trouble) {
+            _ if self.expired => "Compte à relier de nouveau",
+            (_, Some(trouble)) => trouble,
+            (Hub::Live, None) => "Connectée",
+            (Hub::Waiting { .. }, None) => "Attend la liste des appareils",
+            _ => "Se connecte",
+        };
+        let trouble = self.expired || trouble.is_some();
+        let devices = self.offered.as_ref().map_or(0, Vec::len);
+        let link = Link { state: state.into(), trouble, devices };
+        (self.linked.as_ref() != Some(&link)).then(|| self.linked.insert(link).clone())
     }
 
     fn lose_everyone(&mut self, out: &mut Vec<Output>) {
@@ -822,7 +894,7 @@ mod tests {
         json!([
             {"id": 10, "hiloId": "h10", "name": "Salon", "type": "Thermostat", "supportedAttributesList": "Power"},
             {"id": 11, "hiloId": "h11", "name": "Lampe", "type": "LightDimmer",
-                "supportedAttributesList": "OnOff, Intensity"},
+                "supportedAttributesList": ["OnOff", "Intensity"]},
             {"id": 12, "hiloId": "h12", "name": "Plancher", "type": "Gateway"},
         ])
     }
@@ -881,6 +953,7 @@ mod tests {
             assert_eq!(out, [Output::Say(hub::subscribe("7".into()))]);
             let out = controller.received(&message("DeviceListInitialValuesReceived", devices()), 0);
             assert_eq!(calls(&out), [Call::Values]);
+            assert!(!controller.link().unwrap().trouble);
             assert_eq!(out[0], Output::Save);
             let out = controller.answered(Call::Values, reply(values(21.0, "ON")), 0);
             (Self { controller, now_ms: 0 }, out)
@@ -1033,6 +1106,31 @@ mod tests {
         assert_eq!(calls(&house.controller.timer(20_000 + 2 * FIRST_RETRY_MS)), [Call::Negotiate]);
         // Le journal ne répète pas la même panne.
         assert_eq!(house.controller.answered(Call::Negotiate, Err(Lost), 51_000), []);
+    }
+
+    #[test]
+    fn the_link_says_what_is_wrong() {
+        let (mut house, _) = House::open();
+        let connected = Link { state: "Connectée".into(), trouble: false, devices: 2 };
+        assert_eq!(house.controller.link(), Some(connected));
+        assert_eq!(house.controller.link(), None);
+        // La connexion ouverte suffit à garder les appareils sans la question.
+        house.controller.timer(POLL_MS);
+        let refused = Ok(Reply { status: 403, body: Vec::new() });
+        let out = house.controller.answered(Call::Values, refused, POLL_MS);
+        assert!(!out.iter().any(|one| matches!(one, Output::Available(_, false))), "{out:?}");
+        assert_eq!(house.controller.link().unwrap().state, "Hilo refuse une demande (Values, statut 403)");
+
+        let mut controller = Controller::new(b"");
+        controller.start(0);
+        controller.answered(Call::Locations, reply(json!([])), 0);
+        assert_eq!(controller.link().unwrap().state, "ce compte Hilo n'a pas de logement");
+        let mut controller = Controller { located: true, hub: Hub::Shaking, ..Controller::new(b"") };
+        controller.location = Some(Location { id: 7, hilo_id: "urn:7".into() });
+        controller.received("{}\u{1e}", 0);
+        assert_eq!(controller.link().unwrap().state, "Attend la liste des appareils");
+        controller.received(&message("DeviceListInitialValuesReceived", json!([{"id": 1, "type": "Gateway"}])), 0);
+        assert_eq!(controller.link().unwrap().state, "Hilo ne donne aucun appareil connu (Gateway)");
     }
 
     #[test]

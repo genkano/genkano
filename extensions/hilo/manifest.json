@@ -1,7 +1,7 @@
 {
   "id": "hilo",
   "name": "Hilo",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Suit et commande les thermostats, lumières, prises et charges de ton compte Hilo, par Internet.",
   "permissions": {
     "provide": true,
