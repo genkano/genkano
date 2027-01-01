@@ -735,8 +735,20 @@ mod tests {
         let known: Manifest = serde_json::from_str(WRITTEN).unwrap();
         let later = WRITTEN.replacen(r#""permissions""#, r#""later":{"en":{}},"permissions""#, 1);
         assert_eq!(serde_json::from_str::<Manifest>(&later).unwrap(), known);
-        let right = WRITTEN.replacen(r#""read""#, r#""later":true,"read""#, 1);
-        assert!(serde_json::from_str::<Manifest>(&right).is_err());
+        // Un nom inconnu pourrait restreindre un droit : il n'est jamais passé sous silence.
+        let account = r#""service":"Essai","own":{"fields":[{"id":"a","label":"A"}]}"#;
+        let local = r#""service":"_a._tcp","ports":[80]"#;
+        for (right, readable) in [
+            (r#""place":true"#.to_owned(), true),
+            (r#""later":true"#.to_owned(), false),
+            (format!(r#""local":{{{local}}}"#), true),
+            (format!(r#""local":{{{local},"later":true}}"#), false),
+            (format!(r#""account":{{{account}}}"#), true),
+            (format!(r#""account":{{{account},"later":true}}"#), false),
+        ] {
+            let written = WRITTEN.replacen(r#""read""#, &format!(r#"{right},"read""#), 1);
+            assert_eq!(serde_json::from_str::<Manifest>(&written).is_ok(), readable, "{right}");
+        }
     }
 
     #[test]
