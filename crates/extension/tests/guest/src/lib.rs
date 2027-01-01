@@ -210,6 +210,9 @@ impl Guest for Trial {
             | Event::PeerData(_)
             | Event::Ordered(_)
             | Event::Asked(_)
+            | Event::Watched(_)
+            | Event::Signaled(_)
+            | Event::Unwatched(_)
             | Event::Automation(_) => {}
         }
     }
