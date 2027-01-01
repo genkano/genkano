@@ -10,6 +10,7 @@
 	import Icon from './Icon.svelte';
 	import LightButton from './LightButton.svelte';
 	import Stepper from './Stepper.svelte';
+	import VacuumButtons from './VacuumButtons.svelte';
 
 	interface Props {
 		device: Device;
@@ -76,6 +77,9 @@
 				/>
 			{/if}
 		</div>
+	{/if}
+	{#if device.capabilities.includes('vacuum')}
+		<div class="orders"><VacuumButtons {device} {connection} {disabled} /></div>
 	{/if}
 	{#if device.controls}
 		<details>
@@ -176,6 +180,12 @@
 		flex: 1;
 		min-width: 9.5rem;
 		max-width: 12rem;
+	}
+
+	.orders {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-2);
 	}
 
 	.value {
