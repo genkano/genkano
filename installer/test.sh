@@ -213,6 +213,9 @@ if [ -f /etc/systemd/system/genkano-update.path ]; then
         sleep 1
     done
     ! "$control" status | grep -q 9.1.0 || fail "la version n'a pas changé"
+    log=$(api -b "$work/cookies" "$url/updates/log")
+    expect "Copie de la maison" "$log"
+    expect "est en marche" "$log"
 fi
 
 title "Nouveaux réglages"
