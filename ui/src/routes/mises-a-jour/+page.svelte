@@ -4,6 +4,7 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import Notices from '#lib/components/Notices.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
+	import Spinner from '#lib/components/Spinner.svelte';
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import { t } from '#lib/i18n/index.ts';
 	import type { Installed, Published, UpdateStep } from '#lib/model.ts';
@@ -93,9 +94,9 @@
 
 	async function change(wanted: 'update' | 'rollback') {
 		sending = true;
-		asked = undefined;
 		problem = await request('POST', 'updates', { wanted });
 		await load();
+		asked = undefined;
 		sending = false;
 	}
 </script>
@@ -127,7 +128,11 @@
 							aria-current={index === reached ? 'step' : undefined}
 						>
 							<span class="mark">
-								{#if index < reached}<Icon name="check" />{/if}
+								{#if index < reached}
+									<Icon name="check" />
+								{:else if index === reached}
+									<Spinner />
+								{/if}
 							</span>
 							{name}
 						</li>
@@ -183,14 +188,17 @@
 					<div class="gestures">
 						<Button
 							disabled={sending}
+							aria-busy={sending}
 							confirm={t('Installer Genkano {version} et redémarrer.', {
 								version: known.published.version
 							})}
 							onclick={() => change('update')}
 						>
-							{t('Installer et redémarrer')}
+							{#if sending}<Spinner />{/if}{t('Installer et redémarrer')}
 						</Button>
-						<Button variant="outlined" onclick={() => (asked = undefined)}>{t('Annuler')}</Button>
+						<Button variant="outlined" disabled={sending} onclick={() => (asked = undefined)}>
+							{t('Annuler')}
+						</Button>
 					</div>
 				{:else}
 					<div class="gestures">
@@ -199,8 +207,13 @@
 								{t('Mettre à jour')}
 							</Button>
 						{/if}
-						<Button variant="outlined" disabled={searching} onclick={search}>
-							{searching ? t('Recherche en cours') : t('Chercher maintenant')}
+						<Button variant="outlined" aria-busy={searching} disabled={searching} onclick={search}>
+							{#if searching}
+								<Spinner />
+								{t('Recherche en cours')}
+							{:else}
+								{t('Chercher maintenant')}
+							{/if}
 						</Button>
 					</div>
 				{/if}
@@ -223,14 +236,15 @@
 						{#if asked === 'rollback'}
 							<Button
 								disabled={sending}
+								aria-busy={sending}
 								confirm={t('Revenir à Genkano {version} et redémarrer.', {
 									version: known.previous.version
 								})}
 								onclick={() => change('rollback')}
 							>
-								{t('Revenir et redémarrer')}
+								{#if sending}<Spinner />{/if}{t('Revenir et redémarrer')}
 							</Button>
-							<Button variant="outlined" onclick={() => (asked = undefined)}>
+							<Button variant="outlined" disabled={sending} onclick={() => (asked = undefined)}>
 								{t('Annuler')}
 							</Button>
 						{:else}
@@ -316,20 +330,10 @@
 		font-weight: var(--strong);
 	}
 
+	/* Le rond qui tourne prend la place du cercle. */
 	.current .mark {
-		border-color: var(--action);
-	}
-
-	@media (prefers-reduced-motion: no-preference) {
-		.current .mark {
-			animation: wait 1.6s ease-in-out infinite alternate;
-		}
-	}
-
-	@keyframes wait {
-		to {
-			opacity: 0.4;
-		}
+		border: 0;
+		font-size: var(--text-heading);
 	}
 
 	[role='alert'] {

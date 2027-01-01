@@ -1,11 +1,12 @@
 <script lang="ts">
 	import { LOCALE, t } from '#lib/i18n/index.ts';
-	import { read, request, upload } from '#lib/api.ts';
-	import Button from '#lib/components/Button.svelte';
+	import { read, upload } from '#lib/api.ts';
 	import ExtensionCard from '#lib/components/ExtensionCard.svelte';
 	import Link from '#lib/components/Link.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import Notices from '#lib/components/Notices.svelte';
+	import Spinner from '#lib/components/Spinner.svelte';
+	import UpdateAll from '#lib/components/UpdateAll.svelte';
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import type { Extension } from '#lib/model.ts';
 
@@ -60,16 +61,6 @@
 		await Promise.all([load(), versions.loadOffers().catch(() => {})]);
 	}
 
-	/** Une par une : celle qui échoue n'arrête pas les suivantes. */
-	async function updateAll() {
-		if (busy) return;
-		busy = true;
-		problem = null;
-		for (const { id } of updates) problem = (await request('POST', `store/${id}`)) ?? problem;
-		await changed();
-		busy = false;
-	}
-
 	async function install(input: HTMLInputElement) {
 		const file = input.files?.[0];
 		// Le même fichier peut être choisi de nouveau.
@@ -110,24 +101,19 @@
 					disabled={busy}
 					onchange={(event) => install(event.currentTarget)}
 				/>
-				{busy ? t('Installation en cours') : t('Installer ou mettre à jour depuis un fichier')}
+				<span>
+					{#if busy}
+						<Spinner />
+						{t('Installation en cours')}
+					{:else}
+						{t('Installer ou mettre à jour depuis un fichier')}
+					{/if}
+				</span>
 			</label>
 			{#if problem}<p role="alert">{problem}</p>{/if}
 		</section>
 
-		{#if updates.length > 1}
-			<section class="install" aria-label={t('Nouvelles versions')}>
-				<p>{t('{count} extensions ont une nouvelle version.', { count: updates.length })}</p>
-				<Button
-					confirm={t('Mettre à jour toutes les extensions depuis le magasin.')}
-					aria-busy={busy}
-					disabled={busy}
-					onclick={updateAll}
-				>
-					{t('Tout mettre à jour')}
-				</Button>
-			</section>
-		{/if}
+		<UpdateAll onchange={changed} />
 
 		{#if unread}<p role="alert">{t('La liste des extensions n’a pas pu être lue.')}</p>{/if}
 		{#if sorted?.length === 0}
@@ -183,7 +169,6 @@
 
 	.busy {
 		cursor: default;
-		animation: waiting var(--waiting) var(--ease) infinite alternate;
 	}
 
 	input {

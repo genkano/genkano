@@ -40,6 +40,11 @@
 		font: inherit;
 	}
 
+	:global(.field .input::placeholder) {
+		color: color-mix(in srgb, currentColor 75%, transparent);
+		opacity: 1;
+	}
+
 	:global(.field .hint) {
 		font-size: var(--text-s);
 	}
