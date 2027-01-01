@@ -25,6 +25,17 @@ describe('éclairage', () => {
 		expect(lamps.every((item) => item.brightness > 0)).toBe(true);
 	});
 
+	it('laisse de côté une lampe masquée', () => {
+		const [first] = lampsOf(live);
+		const devices = live.home.devices.map((device) => ({
+			...device,
+			hidden: device.id === first?.id
+		}));
+		const rest = lampsOf({ ...live, home: { ...live.home, devices } });
+		expect(rest).toHaveLength(59);
+		expect(rest).not.toContainEqual(first);
+	});
+
 	it('ignore les lampes éteintes dans la lumière d’une pièce', () => {
 		expect(roomLight([])).toBe(0);
 		expect(roomLight([lamp(false, 80)])).toBe(0);

@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { gesture, lastPress, readingText, describe as text } from './format';
-import { apply, emptyHome, isOn, membersOf, numberOf, reachable, type LiveHome } from './live';
+import {
+	apply,
+	emptyHome,
+	isOn,
+	membersOf,
+	numberOf,
+	reachable,
+	shownOf,
+	type LiveHome
+} from './live';
 import { ORIGINAL } from './theme';
 import type { CommandStatus, HomeEvent, State } from './model';
 
@@ -17,6 +26,8 @@ function lampHome(): LiveHome {
 		},
 		states: { a: [{ capability: 'power', value: false }] },
 		unavailable: [],
+		hidden: [],
+		concealed: {},
 		cameras: [],
 		controls: {},
 		actions: {},
@@ -136,12 +147,25 @@ describe('état en direct', () => {
 		expect(live.unavailable).toEqual([]);
 	});
 
+	it('ne montre plus un appareil masqué, mais suit toujours ses valeurs', () => {
+		const live = lampHome();
+		apply(live, { type: 'hidden', hidden: ['a', 'absent'] });
+		expect(shownOf(live)).toEqual([]);
+		const data = { capability: 'power', value: true } as const;
+		send(live, { at_ms: 0, device: 'a', event: 'state_changed', data });
+		expect(isOn(live, 'a')).toBe(true);
+		apply(live, { type: 'hidden', hidden: [] });
+		expect(shownOf(live)).toHaveLength(1);
+	});
+
 	it('oublie les commandes en attente après une reconnexion', () => {
 		const live = lampHome();
 		command(live, 1, { status: 'sent' });
 		apply(live, {
 			type: 'snapshot',
 			...lampHome(),
+			hidden: [],
+			concealed: {},
 			cameras: [],
 			controls: {},
 			network: null,
