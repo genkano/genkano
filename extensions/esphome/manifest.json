@@ -1,7 +1,7 @@
 {
   "id": "esphome",
   "name": "ESPHome",
-  "version": "0.1.3",
+  "version": "0.1.2",
   "description": "Relie les appareils ESPHome, et laisse leurs écrans commander les appareils choisis.",
   "permissions": {
     "provide": true,
