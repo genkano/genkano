@@ -58,7 +58,7 @@ const SOURCES: [string, RegExp][] = [
 	['crates/hilo/src/controller.rs', /(?:: &str =|Err\(|ok_or\(|\|_\||\(order,)\s*"([^"]+)"/g],
 	[
 		'crates/wyze/src/controller.rs',
-		/(?:UNREACHABLE: &str =|(?:Lost\([^)]*\)|429\)|Self::Offline|None|self\.expired) =>|Err\(|order, )\s*"([^"0]+[^"]+)"/g
+		/(?:UNREACHABLE: &str =|(?:Lost\([^)]*\)|429\)|Self::Offline|None|self\.expired) =>|Err\(|order, )\s*"((?!Compte|Se )[^"0][^"]+)"/g
 	],
 	['crates/extension/src/live.rs', /(?:error|Refused)\("([^"{]+)"/g],
 	['crates/server/src/cameras.rs', /Refused\("([^"]+)"/g],

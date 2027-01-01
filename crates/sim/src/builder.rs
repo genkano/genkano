@@ -79,7 +79,7 @@ const EXTRAS: [(&str, Furnishing); 5] = {
         ("entree", ("serrure", "Serrure", 2, 50, &[Lock, LockJammed, Battery])),
         ("palier", ("fumee", "Détecteur de fumée", 50, 50, &[Smoke, CarbonMonoxide, Battery])),
         ("salle-de-bain", ("fuite", "Détecteur de fuite", 60, 80, &[WaterLeak, Battery])),
-        ("cuisine", ("aspirateur", "Aspirateur", 90, 90, &[Vacuum, Battery])),
+        ("cuisine", ("aspirateur", "Aspirateur", 70, 90, &[Vacuum, Battery])),
         ("salon", ("telecommande", "Télécommande", 60, 70, &[Battery])),
     ]
 };

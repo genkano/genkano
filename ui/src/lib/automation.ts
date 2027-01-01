@@ -20,7 +20,8 @@ import type {
 	SunEvent,
 	SwitchCapability,
 	Test,
-	Trigger
+	Trigger,
+	Vacuum
 } from './model';
 import { QUANTITIES, written } from './quantity';
 
@@ -93,6 +94,20 @@ const SWITCHES: Record<
 	}
 };
 
+const VACUUM_WORDS: Record<Vacuum, [happens: string, holds: string]> = {
+	docked: [t('arrive à sa base'), t('est à sa base')],
+	cleaning: [t('commence à nettoyer'), t('nettoie')],
+	paused: [t('s’arrête hors de sa base'), t('est à l’arrêt hors de sa base')],
+	returning: [t('prend le chemin de sa base'), t('rentre à sa base')],
+	stuck: [t('demande de l’aide'), t('attend de l’aide')]
+};
+
+const VACUUM_ORDERS = {
+	clean: t('lancer le ménage de'),
+	pause: t('mettre en pause'),
+	dock: t('renvoyer à sa base')
+};
+
 export function isNumber(state: State): state is Extract<State, { capability: NumberCapability }> {
 	return state.capability in QUANTITIES;
 }
@@ -109,6 +124,7 @@ function testWords(test: Test, tense: Tense): string {
 			? t('passe en mode {mode}', { mode })
 			: t('est en mode {mode}', { mode });
 	}
+	if (test.capability === 'vacuum') return VACUUM_WORDS[test.value][tense === 'happens' ? 0 : 1];
 	// Le serveur refuse un test sur une couleur.
 	if (test.capability === 'color') return t('change de couleur');
 	if (!isNumber(test)) {
@@ -140,6 +156,10 @@ export function testsOf(device: Device, tense: Tense): Choice<Test>[] {
 		if (capability === 'heating_mode') {
 			const modes = device.thermostat?.modes ?? [];
 			return modes.map((value) => ({ comparison: 'equal', capability, value }));
+		}
+		if (capability === 'vacuum') {
+			const all = Object.keys(VACUUM_WORDS) as Vacuum[];
+			return all.map((value) => ({ comparison: 'equal', capability, value }));
 		}
 		if (isSwitch(capability)) {
 			return [true, false].map((value) => ({ comparison: 'equal', capability, value }));
@@ -218,6 +238,8 @@ function commandWords(command: Command): string {
 			return command.value ? t('reprendre la lecture de') : t('mettre en pause');
 		case 'set_heating_mode':
 			return t('mettre en mode {value}', { value: MODES[command.value].toLowerCase() });
+		case 'set_vacuum':
+			return VACUUM_ORDERS[command.value];
 		default:
 			return VERBS[command.command];
 	}
@@ -253,6 +275,11 @@ export function commandsOf(device: Device): Choice<Command>[] {
 			case 'heating_mode':
 				return (device.thermostat?.modes ?? []).map((value) => ({
 					command: 'set_heating_mode',
+					value
+				}));
+			case 'vacuum':
+				return (['clean', 'pause', 'dock'] as const).map((value) => ({
+					command: 'set_vacuum',
 					value
 				}));
 			case 'color':

@@ -65,6 +65,26 @@ describe('pièce', () => {
 		expect(valuesOf({ ...live, states }, cover)).toBe('Pile 70\u00a0%');
 	});
 
+	it('dit ce que fait un aspirateur', () => {
+		const robot = live.home.devices.find(({ id }) => id === 'cuisine.aspirateur')!;
+		const doing = (value: 'docked' | 'cleaning'): LiveHome => ({
+			...live,
+			states: {
+				[robot.id]: [
+					{ capability: 'vacuum', value },
+					{ capability: 'battery', value: 95 }
+				]
+			}
+		});
+		expect(controlIcon(robot)).toBe('vacuum');
+		expect(isActive(doing('docked'), robot)).toBe(false);
+		expect(isActive(doing('cleaning'), robot)).toBe(true);
+		expect(glanceOf(doing('cleaning'), robot)).toMatchObject({
+			status: 'Nettoie',
+			details: ['Pile 95\u00a0%']
+		});
+	});
+
 	it('montre d’abord la mesure utile et ce que fait l’appareil', () => {
 		const heater = find('radiateur');
 		const lamp = find('plafonnier');

@@ -1178,6 +1178,7 @@ dependencies = [
  "argon2",
  "axum",
  "axum-server",
+ "base64 0.23.1",
  "futures-util",
  "genkano-automation",
  "genkano-esphome",

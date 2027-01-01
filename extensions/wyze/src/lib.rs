@@ -51,7 +51,14 @@ impl Extension for Wyze {
             Event::Answered(Answer { request, response }) => {
                 let Some(call) = self.asked.remove(&request) else { return };
                 let reply = response.map(|response| Reply { status: response.status, body: response.body });
-                self.controller.answered(&call, reply.map_err(lost), now_ms)
+                let mut outputs = self.controller.answered(&call, reply.map_err(lost), now_ms);
+                // L'hôte vient peut-être d'apprendre que Wyze ne veut plus du compte : la
+                // prochaine lecture le dirait trop tard.
+                if account::state() == Standing::Expired {
+                    outputs.retain(|output| !matches!(output, Output::Fetch(..)));
+                    outputs.extend(self.controller.expired());
+                }
+                outputs
             }
             Event::Ordered(Order { id, device, command }) => match (DeviceId::new(device), command.try_into()) {
                 (Ok(device), Ok(command)) => self.controller.command(id, &device, command, now_ms),

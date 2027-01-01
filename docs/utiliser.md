@@ -16,7 +16,7 @@ La maison simulée montre tout cela sans compte et sans rien commander de réel.
 Dans « Appareils » :
 
 - **Zigbee** : « Ajouter un appareil » ouvre le réseau pendant 4 minutes. Mettre l'appareil en mode d'association, souvent en gardant son bouton appuyé. Il apparaît dès qu'il entre, puis se renomme. Un appareil déjà associé ailleurs, à Home Assistant par exemple, ne se montre pas : le retirer d'abord là-bas.
-- **Matter** : saisir le code de l'appareil, 11 ou 21 chiffres à côté du logo Matter, ou un texte qui commence par `MT:`. Garder l'appareil allumé, cela peut prendre 3 minutes.
+- **Matter** : saisir le code de l'appareil, 11 ou 21 chiffres à côté du logo Matter, ou un texte qui commence par `MT:`. Garder l'appareil allumé, cela peut prendre 3 minutes. Un aspirateur robot certifié Matter, comme l'eufy X10 Pro Omni, passe par ici. Voir plus bas.
 - **ESPHome** : chercher l'appareil sur le réseau ou écrire son adresse, comme `192.168.1.40` ou `ecran-salon.local`, puis sa clé de chiffrement s'il en a une. Elle est dans son fichier ESPHome, sous `api`, puis `encryption`. Lampes, prises, volets, chauffages, serrures et capteurs sont reconnus. Son nom se change dans ce fichier, pas ici.
 - **Google Cast**, **Android TV** et **Samsung TV** : installer d'abord leur extension depuis le magasin. Voir plus bas.
 - **Hilo** : installer d'abord son extension depuis le magasin, puis relier le compte. Voir plus bas.
@@ -31,6 +31,16 @@ Un écran ou un bouton ESPHome fait pour Home Assistant marche aussi ici, sans c
 - Un nom peut n'apparaître qu'au premier appui sur son bouton.
 - Un écran peut montrer une serrure, jamais l'ouvrir.
 - Un écran programmé pour MQTT, ou sans ESPHome, ne passe pas par ici.
+
+### Aspirateurs robots
+
+Un aspirateur robot certifié Matter se lance, se met en pause et rentre à sa base depuis Genkano, sans compte en ligne. Il sert aussi dans les automatisations, par exemple pour nettoyer quand tout le monde est parti.
+
+1. Mettre à jour l'aspirateur dans l'application de sa marque, puis l'y relier au Wi-Fi de la maison.
+2. Dans cette application, ouvrir les réglages de l'aspirateur, chercher « Matter » (chez eufy, « Works with Matter », puis « Connect to Third-party Ecosystem »), et demander un code d'association. Il ne sert que quelques minutes.
+3. Dans Genkano, « Appareils », ajouter un appareil Matter et saisir ce code.
+
+L'aspirateur reste dans l'application de sa marque, qui garde la carte, les pièces et la puissance d'aspiration. Genkano ne les règle pas encore.
 
 ### Téléviseurs et enceintes
 

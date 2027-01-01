@@ -3,7 +3,7 @@
 	import type { Connection } from '#lib/connection.svelte.ts';
 	import { colorName } from '#lib/color.ts';
 	import { describe, MODES } from '#lib/format.ts';
-	import { colorOf, heatingModeOf, isOn, numberOf, switchOf } from '#lib/live.ts';
+	import { colorOf, heatingModeOf, isOn, numberOf, switchOf, vacuumOf } from '#lib/live.ts';
 	import type { Capability, Device } from '#lib/model.ts';
 	import { Setting } from '#lib/setting.svelte.ts';
 	import Button from './Button.svelte';
@@ -87,6 +87,7 @@
 		mode: 'end'
 	});
 	const playing = $derived(switchOf(live, device.id, 'playing') === true);
+	const vacuum = $derived(vacuumOf(live, device.id));
 	const heating = new Setting({
 		reported: () => numberOf(live, device.id, 'target_temperature') ?? 200,
 		busy,
@@ -103,7 +104,9 @@
 	const measures = $derived(
 		(live.states[device.id] ?? [])
 			.filter(({ capability }) =>
-				['temperature', 'heating', 'consumption', 'battery', 'humidity'].includes(capability)
+				['vacuum', 'temperature', 'heating', 'consumption', 'battery', 'humidity'].includes(
+					capability
+				)
 			)
 			.map(describe)
 	);
@@ -232,6 +235,32 @@
 			>
 				{playing ? t('Pause') : t('Lecture')}
 			</Button>
+		{/if}
+		{#if has('vacuum')}
+			<Button
+				variant="outlined"
+				disabled={disabled || vacuum === 'docked' || vacuum === 'returning'}
+				onclick={() => connection.send(device.id, { command: 'set_vacuum', value: 'dock' })}
+			>
+				{t('Rentrer')}
+			</Button>
+			{#if vacuum === 'cleaning'}
+				<Button
+					variant="light"
+					{disabled}
+					onclick={() => connection.send(device.id, { command: 'set_vacuum', value: 'pause' })}
+				>
+					{t('Pause')}
+				</Button>
+			{:else}
+				<Button
+					variant="light"
+					{disabled}
+					onclick={() => connection.send(device.id, { command: 'set_vacuum', value: 'clean' })}
+				>
+					{t('Nettoyer')}
+				</Button>
+			{/if}
 		{/if}
 		{#if has('brightness')}
 			<Button
