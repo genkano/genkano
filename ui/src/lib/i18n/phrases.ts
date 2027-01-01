@@ -249,6 +249,8 @@ const PHRASES: Record<string, string> = {
 	'une extension utilise {max} sujets MQTT au plus': 'an extension uses at most {max} MQTT topics',
 	'une extension a {max} écrans au plus, avec chacun son identifiant et un titre de 1 à {title} caractères':
 		'an extension has at most {max} screens, each with its own identifier and a title of 1 to {title} characters',
+	"l'interface demandée s'écrit en deux nombres, comme 0.12":
+		'the requested interface is written as two numbers, such as 0.12',
 	'rien ne se commande avec la capacité {capability}':
 		'nothing can be controlled with the capability {capability}',
 	'un sujet MQTT a de 1 à {max} caractères, « + » remplace un niveau et « # » tous les derniers':

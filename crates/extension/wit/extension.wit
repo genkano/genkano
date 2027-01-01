@@ -1,7 +1,8 @@
 /// Ce qu'une extension de Genkano peut voir et demander.
 ///
-/// Encore expérimental : cette interface peut changer tant que la version
-/// commence par 0. Une extension compilée pour une autre version est refusée.
+/// Elle ne fait que grandir : on y ajoute des fonctions, des interfaces et des cas,
+/// sans rien retirer ni renommer, et un champ ajouté à un `record` est un `option`.
+/// Une extension compilée pour une version plus ancienne continue ainsi de marcher.
 package genkano:extension@0.11.0;
 
 interface types {

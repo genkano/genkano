@@ -14,6 +14,7 @@ mod kept;
 mod manifest;
 mod matter;
 mod mqtt;
+mod named;
 mod network;
 mod peers;
 mod provider;
