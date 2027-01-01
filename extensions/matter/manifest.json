@@ -3,5 +3,6 @@
   "name": "Matter",
   "version": "0.1.4",
   "description": "Relie les appareils Matter par matterjs-server.",
-  "permissions": { "provide": true, "matter": true }
+  "permissions": { "provide": true, "matter": true },
+  "needs": "0.12"
 }

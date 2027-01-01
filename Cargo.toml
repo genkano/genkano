@@ -70,6 +70,7 @@ tracing-subscriber = "0.3"
 wasmparser = { version = "0.264", default-features = false, features = ["std", "component-model"] }
 wasmtime = { version = "52", default-features = false, features = ["async", "cache", "component-model", "cranelift", "runtime", "std"] }
 wasmtime-wasi = { version = "52", default-features = false, features = ["p2"] }
+wit-parser = "0.264"
 webpki-roots = "1"
 
 [profile.release]
