@@ -61,7 +61,7 @@
 				},
 			...screens.map((screen) => ({
 				href: addressOf(screen),
-				name: screen.shipped ? said(screen.title) : screen.title,
+				name: said(screen.title),
 				icon: screen.icon
 			})),
 			admin && { href: '/plan/', name: t('Dessiner le plan'), short: t('Dessiner'), icon: 'draw' },

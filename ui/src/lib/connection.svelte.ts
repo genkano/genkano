@@ -1,5 +1,6 @@
 import { createContext } from 'svelte';
 import { read, request } from './api';
+import { brought } from './i18n/brought.svelte';
 import { lampsOf } from './lighting';
 import { apply, emptyHome, reachable } from './live';
 import type {
@@ -81,10 +82,13 @@ export class Connection {
 		}
 		const socket = new WebSocket('/api/v1/live');
 		this.#socket = socket;
+		brought.forget();
 		this.#listen();
 		socket.onmessage = ({ data }) => {
 			this.#listen();
-			apply(this.live, JSON.parse(data) as ServerMessage);
+			const message = JSON.parse(data) as ServerMessage;
+			apply(this.live, message);
+			if ('phrases' in message) void brought.follow(message.phrases, read<Record<string, string>>);
 			this.status = 'open';
 			this.#retry = FIRST_RETRY;
 		};

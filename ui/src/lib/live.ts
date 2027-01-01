@@ -160,6 +160,8 @@ export function apply(live: LiveHome, message: ServerMessage): void {
 		case 'rejected':
 			live.problem = t('Commande refusée : {reason}.', { reason: said(message.reason) });
 			return;
+		// La connexion les relit : ils ne décrivent pas la maison.
+		case 'phrases':
 		case 'alive':
 			return;
 		case 'event':

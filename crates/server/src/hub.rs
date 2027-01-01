@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use axum::extract::ws::Utf8Bytes;
 use genkano_automation::{Automation, AutomationId, Known, News, Origin, Pending, Place, Scene, SceneId, Surroundings};
-use genkano_extension::ExtensionId;
+use genkano_extension::{ExtensionId, Translations};
 use genkano_link::{Network, Node, Panels, Progress, Reading, Update, settable};
 use genkano_model::{
     Command, CommandId, CommandStatus, Device, DeviceId, DeviceStates, Event, EventKind, Home, Plan, State, Theme,
@@ -66,6 +66,8 @@ enum Message<'a> {
         cards: &'a [Carried],
         screens: &'a [CarriedScreen],
         automated: bool,
+        /// Change avec les traductions des extensions. Zéro : il n'y en a pas.
+        phrases: u64,
     },
     Theme {
         theme: Theme,
@@ -113,6 +115,11 @@ enum Message<'a> {
     /// Une extension exécute les automatisations, ou plus aucune.
     Automated {
         automated: bool,
+    },
+    /// Les traductions des extensions ont changé : elles se relisent à part, car bien des
+    /// écrans n'en ont pas besoin.
+    Phrases {
+        phrases: u64,
     },
     Rejected {
         reason: &'a str,
@@ -219,6 +226,8 @@ pub(crate) struct World {
     /// Ce que montrent les extensions.
     cards: Vec<Carried>,
     screens: Vec<CarriedScreen>,
+    /// Leurs textes dans d'autres langues, et le nombre de changements.
+    phrases: (u64, Arc<Translations>),
     /// Quelqu'un est à la maison, ou `None` sans aucun compte.
     pub(crate) occupied: Option<bool>,
     /// Exécutées par une extension, qui suit la maison par `feed`.
@@ -293,6 +302,7 @@ impl Hub {
             theme: Theme::default(),
             cards: Vec::new(),
             screens: Vec::new(),
+            phrases: Default::default(),
             occupied: Some(true),
             automations: BTreeMap::new(),
             pending: BTreeMap::new(),
@@ -331,6 +341,7 @@ impl Hub {
             theme: Theme::default(),
             cards: Vec::new(),
             screens: Vec::new(),
+            phrases: Default::default(),
             occupied: store.occupied()?,
             automations: BTreeMap::new(),
             pending: BTreeMap::new(),
@@ -416,6 +427,21 @@ impl Hub {
             let _ = self.messages.send(encode(&Message::Screens { screens: &screens }));
             world.screens = screens;
         }
+    }
+
+    /// Retient les traductions des extensions, et annonce un changement.
+    pub(crate) fn translate(&self, translations: Translations) {
+        let mut world = self.world();
+        if *world.phrases.1 != translations {
+            let phrases = world.phrases.0 + 1;
+            world.phrases = (phrases, Arc::new(translations));
+            let _ = self.messages.send(encode(&Message::Phrases { phrases }));
+        }
+    }
+
+    /// Les textes des extensions dans d'autres langues.
+    pub(crate) fn translations(&self) -> Arc<Translations> {
+        Arc::clone(&self.world().phrases.1)
     }
 
     /// L'état complet, puis tous les changements qui le suivent, sans trou.
@@ -736,6 +762,7 @@ impl World {
             cards: &self.cards,
             screens: &self.screens,
             automated: self.automated,
+            phrases: self.phrases.0,
         })
     }
 

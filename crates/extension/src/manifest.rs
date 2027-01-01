@@ -7,7 +7,7 @@ use thiserror::Error;
 
 use crate::cards::clean;
 use crate::catalog::step;
-use crate::{Account, Address, CardId, Filter};
+use crate::{Account, Address, CardId, Filter, Translations};
 
 const MAX_ID: usize = 50;
 const MAX_NAME: usize = 100;
@@ -540,6 +540,8 @@ pub struct Manifest {
     screens: Vec<Screen>,
     #[serde(skip_serializing_if = "Option::is_none")]
     needs: Option<String>,
+    #[serde(skip_serializing_if = "Translations::is_empty")]
+    translations: Translations,
 }
 
 /// Ce que cette version ne connaît pas est laissé de côté : une extension plus récente
@@ -558,13 +560,15 @@ struct RawManifest {
     screens: Vec<Screen>,
     #[serde(default)]
     needs: Option<String>,
+    #[serde(default)]
+    translations: Translations,
 }
 
 impl TryFrom<RawManifest> for Manifest {
     type Error = InvalidManifest;
 
     fn try_from(
-        RawManifest { id, name, version, description, permissions, screens, needs }: RawManifest,
+        RawManifest { id, name, version, description, permissions, screens, needs, translations }: RawManifest,
     ) -> Result<Self, InvalidManifest> {
         let name = name.trim().to_owned();
         if name.is_empty() || name.chars().count() > MAX_NAME || name.chars().any(char::is_control) {
@@ -585,7 +589,7 @@ impl TryFrom<RawManifest> for Manifest {
         if needs.as_deref().is_some_and(|needs| step(needs).is_none()) {
             return Err(InvalidManifest::Needs);
         }
-        Ok(Self { id, name, version, description, permissions, screens, needs })
+        Ok(Self { id, name, version, description, permissions, screens, needs, translations })
     }
 }
 
@@ -635,6 +639,11 @@ impl Manifest {
     /// essaie, et refuse l'extension si une fonction lui manque.
     pub fn needs(&self) -> Option<&str> {
         self.needs.as_deref()
+    }
+
+    /// Ses textes dans d'autres langues que la sienne.
+    pub fn translations(&self) -> &Translations {
+        &self.translations
     }
 
     /// Ce que l'extension demande.

@@ -124,6 +124,24 @@ if let Err(refusal) = cards::show(&[card]) {
 
 Un appui arrive dans `Event::Tapped`, avec l'identifiant de la carte et celui du bouton. `show` remplace toutes les cartes : 6 au plus, avec 8 lignes et 3 boutons chacune. Une ligne `important` est mise en couleur. Tous les membres de la maison voient les cartes et peuvent appuyer : ne pas y écrire un secret.
 
+## Parler plusieurs langues
+
+Une extension écrit ses textes dans une langue, et leur traduction dans sa fiche. Genkano n'a pas à les connaître :
+
+```json
+"translations": {
+  "en": {
+    "Suit et commande un robot.": "Follows and controls a robot.",
+    "le robot a refusé la commande ({code})": "the robot refused the command ({code})"
+  }
+}
+```
+
+- Tout ce que l'extension fait afficher peut s'y trouver : sa description, ses réglages, les champs de son compte, et les raisons données à `failed`.
+- Une partie qui change est un trou, trois au plus, comme `{code}`. Le reste doit être exactement ce que l'extension envoie.
+- Ce que Genkano traduit déjà garde sa traduction. Une phrase que deux extensions traduisent autrement reste dans sa langue d'origine.
+- Une maison en 0.7.0 laisse ces traductions de côté et montre le texte d'origine. Une maison plus ancienne refuse la fiche. Pour un écran entier, `Language::say` reste plus simple.
+
 ## Montrer un écran
 
 Un écran s'annonce dans la fiche, et apparaît dans la navigation tant que l'extension est en marche. Trois au plus :

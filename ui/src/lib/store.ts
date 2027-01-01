@@ -1,13 +1,12 @@
 import { LOCALE } from './i18n';
-import { said } from './i18n/phrases';
+import { introduced } from './i18n/phrases';
 import type { Offer } from './model';
 
 /** Ce que la personne veut voir du magasin. */
 export type Shelf = 'all' | 'new' | 'installed';
 
-/** Une extension livrée se lit dans la langue de l'écran, une autre comme son auteur l'écrit. */
-export const offerText = (offer: Offer, written: string) =>
-	offer.shipped ? said(written) : written;
+/** Une extension se lit dans la langue de l'écran, si son auteur l'a traduite. */
+export const offerText = introduced;
 
 const installable = ({ installed, shipped }: Offer) => installed === null && !shipped;
 

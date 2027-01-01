@@ -1,9 +1,13 @@
+import { brought } from './brought.svelte';
 import { language } from './index';
+import { table, translate } from './table';
+import type { Translations } from '../model';
 
 /**
  * Ce que le serveur et les extensions livrées écrivent, en français, avec l'anglais.
  * `server.test.ts` relit les sources du serveur : un nouveau message s'ajoute ici.
- * Une partie entre accolades peut elle-même être une phrase connue.
+ * Une partie entre accolades peut elle-même être une phrase connue. Une nouvelle extension
+ * du magasin apporte plutôt ses phrases, dans `translations` de sa fiche.
  */
 const PHRASES: Record<string, string> = {
 	// Mises à jour
@@ -450,6 +454,9 @@ const PHRASES: Record<string, string> = {
 	'les pièces {one} et {other} se chevauchent': 'the rooms {one} and {other} overlap',
 	'un identifiant ne peut pas être vide': 'an identifier cannot be empty',
 
+	'des traductions vont dans {languages} langues au plus, comme « en », avec {max} phrases de {length} caractères au plus et {holes} trous, les mêmes des deux côtés':
+		'translations go in at most {languages} languages, such as “en”, with at most {max} phrases of {length} characters and {holes} holes, the same on both sides',
+
 	// Extensions livrées
 	Automatisations: 'Automations',
 	'Exécute les automatisations de la maison : déclencheurs, conditions, attentes, horaires et présence.':
@@ -472,28 +479,27 @@ const PHRASES: Record<string, string> = {
 	Zigbee: 'Zigbee'
 };
 
-/** Les phrases à trous, la plus précise d'abord. */
-const PATTERNS = Object.entries(PHRASES)
-	.filter(([french]) => french.includes('{'))
-	.map(([french, english]) => ({
-		pattern: new RegExp(
-			`^${french.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\{(\w+)\}/g, '(?<$1>.+)')}$`,
-			's'
-		),
-		english,
-		weight: french.replace(/\{\w+\}/g, '').length
-	}))
-	.sort((one, other) => other.weight - one.weight);
+const KNOWN = table(PHRASES);
 
-/** Traduit ce qui est connu. Le reste garde sa langue : mieux vaut le lire que le perdre. */
-export function english(text: string): string {
-	if (Object.hasOwn(PHRASES, text)) return PHRASES[text];
-	for (const { pattern, english: known } of PATTERNS) {
-		const parts = pattern.exec(text)?.groups;
-		if (parts) return known.replace(/\{(\w+)\}/g, (_, name) => english(parts[name]));
-	}
-	return text;
+/**
+ * Traduit ce qui est connu. Le reste garde sa langue : mieux vaut le lire que le perdre.
+ * Les phrases d'ici passent devant : une extension ne change pas ce que dit Genkano.
+ */
+export const english = (text: string): string => translate(text, [KNOWN, brought.phrases]);
+
+/** Un texte écrit par le serveur ou une extension, dans la langue de l'écran. */
+export const said = (text: string): string =>
+	language === 'en' ? english(text) : translate(text, [brought.phrases]);
+
+/**
+ * Le nom ou la description d'une extension. Sa propre fiche suffit : elle se lit ainsi
+ * dans le magasin, avant d'être installée.
+ */
+export function introduced(
+	{ shipped, translations }: { shipped: boolean; translations?: Translations },
+	text: string
+): string {
+	const own = translations?.[language];
+	if (own && Object.hasOwn(own, text)) return own[text];
+	return shipped ? said(text) : text;
 }
-
-/** Un texte écrit par le serveur ou une extension livrée, dans la langue de l'écran. */
-export const said = (text: string): string => (language === 'en' ? english(text) : text);

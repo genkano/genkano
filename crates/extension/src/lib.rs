@@ -27,6 +27,7 @@ mod signature;
 mod sockets;
 mod stream;
 mod supervisor;
+mod translations;
 mod tunnel;
 
 /// Le chemin que `convert.rs` attend, ici comme dans le kit.
@@ -57,4 +58,5 @@ pub use runtime::{
 pub use screens::{Page, Settings};
 pub use signature::{Author, SigningKey};
 pub use supervisor::{Exposer, Extension, Health, Setup, Visitor, Watcher};
+pub use translations::{InvalidTranslations, Phrases, Translations};
 pub use tunnel::{Exposure, ExposureError, Hostname, InvalidHostname, Route, TunnelSecret};
