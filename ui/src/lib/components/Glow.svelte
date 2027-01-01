@@ -2,13 +2,25 @@
 	import { glowRadius, lightShare, roomLight, type Lamp } from '#lib/lighting.ts';
 	import type { Rect } from '#lib/model.ts';
 
+	interface Props {
+		area: Rect;
+		lamps: Lamp[];
+		/** La découpe d'une pièce qui n'est pas un rectangle. */
+		clip?: string;
+	}
+
 	/** La lumière d'une pièce : son sol, et un halo autour de chaque lampe allumée. */
-	let { area, lamps }: { area: Rect; lamps: Lamp[] } = $props();
+	let { area, lamps, clip }: Props = $props();
 
 	const percent = (part: number, whole: number) => `${(part / whole) * 100}%`;
 </script>
 
-<div class="room-light" aria-hidden="true" style:--share="{lightShare(roomLight(lamps))}%">
+<div
+	class="room-light"
+	aria-hidden="true"
+	style:--share="{lightShare(roomLight(lamps))}%"
+	style:clip-path={clip}
+>
 	{#each lamps as lamp (lamp.id)}
 		<i
 			style:left={percent(lamp.position.x - area.x, area.width)}

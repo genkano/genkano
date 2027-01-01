@@ -60,7 +60,10 @@ export interface Rect extends Position {
 export interface Room {
 	id: string;
 	name: string;
+	/** Avec un contour, le rectangle qui l'entoure au plus juste. */
 	area: Rect;
+	/** Les coins d'une pièce qui n'est pas un rectangle, dans l'ordre des murs. */
+	outline?: Position[];
 }
 
 export interface Floor {

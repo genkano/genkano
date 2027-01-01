@@ -357,6 +357,10 @@ const PHRASES: Record<string, string> = {
 		'the device {device} is in the unknown room {room}',
 	"l'appareil {device} est hors de la pièce {room}":
 		'the device {device} is outside the room {room}',
+	'le contour de la pièce {room} ne correspond pas à sa place':
+		'the outline of the room {room} does not match its place',
+	"le contour d'une pièce a de 3 à {max} coins": 'the outline of a room has 3 to {max} corners',
+	"les murs d'une pièce se croisent": 'the walls of a room cross each other',
 	'les pièces {one} et {other} se chevauchent': 'the rooms {one} and {other} overlap',
 	'un identifiant ne peut pas être vide': 'an identifier cannot be empty',
 

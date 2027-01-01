@@ -96,6 +96,8 @@ Son avancement revient dans `command_updated` : `requested`, `sent`, puis `confi
 | `GET presence`, `PUT presence` | Sa propre présence : `{"home": false}` | membre |
 | `PUT theme` | L'apparence : `{"hue", "vividness", "light", "corners"}` | administrateur |
 
+Une pièce du plan a une place, `area` (`x`, `y`, `width` et `length`, en centimètres). Si elle n'est pas un rectangle, `outline` donne ses coins dans l'ordre des murs, de 3 à 32 : `[{"x": 0, "y": 0}, …]`. `area` est alors le plus petit rectangle qui les contient. Les murs ne se croisent pas, et deux pièces ne se chevauchent jamais.
+
 ## Automatisations, scènes et tableaux
 
 | Demande | Effet | Rôle |
