@@ -14,6 +14,7 @@
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import { LENGTHS, written } from '#lib/length.ts';
 	import { measure } from '#lib/lengths.svelte.ts';
+	import { shownOf } from '#lib/live.ts';
 	import type { Plan } from '#lib/model.ts';
 	import { cornersOf, shaped, wallLength, type Shape } from '#lib/outline.ts';
 	import {
@@ -52,7 +53,8 @@
 	const NOWHERE = '';
 
 	const connection = getConnection();
-	const devices = $derived(connection.live.home.devices);
+	/** Un appareil masqué garde sa place dans le plan, sans encombrer le dessin. */
+	const devices = $derived(shownOf(connection.live));
 
 	let plan = $state<Plan>();
 	/** Le numéro et le contenu du plan au début du dessin. */

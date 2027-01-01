@@ -14,10 +14,12 @@
 		fresh?: boolean;
 		/** Il reste à le poser sur le plan. */
 		unplaced?: boolean;
+		/** Les écrans ne le montrent pas. */
+		hidden?: boolean;
 		disabled: boolean;
 	}
 
-	let { node, fresh = false, unplaced = false, disabled }: Props = $props();
+	let { node, fresh = false, unplaced = false, hidden = false, disabled }: Props = $props();
 
 	const PROGRESS = $derived({
 		joining: t('Reconnaissance en cours, garde l’appareil éveillé'),
@@ -56,7 +58,8 @@
 			PROGRESS[node.progress],
 			node.health.battery === null
 				? ''
-				: t('Pile {battery}\u00a0%', { battery: node.health.battery })
+				: t('Pile {battery}\u00a0%', { battery: node.health.battery }),
+			hidden ? t('Masqué') : ''
 		]
 			.filter(Boolean)
 			.join(', ')

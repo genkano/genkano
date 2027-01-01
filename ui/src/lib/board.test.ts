@@ -47,6 +47,14 @@ describe('tableaux de bord', () => {
 		expect(choicesOf({ home: { floors: [], devices: [] }, scenes: [], cards: [] })).toEqual([]);
 	});
 
+	it('ne propose plus un appareil masqué, mais garde sa carte', () => {
+		const devices = known.home.devices.map((device) => ({ ...device, hidden: true }));
+		const home = { ...known.home, devices };
+		const labels = choicesOf({ ...known, home }).map(({ label }) => label);
+		expect(labels).toEqual(['Pièce', 'Scène', 'Étage', 'Extension']);
+		expect(cardName(lamp, { ...known, home })).toBe('Lustre');
+	});
+
 	it('chaque carte proposée a un nom', () => {
 		for (const { choices } of choicesOf(known)) {
 			for (const { card } of choices) expect(cardName(card, known)).toBeTruthy();

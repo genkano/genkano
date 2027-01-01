@@ -5,6 +5,7 @@
 	import { Clock } from '#lib/clock.svelte.ts';
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import { lampsOf, litRooms, summary } from '#lib/lighting.ts';
+	import { shownOf } from '#lib/live.ts';
 	import type { Numbered, Room, Scene } from '#lib/model.ts';
 	import { climateOf } from '#lib/room.ts';
 	import { getWall } from '#lib/wall.svelte.ts';
@@ -64,7 +65,7 @@
 	const climate = (room: Room) =>
 		climateOf(
 			live,
-			live.home.devices.filter(({ placement }) => placement?.room === room.id)
+			shownOf(live).filter(({ placement }) => placement?.room === room.id)
 		)[0];
 
 	async function apply(scene: number) {

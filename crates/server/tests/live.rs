@@ -73,6 +73,8 @@ async fn accounts_protect_the_home() {
         ("DELETE", "scenes/1", &bob),
         ("PUT", "place", &bob),
         ("PUT", "theme", &bob),
+        ("PUT", "devices/hidden", &json!({"devices": [], "hidden": true})),
+        ("PUT", "devices/a/details", &json!({"hidden": []})),
         ("GET", "extensions", &bob),
         ("POST", "extensions", &bob),
         ("PUT", "extensions/essai", &bob),
@@ -102,6 +104,12 @@ async fn accounts_protect_the_home() {
         assert_eq!(http(&url, "GET", path, "", &json!(null)).await.0, 401);
         assert_eq!(http(&url, "GET", path, &admin, &json!(null)).await.0, 404);
     }
+    let hide = |device| json!({"devices": [device], "hidden": true});
+    assert_eq!(http(&url, "PUT", "devices/hidden", "", &hide("absent")).await.0, 401);
+    assert_eq!(http(&url, "PUT", "devices/hidden", &admin, &hide("absent")).await.0, 404);
+    assert_eq!(http(&url, "PUT", "devices/a/details", "", &json!({"hidden": []})).await.0, 401);
+    assert_eq!(http(&url, "PUT", "devices/absent/details", &admin, &json!({"hidden": []})).await.0, 404);
+    assert_eq!(http(&url, "PUT", "devices/a/details", &admin, &json!({"hidden": ["lock"]})).await.0, 422);
     // Un bouton s'ouvre aux membres, mais seulement s'il est encore montré.
     assert_eq!(http(&url, "POST", "extensions/essai/cards/a/ok", "", &bob).await.0, 401);
     assert_eq!(http(&url, "POST", "extensions/essai/cards/a/ok", &member, &json!(null)).await.0, 404);
