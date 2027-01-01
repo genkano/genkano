@@ -57,49 +57,30 @@ flowchart LR
 2. Le serveur la confie à l'extension qui apporte l'appareil. Elle la traduit, et l'hôte l'envoie : l'extension ne connaît ni l'adresse ni le mot de passe du courtier.
 3. L'appareil annonce sa nouvelle valeur. La commande devient confirmée, et tous les écrans la voient. Sans réponse à temps, elle échoue et l'écran le dit.
 
-L'essai des téléviseurs, dans `crates/server/tests/televisions.rs`, relie un faux Android TV, un faux Chromecast, un faux téléviseur Samsung et une fausse Apple TV par de vraies connexions, sur les ports 6466, 6467, 8001, 8002, 8009 et 9197 de cette machine. Il demande un réseau qui laisse passer la découverte (mDNS) :
+## Extensions du magasin
+
+Hilo, Tuya, Wyze, eufy, Google Cast, Android TV, Samsung TV et Apple TV ont leur propre dépôt, [`Genkano/extensions`](https://github.com/Genkano/extensions), et sortent sans nouvelle version de Genkano. Leurs essais couvrent aussi l'hôte : comptes en ligne, appareils du réseau et caméras. GitHub les lance à chaque changement avec le Genkano de ce dépôt. Sur sa machine, avec les deux dépôts côte à côte :
 
 ```sh
-cargo test -p genkano-server --test televisions -- --ignored
-```
-
-Celui de Hilo, dans `crates/server/tests/hilo.rs`, relie un compte à un service simulé, puis commande ses appareils :
-
-```sh
-cargo test -p genkano-server --test hilo -- --ignored
-```
-
-`--test tuya` fait de même avec un service Tuya simulé : code QR, demandes chiffrées et messages MQTT. `--test eufy` relie un compte eufy simulé et commande son aspirateur, par un courtier qui demande un certificat.
-
-Celui de Wyze, dans `crates/server/tests/wyze.rs`, relie un compte par un formulaire, commande une prise et met un écran en relation avec une caméra simulée :
-
-```sh
-cargo test -p genkano-server --test wyze -- --ignored
+cargo build -p genkano-server
+GENKANO="$PWD/target/debug/genkano" cargo test --manifest-path ../extensions/Cargo.toml -p genkano-house -- --include-ignored
 ```
 
 ## Organisation
 
 | Dossier | Contenu |
 | --- | --- |
-| `crates/android-tv` | La télécommande réseau d'Android TV : code affiché, touches, volume et alimentation. L'extension `extensions/android-tv` le relie à la maison |
-| `crates/apple-tv` | La télécommande réseau d'une Apple TV : code affiché, clés, chiffrement, veille, lecture et volume, et une Apple TV simulée pour les essais. L'extension `extensions/apple-tv` le relie à la maison |
 | `crates/automation` | Moteur d'automatisations, sans horloge ni réseau : déclencheurs, conditions, actions, délais, modes, horaires, soleil et scènes. L'extension `extensions/automation` le relie à la maison |
-| `crates/cast` | Ce que disent les appareils Google Cast : volume, application et lecture en cours. L'extension `extensions/cast` le relie à la maison |
 | `crates/cloudflare` | La préparation d'un tunnel chez Cloudflare, étape par étape : domaine, tunnel, nom. L'extension `extensions/cloudflare` le relie à la maison ; `crates/server/src/tunnel.rs` lance ensuite `cloudflared` |
 | `crates/esphome` | Ce que disent les appareils ESPHome : leurs messages, ce qu'ils contiennent, leurs commandes, et ce que leurs écrans demandent à la maison. L'extension `extensions/esphome` le relie à la maison |
 | `crates/extension` | Extensions WebAssembly : interface (`wit/extension.wit`), permissions, isolation et relance, connexions MQTT, Matter, ESPHome, aux appareils du réseau (`peers.rs`) et aux appareils Bluetooth par les relais ESPHome (`bluetooth.rs`), comptes en ligne (`account.rs`, `linking.rs`, `stream.rs`), octets vers Internet (`sockets.rs`), appareils qu'elles apportent |
-| `crates/tuya` | Ce que dit le service Tuya : compte, chiffrement, produits, appareils, changements annoncés et commandes. L'extension `extensions/tuya` le relie à la maison |
-| `crates/wyze` | Ce que dit le service Wyze : appareils, prises et caméras. L'extension `extensions/wyze` le relie à la maison |
-| `crates/eufy` | Ce que dit le service eufy : connexion au compte, courtier, aspirateurs et commandes. L'extension `extensions/eufy` le relie à la maison |
-| `crates/hilo` | Ce que dit le service Hilo : appareils, valeurs, connexion ouverte et commandes. L'extension `extensions/hilo` le relie à la maison |
 | `crates/link` | Ce que partagent les extensions qui relient des appareils : changements, appareils physiques, santé, suivi des commandes, et `Controller`, pour un appareil joint sur le réseau |
 | `crates/matter` | Ce que dit matterjs-server : appareils, ponts, valeurs, commandes, ajout et retrait. L'extension `extensions/matter` le relie à la maison |
 | `crates/model` | Plan, pièces, appareils, capacités, états, commandes et événements |
-| `crates/samsung-tv` | La télécommande réseau des téléviseurs Samsung : accord à l'écran, touches, état, volume et réveil. L'extension `extensions/samsung-tv` le relie à la maison |
 | `crates/server` | Programme `genkano` : état de la maison, comptes, sauvegarde SQLite, historique, connexion chiffrée, API `/api/v1` et interface |
 | `crates/sim` | Maison simulée de 20 pièces et 569 entités, toujours identique pour une même graine |
 | `crates/zigbee` | Ce que dit Zigbee2MQTT : appareils, valeurs, commandes, ajout et retrait, santé du réseau. L'extension `extensions/zigbee` le relie à la maison |
-| `extensions` | Kit Rust pour écrire une extension, les extensions livrées (Zigbee, Matter, ESPHome, Automatisations, Énergie, Historique, Cloudflare Tunnel), celles du magasin (Google Cast, Android TV, Samsung TV, Apple TV, Hilo, Tuya, Wyze, eufy), et deux exemples : chauffage et fenêtres, volets et chaleur |
+| `extensions` | Kit Rust pour écrire une extension, les extensions livrées (Zigbee, Matter, ESPHome, Automatisations, Énergie, Historique, Cloudflare Tunnel) et deux exemples : chauffage et fenêtres, volets et chaleur |
 | `installer` | Installateur, commande `genkanoctl`, création des archives, image de conteneur, paquet Debian et version de Zigbee2MQTT |
 | `ui` | Interface SvelteKit, composants UI SDK et système visuel Plan vivant |
 

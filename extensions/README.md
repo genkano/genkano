@@ -11,18 +11,12 @@ Une extension est un crate Rust compilé en WebAssembly. Elle voit la maison à 
 | `matter` | Livrée avec Genkano : relie les appareils de matterjs-server. |
 | `esphome` | Livrée avec Genkano : relie les appareils ESPHome, et répond à leurs écrans. |
 | `cloudflare` | Livrée avec Genkano : prépare un tunnel Cloudflare pour ouvrir la maison sous un nom de domaine. |
-| `cast` | Dans le magasin : relie les Chromecast, téléviseurs et enceintes Google Cast. |
-| `android-tv` | Dans le magasin : relie les téléviseurs et boîtiers Android TV. Elle montre comment relier un appareil qui affiche un code. |
-| `apple-tv` | Dans le magasin : relie les Apple TV. Elle montre comment suivre un appareil dont le port change, et chiffrer soi-même. |
-| `samsung-tv` | Dans le magasin : relie les téléviseurs Samsung. Elle montre comment relier un appareil qui demande un accord sur son écran, et le réveiller. |
-| `tuya` | Dans le magasin : relie les appareils d'un compte Smart Life ou Tuya Smart, avec un code QR. |
-| `eufy` | Dans le magasin : relie les aspirateurs d'un compte eufy, par un courtier qui demande un certificat. |
-| `hilo` | Dans le magasin : relie les appareils d'un compte Hilo. Elle montre comment agir avec un compte en ligne, et garder une connexion ouverte. |
-| `wyze` | Dans le magasin : montre les caméras et commande les prises d'un compte Wyze. Elle montre comment relier un compte par un formulaire, et montrer une caméra en direct. |
 | `automation` | Livrée avec Genkano : exécute les automatisations. |
 | `energy` | Livrée avec Genkano : l'écran Énergie. Elle montre comment décrire un écran avec un total, des barres et un classement. |
 | `history` | Livrée avec Genkano : l'écran Historique. Elle montre comment comparer des courbes. |
 | `heat-shield` | Ferme les volets à 10 % une fois par jour, quand il fait déjà 24 °C et que la météo annonce 28 °C ou plus. Elle ne les rouvre pas. L'endroit de la maison doit être réglé. |
+
+Le dépôt [`Genkano/extensions`](https://github.com/Genkano/extensions) en contient d'autres, publiées dans le magasin : `android-tv` relie un appareil qui affiche un code, `samsung-tv` un appareil qui demande un accord sur son écran, `apple-tv` un appareil dont le port change, `hilo` un compte en ligne, `tuya` un compte relié par un code QR, `eufy` un courtier qui demande un certificat, et `wyze` des caméras en direct.
 
 Une personne garde le dernier mot : un chauffage réglé à la main ou un volet rouvert n'est pas changé de nouveau.
 
@@ -214,18 +208,18 @@ Avec la permission `mqtt`, l'extension parle au courtier de la maison sans en co
 
 Avec la permission `matter`, elle parle au serveur Matter en JSON, sans en connaître l'adresse. `Event::Matter(true)` annonce qu'il est joint, ses messages arrivent dans `Event::MatterMessage`, et `matter::send` lui en envoie. Un message reçu fait 8 Mo au plus : lire celui d'une grande maison appareil par appareil, comme `crates/matter`, pour tenir dans les 32 Mo.
 
-Avec la permission `local`, elle parle en TLS aux appareils que l'administrateur ajoute, sans connaître leur adresse ni la clé montrée. `Event::Peers` donne leur liste, au démarrage puis à chaque changement. `peers::open` ouvre une connexion sur un des ports de la fiche, `Event::PeerOpened` apporte le certificat de l'appareil, `Event::PeerData` ses messages, et `peers::send` lui répond. L'hôte ne vérifie pas ce certificat, que ces appareils signent eux-mêmes : c'est à l'extension de retenir celui qu'elle a reconnu, comme `crates/android-tv`. Sur un port de `clear`, il n'y a ni chiffrement ni certificat : ne rien y envoyer de secret. Avec `announced`, le port 0 (`local::ANNOUNCED`) désigne celui que l'appareil annonce. L'hôte ne le chiffre pas : c'est à l'extension de le faire, et de vérifier qui répond, comme `crates/apple-tv`. `peers::wake` réveille un appareil par l'adresse matérielle qu'il a donnée. Le plus simple est d'écrire un `Controller` (`crates/link/src/local.rs`), sans réseau, et de le relier par `local::handle`.
+Avec la permission `local`, elle parle en TLS aux appareils que l'administrateur ajoute, sans connaître leur adresse ni la clé montrée. `Event::Peers` donne leur liste, au démarrage puis à chaque changement. `peers::open` ouvre une connexion sur un des ports de la fiche, `Event::PeerOpened` apporte le certificat de l'appareil, `Event::PeerData` ses messages, et `peers::send` lui répond. L'hôte ne vérifie pas ce certificat, que ces appareils signent eux-mêmes : c'est à l'extension de retenir celui qu'elle a reconnu, comme [`crates/android-tv`](https://github.com/Genkano/extensions/blob/main/crates/android-tv). Sur un port de `clear`, il n'y a ni chiffrement ni certificat : ne rien y envoyer de secret. Avec `announced`, le port 0 (`local::ANNOUNCED`) désigne celui que l'appareil annonce. L'hôte ne le chiffre pas : c'est à l'extension de le faire, et de vérifier qui répond, comme [`crates/apple-tv`](https://github.com/Genkano/extensions/blob/main/crates/apple-tv). `peers::wake` réveille un appareil par l'adresse matérielle qu'il a donnée. Le plus simple est d'écrire un `Controller` (`crates/link/src/local.rs`), sans réseau, et de le relier par `local::handle`.
 
 Avec la permission `bluetooth`, elle lit et écrit les valeurs des appareils Bluetooth que l'administrateur ajoute. `Event::Peers` donne leur liste. `bluetooth::open` en joint un, et `Event::BluetoothOpened` apporte ce qu'il annonçait, ou `Event::BluetoothClosed` dit qu'il n'est pas joignable. `bluetooth::read` et `bluetooth::write` désignent une valeur par son identifiant complet, une demande à la fois par appareil : la réponse vient dans `Event::BluetoothAnswered`. Rouvrir après une coupure, en attendant un peu plus à chaque échec.
 
-Avec la permission `account`, elle agit avec un compte en ligne, sans jamais voir son jeton. `manifest.json` de `extensions/hilo` est un exemple :
+Avec la permission `account`, elle agit avec un compte en ligne, sans jamais voir son jeton. [La fiche de Hilo](https://github.com/Genkano/extensions/blob/main/extensions/hilo/manifest.json) est un exemple :
 
 - `service` est le nom montré à la personne, `client` et `scope` viennent du service, et `authorize`, `token` et `redirect` sont des adresses complètes en `https`. L'application doit être publique, sans secret, et le service doit donner un jeton durable.
 - La personne se connecte sur `authorize`, puis colle l'adresse de la page `redirect` où elle arrive.
 - `api` liste les adresses de `network` qui reçoivent le jeton. L'hôte l'ajoute à chaque `network::fetch` et le renouvelle : ne pas écrire soi-même `Authorization`.
 - `stream`, facultatif, est un serveur avec lequel garder une connexion ouverte, sous-domaines compris. Il ne reçoit pas le jeton, et peut aussi répondre à `network::fetch`.
 
-Un service sans page de connexion prend `form` à la place de `authorize`, `token`, `client`, `scope` et `redirect`, comme dans `extensions/wyze` :
+Un service sans page de connexion prend `form` à la place de `authorize`, `token`, `client`, `scope` et `redirect`, comme dans [la fiche de Wyze](https://github.com/Genkano/extensions/blob/main/extensions/wyze/manifest.json) :
 
 | Dans `form` | Effet |
 | --- | --- |
@@ -241,7 +235,7 @@ Genkano fait ces demandes lui-même, et ne garde que le jeton durable. Dans ses 
 
 ### Relier le compte soi-même
 
-Quand le service demande autre chose, l'extension mène la connexion, avec `own` et sans `api`. `extensions/tuya` en est l'exemple :
+Quand le service demande autre chose, l'extension mène la connexion, avec `own` et sans `api`. [Tuya](https://github.com/Genkano/extensions/blob/main/extensions/tuya) en est l'exemple :
 
 ```json
 "account": {
@@ -278,7 +272,7 @@ Les appels passent par `network::fetch`, signés par l'extension. Pour un servic
 
 Avec les permissions `live` et `provide`, `live::offer` dit, après `provider::offer`, lesquels de ses appareils sont des caméras. Quand une personne en regarde une, `Event::Watched` donne un numéro et l'appareil. L'extension répond en moins de 25 secondes par `live::ready`, avec les serveurs STUN et TURN à essayer, ou par `live::failed`, avec une raison à montrer. `Event::Signaled` apporte ensuite l'offre du navigateur et ses chemins, et `live::tell` lui donne ceux de la caméra. `Event::Unwatched` dit que la personne est partie.
 
-L'extension traduit ces messages pour son service, par exemple sur une connexion de `network::connect`, permise vers les adresses de `live`. L'image va ensuite de la caméra au navigateur par WebRTC : ni l'extension ni Genkano ne la voient. `extensions/wyze` est un exemple.
+L'extension traduit ces messages pour son service, par exemple sur une connexion de `network::connect`, permise vers les adresses de `live`. L'image va ensuite de la caméra au navigateur par WebRTC : ni l'extension ni Genkano ne la voient. [Wyze](https://github.com/Genkano/extensions/blob/main/extensions/wyze) est un exemple.
 
 ## Exécuter les automatisations
 

@@ -1,8 +1,7 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { brought } from './brought.svelte';
 import { english, introduced, said } from './phrases';
-import { table, translate } from './table';
 
 const read = (path: string) =>
 	readFileSync(new URL(`../../../../${path}`, import.meta.url), 'utf8').split(
@@ -17,12 +16,6 @@ function found(path: string, pattern: RegExp): string[] {
 			// Un message de plusieurs lignes arrête le démarrage : il reste au terminal.
 			.filter((text) => !text.includes('\n'))
 	);
-}
-
-/** Ce que la fiche d'une extension traduit en anglais. */
-function translationsOf(name: string): Record<string, string> {
-	const path = new URL(`../../../../extensions/${name}/manifest.json`, import.meta.url);
-	return existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')).translations?.en ?? {}) : {};
 }
 
 /** Un message qui n'est qu'un trou est écrit ailleurs. */
@@ -60,22 +53,6 @@ const SOURCES: [string, RegExp][] = [
 	['crates/server/src/peers.rs', SENTENCES],
 	['crates/server/src/tunnel.rs', SENTENCES],
 	['crates/extension/src/tunnel.rs', ERRORS],
-	...['cast', 'android-tv', 'samsung-tv'].map((name): [string, RegExp] => [
-		`crates/${name}/src/controller.rs`,
-		/(?:failed\("|Output::Failed\(order, ")([^"]+)"/g
-	]),
-	['crates/tuya/src/account.rs', /(?:: &str =|fail\((?:&format!\()?)\s*"([^"{]+\.)"/g],
-	['crates/eufy/src/account.rs', /const [A-Z]+: &str = "([^"]+\.)";/g],
-	[
-		'crates/eufy/src/controller.rs',
-		/(?:(?:GONE|OFFLINE|SILENT|REFUSED): &str = |return failed\(|Err\(|Output::Failed\(order, )"([^"]+)"/g
-	],
-	['crates/eufy/src/driver.rs', /(?:UNREACHED|REFUSED|CUT): &str = "([^"]+)"/g],
-	['crates/hilo/src/controller.rs', /(?:: &str =|Err\(|ok_or\(|\|_\||\(order,)\s*"([^"]+)"/g],
-	[
-		'crates/wyze/src/controller.rs',
-		/(?:UNREACHABLE: &str =|(?:Lost\([^)]*\)|429\)|Self::Offline|None|self\.expired) =>|Err\(|order, )\s*"((?!Compte|Se )[^"0][^"]+)"/g
-	],
 	['crates/extension/src/live.rs', /(?:error|Refused)\("([^"{]+)"/g],
 	['crates/server/src/cameras.rs', /Refused\("([^"]+)"/g],
 	['crates/esphome/src/controller.rs', /(?:ok_or|Err)\("([^"]+)"\)/g],
@@ -86,11 +63,7 @@ describe('les messages du serveur', () => {
 	it.each(SOURCES)('sont traduits : %s', (path, pattern) => {
 		const texts = found(path, pattern);
 		expect(texts.length).toBeGreaterThan(0);
-		// Une extension du magasin peut traduire ses phrases dans sa propre fiche.
-		const own = table(translationsOf(path.split('/')[1]));
-		expect(
-			texts.filter((text) => english(text) === text && translate(text, [own]) === text)
-		).toEqual([]);
+		expect(texts.filter((text) => english(text) === text)).toEqual([]);
 	});
 
 	it('traduit aussi ce qui est dans un trou', () => {
