@@ -7,8 +7,10 @@
 
 mod controller;
 mod device;
+mod signal;
 
-pub use controller::{Call, Controller, IceServer, Link, Lost, Output, Reply, Request, Stream};
+pub use controller::{Call, Controller, IceServer, Link, Lost, Output, Reply, Request};
+pub use signal::{Candidate, Signal};
 
 /// L'adresse du service.
 pub const API: &str = "https://app.wyzecam.com";

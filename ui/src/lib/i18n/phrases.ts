@@ -288,6 +288,7 @@ const PHRASES: Record<string, string> = {
 	"Wyze n'a pas donné {what}": 'Wyze did not give {what}',
 	'la commande': 'the command',
 	'la caméra': 'the camera',
+	'le réveil de la caméra': 'the wake-up of the camera',
 	"l'appareil ne répond pas à Wyze": 'the device is not responding to Wyze',
 	'le compte Wyze est à relier de nouveau': 'the Wyze account must be connected again',
 	"cet appareil n'est plus dans le compte Wyze": 'this device is no longer in the Wyze account',
@@ -299,8 +300,8 @@ const PHRASES: Record<string, string> = {
 	"l'extension qui relie cette caméra est arrêtée":
 		'the extension that connects this camera is stopped',
 	'le service de la caméra ne répond pas': 'the camera service is not responding',
-	'le service donne une adresse de caméra inattendue':
-		'the service gives an unexpected camera address',
+	'la caméra ne répond pas': 'the camera is not responding',
+	'ce navigateur répond de travers': 'this browser gives an unexpected response',
 	'trop de caméras sont regardées en même temps': 'too many cameras are being watched at once',
 	"cet appareil n'a pas ce réglage": 'this device does not have this setting',
 	"ce réglage n'accepte pas cette valeur": 'this setting does not accept this value',

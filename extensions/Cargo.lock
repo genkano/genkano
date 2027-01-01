@@ -487,6 +487,7 @@ dependencies = [
 name = "genkano-wyze"
 version = "0.6.0"
 dependencies = [
+ "base64",
  "genkano-model",
  "serde",
  "serde_json",

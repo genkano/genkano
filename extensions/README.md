@@ -75,7 +75,7 @@ Copier `window-heating`, l'ajouter aux `members` de `Cargo.toml`, puis changer t
 | `esphome` | Avec `true`, elle peut parler aux appareils ESPHome ajoutés par un administrateur |
 | `local` | Un genre d'appareils du réseau de la maison, ajoutés un par un par un administrateur : `{"service": "_googlecast._tcp", "ports": [8009]}`, 4 ports au plus. Avec `"identity": true`, l'extension leur montre toujours le même certificat. `"clear": [8001]` ajoute des ports sans chiffrement, `"maker": "Samsung"` ne garde que ce fabricant quand d'autres s'annoncent sous le même nom, `"wake": true` permet de réveiller un appareil, et `"consent": true` dit qu'il demande un accord sur son écran au lieu d'un code. `"announced": true` joint le port que l'appareil annonce, qui change à chaque démarrage : `ports` peut alors être vide. `"model": "AppleTV"` ne garde que les modèles qui commencent ainsi |
 | `account` | Un compte en ligne (OAuth 2.0 avec PKCE, ou un formulaire) qu'un administrateur relie : voir plus bas |
-| `live` | Les serveurs où ses caméras rencontrent un navigateur, comme `https://camera.example.com`, sous-domaines compris, 10 au plus. Demande aussi `provide` : voir plus bas |
+| `live` | Les serveurs où ses caméras rencontrent un navigateur, joints par `network::connect`, comme `https://camera.example.com`, sous-domaines compris, 10 au plus. Demande aussi `provide` : voir plus bas |
 | `tunnel` | Avec `true`, elle prépare l'accès à la maison depuis Internet. Genkano ne confie cette tâche qu'à l'extension livrée `cloudflare` |
 | `provide` | Avec `true`, elle peut apporter ses propres appareils |
 | `automation` | Avec `true`, elle exécute les automatisations, donc elle voit et commande toute la maison, serrures comprises. Une seule extension en marche à la fois |
@@ -249,13 +249,13 @@ Les appels passent par `network::fetch`, signés par l'extension. Pour un servic
 
 `account::state` dit si le compte manque, s'il est relié, ou si le service n'en veut plus. L'extension redémarre quand il change. Sans compte, offrir une liste vide. Avec un compte refusé, garder la liste et annoncer les appareils absents : la place qu'ils ont sur le plan ne bouge pas.
 
-`network::connect` ouvre une WebSocket vers `stream`, 2 au plus, et rend un numéro. Ce qui en vient arrive dans `Event::Answered` sous ce numéro : le statut 101 quand elle est ouverte, 200 pour chaque message, une erreur quand elle est coupée. `network::send` y écrit, `network::close` la ferme. L'hôte ne la rouvre jamais de lui-même.
+`network::connect` ouvre une WebSocket vers `stream` ou une adresse de `live`, 8 au plus, et rend un numéro. Ce qui en vient arrive dans `Event::Answered` sous ce numéro : le statut 101 quand elle est ouverte, 200 pour chaque message, une erreur quand elle est coupée. `network::send` y écrit, `network::close` la ferme. L'hôte ne la rouvre jamais de lui-même.
 
 ## Montrer une caméra en direct
 
-Avec les permissions `live` et `provide`, `live::offer` dit, après `provider::offer`, lesquels de ses appareils sont des caméras. Quand une personne en regarde une, `Event::Watched` donne un numéro et l'appareil. L'extension répond en moins de 25 secondes par `live::opened`, avec l'adresse « wss » où la caméra attend et les serveurs STUN et TURN à essayer, ou par `live::failed`, avec une raison à montrer.
+Avec les permissions `live` et `provide`, `live::offer` dit, après `provider::offer`, lesquels de ses appareils sont des caméras. Quand une personne en regarde une, `Event::Watched` donne un numéro et l'appareil. L'extension répond en moins de 25 secondes par `live::ready`, avec les serveurs STUN et TURN à essayer, ou par `live::failed`, avec une raison à montrer. `Event::Signaled` apporte ensuite l'offre du navigateur et ses chemins, et `live::tell` lui donne ceux de la caméra. `Event::Unwatched` dit que la personne est partie.
 
-L'hôte mène cette connexion, au format d'Amazon Kinesis Video Streams, et y relie le navigateur. L'image va ensuite de la caméra au navigateur par WebRTC : ni l'extension ni Genkano ne la voient. `extensions/wyze` est un exemple.
+L'extension traduit ces messages pour son service, par exemple sur une connexion de `network::connect`, permise vers les adresses de `live`. L'image va ensuite de la caméra au navigateur par WebRTC : ni l'extension ni Genkano ne la voient. `extensions/wyze` est un exemple.
 
 ## Exécuter les automatisations
 
