@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::cards::clean;
+use crate::catalog::step;
 use crate::{Account, Address, CardId, Filter};
 
 const MAX_ID: usize = 50;
@@ -58,6 +59,9 @@ pub enum InvalidManifest {
         "un compte a un service, une façon complète de s'y connecter, et un jeton envoyé à des adresses que la fiche demande"
     )]
     Account,
+    /// On ne saurait pas quelles maisons peuvent la lancer.
+    #[error("l'interface demandée s'écrit en deux nombres, comme 0.12")]
+    Needs,
     /// Un capteur ne se commande pas.
     #[error("rien ne se commande avec la capacité {0:?}")]
     NotControllable(Capability),
@@ -519,6 +523,8 @@ pub struct Manifest {
     description: String,
     permissions: Permissions,
     screens: Vec<Screen>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    needs: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -533,13 +539,15 @@ struct RawManifest {
     permissions: Permissions,
     #[serde(default)]
     screens: Vec<Screen>,
+    #[serde(default)]
+    needs: Option<String>,
 }
 
 impl TryFrom<RawManifest> for Manifest {
     type Error = InvalidManifest;
 
     fn try_from(
-        RawManifest { id, name, version, description, permissions, screens }: RawManifest,
+        RawManifest { id, name, version, description, permissions, screens, needs }: RawManifest,
     ) -> Result<Self, InvalidManifest> {
         let name = name.trim().to_owned();
         if name.is_empty() || name.chars().count() > MAX_NAME || name.chars().any(char::is_control) {
@@ -557,7 +565,10 @@ impl TryFrom<RawManifest> for Manifest {
         if screens.len() > MAX_SCREENS || ids.len() < screens.len() {
             return Err(InvalidManifest::Screens);
         }
-        Ok(Self { id, name, version, description, permissions, screens })
+        if needs.as_deref().is_some_and(|needs| step(needs).is_none()) {
+            return Err(InvalidManifest::Needs);
+        }
+        Ok(Self { id, name, version, description, permissions, screens, needs })
     }
 }
 
@@ -601,6 +612,12 @@ impl Manifest {
     /// Les écrans qu'elle ajoute à la navigation.
     pub fn screens(&self) -> &[Screen] {
         &self.screens
+    }
+
+    /// La plus ancienne interface qui lui suffit, comme `0.12`. Sans elle, l'hôte
+    /// essaie, et refuse l'extension si une fonction lui manque.
+    pub fn needs(&self) -> Option<&str> {
+        self.needs.as_deref()
     }
 
     /// Ce que l'extension demande.

@@ -1376,7 +1376,7 @@ mod tests {
         // Une version du magasin illisible, après un retour en arrière, laisse celle livrée.
         let mut broken = next(&read("energy"));
         let at = broken.windows(6).position(|part| part == b"0.12.0").unwrap();
-        broken[at..at + 6].copy_from_slice(b"9.10.0");
+        broken[at..at + 6].copy_from_slice(b"0.10.0");
         store.save_extension(&named("energy"), broken).await.unwrap();
         drop(hub);
         let (hub, _sent) = house_with(&store, site());

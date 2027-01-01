@@ -1,7 +1,7 @@
 {
   "id": "apple-tv",
   "name": "Apple TV",
-  "version": "0.1.1",
+  "version": "0.1.0",
   "description": "Réveille et met en veille une Apple TV, lance la lecture, la met en pause et règle le volume, sans compte Apple.",
   "permissions": {
     "provide": true,
