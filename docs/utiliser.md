@@ -147,8 +147,10 @@ Genkano crée le tunnel et le nom, puis télécharge le programme de Cloudflare,
 
 Un administrateur ouvre le magasin depuis « Extensions », installe une extension, lit ce qu'elle demande, puis choisit ses appareils. Il peut aussi en installer une depuis un fichier. Elle ne voit et ne commande rien d'autre. Zigbee, Matter, ESPHome, les automatisations, l'énergie, l'historique et Cloudflare Tunnel sont des extensions livrées : on peut les arrêter, pas les retirer.
 
+Le magasin se cherche par mots, sans tenir compte des accents : « télé », « chauffage », « zigbee ». « À installer » montre seulement ce qui manque à la maison, « Installées » ce qui est déjà en place. Toucher une extension ouvre sa description entière et tout ce qu'elle demande, avant de l'installer.
+
 Chaque extension du magasin dit ce qui a été vérifié : « Officielle » si l'équipe de Genkano la maintient, « Vérifiée » si deux personnes ont relu cette version, « Contrôlée » si seuls des tests automatiques l'ont examinée. Si le magasin retire une version dangereuse, la maison l'arrête dans la journée et l'écran « Extensions » le dit. Une extension livrée revient alors à la version de Genkano.
 
-Quand le magasin a une nouvelle version, le menu porte une pastille et l'extension montre « Mettre à jour ». Une mise à jour garde l'accord donné ; si elle demande une permission de plus, elle attend un nouvel accord. Une extension livrée se met à jour de la même façon, sans attendre une nouvelle version de Genkano, et « Revenir à la version livrée » annule ce changement.
+Quand le magasin a une nouvelle version, le menu porte une pastille et l'extension montre « Mettre à jour ». S'il y en a plusieurs, « Tout mettre à jour » les fait une par une, depuis le magasin ou l'écran « Extensions » ; celle qui échoue n'arrête pas les suivantes. Une mise à jour garde l'accord donné ; si elle demande une permission de plus, elle attend un nouvel accord. Une extension livrée se met à jour de la même façon, sans attendre une nouvelle version de Genkano, et « Revenir à la version livrée » annule ce changement.
 
 [Écrire une extension](../extensions/README.md) explique comment en créer une.

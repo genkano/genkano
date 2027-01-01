@@ -1,6 +1,7 @@
 //! Le serveur Matter de la maison. L'hôte garde la connexion, et une extension
 //! n'y parle qu'avec la permission `matter`.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
@@ -49,9 +50,9 @@ impl Drop for Connection {
 
 impl Connection {
     /// Joint le serveur, et recommence aussi longtemps qu'il le faut.
-    pub(crate) fn open(server: MatterServer, events: mpsc::Sender<types::Event>) -> Self {
+    pub(crate) fn open(server: MatterServer, label: Arc<str>, events: mpsc::Sender<types::Event>) -> Self {
         let (outgoing, received) = mpsc::channel(OUTGOING);
-        Self { outgoing, online: false, task: tokio::spawn(listen(server, events, received)) }
+        Self { outgoing, online: false, task: tokio::spawn(listen(server, label, events, received)) }
     }
 
     /// Retient l'état annoncé à l'extension.
@@ -74,7 +75,12 @@ type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 /// Garde la connexion ouverte et transmet les messages dans les deux sens. Une
 /// extension lente ralentit la lecture au lieu de perdre un message.
-async fn listen(server: MatterServer, events: mpsc::Sender<types::Event>, mut outgoing: mpsc::Receiver<String>) {
+async fn listen(
+    server: MatterServer,
+    label: Arc<str>,
+    events: mpsc::Sender<types::Event>,
+    mut outgoing: mpsc::Receiver<String>,
+) {
     let url = format!("ws://{}:{}/ws", server.host, server.port);
     let config = WebSocketConfig::default().max_message_size(Some(MAX_MESSAGE)).max_frame_size(Some(MAX_MESSAGE));
     let mut retry = FIRST_RETRY;
@@ -83,7 +89,7 @@ async fn listen(server: MatterServer, events: mpsc::Sender<types::Event>, mut ou
         while outgoing.try_recv().is_ok() {}
         let reason = match timeout(CONNECT, connect_async_with_config(&url, Some(config), true)).await {
             Ok(Ok((socket, _))) => {
-                tracing::info!("connecté au serveur Matter");
+                tracing::info!(extension = %label, "connecté au serveur Matter");
                 retry = FIRST_RETRY;
                 if events.send(types::Event::Matter(true)).await.is_err() {
                     return;
@@ -93,7 +99,7 @@ async fn listen(server: MatterServer, events: mpsc::Sender<types::Event>, mut ou
             Ok(Err(error)) => error.to_string(),
             Err(_) => "aucune réponse".into(),
         };
-        tracing::warn!(reason, "serveur Matter injoignable, nouvel essai dans {} s", retry.as_secs());
+        tracing::warn!(extension = %label, reason, "serveur Matter injoignable, nouvel essai dans {} s", retry.as_secs());
         if events.send(types::Event::Matter(false)).await.is_err() {
             return;
         }

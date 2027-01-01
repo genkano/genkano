@@ -50,7 +50,9 @@ Le réseau Zigbee installé par `genkanoctl` est dans `zigbee`, à côté de `se
 
 ## Quand quelque chose ne va pas
 
-Commencer par `genkanoctl status`, puis `genkanoctl logs genkano` ou `genkanoctl logs genkano-zigbee`. Avec Docker : `docker compose logs`. Avec le paquet Debian : `journalctl -u genkano`.
+L'écran « Journaux », réservé aux administrateurs, montre les mille derniers messages de Genkano et de ses extensions depuis son démarrage, ou ceux d'une seule extension. « Problèmes » ne garde que les avertissements et les erreurs, et « Copier ces messages » prend ce qui est affiché, pour le coller dans une demande d'aide. Les relire avant : ils peuvent nommer des appareils et des adresses de la maison.
+
+Pour les messages d'avant le démarrage et les autres services, comme Zigbee2MQTT : `genkanoctl status`, puis `genkanoctl logs genkano` ou `genkanoctl logs genkano-zigbee`. Avec Docker : `docker compose logs`. Avec le paquet Debian : `journalctl -u genkano`.
 
 | Ce qu'on voit | Que faire |
 | --- | --- |

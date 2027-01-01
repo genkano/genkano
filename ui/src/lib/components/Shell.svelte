@@ -84,6 +84,7 @@
 					icon: 'update',
 					news: Number(versions.known?.published?.newer ?? false)
 				},
+			admin && { href: '/journaux/', name: t('Journaux'), icon: 'log' },
 			{ href: '/apparence/', name: t('Apparence'), icon: 'look', inside: ['/systeme/'] }
 		];
 		return all.filter((place): place is Place => place !== false);

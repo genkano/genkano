@@ -381,6 +381,15 @@ export interface Installed {
 
 export type UpdateStep = 'download' | 'prepare' | 'backup' | 'restart';
 
+/** Un message de `/api/v1/logs`, écrit aussi dans `crates/server/src/logs.rs`. */
+export interface LogLine {
+	at_ms: number;
+	level: 'debug' | 'info' | 'warning' | 'error';
+	/** L'extension qui a écrit ce message. */
+	extension: string | null;
+	text: string;
+}
+
 /** Compare une valeur à une autre, de la même capacité. */
 export type Test = { comparison: 'equal' | 'above' | 'below' } & State;
 
