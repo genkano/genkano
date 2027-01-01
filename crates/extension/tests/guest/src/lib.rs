@@ -14,8 +14,8 @@ use genkano::extension::mqtt;
 use genkano::extension::network::{Method, Refusal, Request, fetch};
 use genkano::extension::peers;
 use genkano::extension::provider;
-use genkano::extension::sockets;
 use genkano::extension::screens::{self, Arrangement, Content, Figure, Page, Section};
+use genkano::extension::sockets;
 use genkano::extension::tunnel;
 use genkano::extension::types::{Capability, Command, Header, PeerLine, RequestFailure, State, Visit};
 

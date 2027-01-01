@@ -232,8 +232,6 @@ const PHRASES: Record<string, string> = {
 		'In the Smart Life or Tuya Smart app: Me, the gear at the top right, Account and Security, then User Code at the very bottom. Open this page on a screen other than your phone: you will scan a code on it.',
 	'Dans l’application, touche le + en haut à droite, puis le lecteur de code. Balaie ce code et accepte la demande. Elle peut nommer Home Assistant : c’est la porte que Tuya ouvre aux maisons comme la tienne.':
 		'In the app, tap the + at the top right, then the code scanner. Scan this code and accept the request. It may mention Home Assistant: it is the door Tuya opens to homes like yours.',
-	"Ce code n'est pas reconnu. Recopie celui que montre l'application, ou demandes-y un nouveau code.":
-		'This code is not recognized. Copy the one shown by the app, or ask it for a new one.',
 	'Tuya ne répond pas. Vérifie la connexion à Internet, ou réessaie plus tard.':
 		'Tuya is not responding. Check the Internet connection, or try again later.',
 	"Personne n'a balayé le code à temps. Recommence du début.":
