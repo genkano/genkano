@@ -1,7 +1,19 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::{Celsius, Color, CommandId, DeviceId, HeatingMode, Mired, Percent, State};
+use crate::{Celsius, Color, CommandId, DeviceId, HeatingMode, Mired, Percent, State, Vacuum};
+
+/// Un ordre pour un aspirateur.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VacuumOrder {
+    /// Commence le ménage, ou le reprend après une pause.
+    Clean,
+    /// S'arrête sur place.
+    Pause,
+    /// Rentre à sa base.
+    Dock,
+}
 
 /// Un ordre pour un appareil. Un capteur n'a aucune commande.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,6 +39,8 @@ pub enum Command {
     SetPlaying(bool),
     /// Règle le volume du son.
     SetVolume(Percent),
+    /// Commande un aspirateur.
+    SetVacuum(VacuumOrder),
 }
 
 impl Command {
@@ -43,6 +57,11 @@ impl Command {
             Self::SetLock(locked) => State::Lock(locked),
             Self::SetPlaying(playing) => State::Playing(playing),
             Self::SetVolume(level) => State::Volume(level),
+            Self::SetVacuum(order) => State::Vacuum(match order {
+                VacuumOrder::Clean => Vacuum::Cleaning,
+                VacuumOrder::Pause => Vacuum::Paused,
+                VacuumOrder::Dock => Vacuum::Docked,
+            }),
         }
     }
 }

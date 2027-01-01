@@ -21,6 +21,7 @@ impl From<model::Capability> for types::Capability {
             C::Lock => Self::Lock,
             C::Playing => Self::Playing,
             C::Volume => Self::Volume,
+            C::Vacuum => Self::Vacuum,
             C::Heating => Self::Heating,
             C::LockJammed => Self::LockJammed,
             C::Temperature => Self::Temperature,
@@ -57,6 +58,50 @@ impl From<types::Heating> for model::HeatingMode {
     }
 }
 
+impl From<model::Vacuum> for types::Vacuum {
+    fn from(vacuum: model::Vacuum) -> Self {
+        match vacuum {
+            model::Vacuum::Docked => Self::Docked,
+            model::Vacuum::Cleaning => Self::Cleaning,
+            model::Vacuum::Paused => Self::Paused,
+            model::Vacuum::Returning => Self::Returning,
+            model::Vacuum::Stuck => Self::Stuck,
+        }
+    }
+}
+
+impl From<types::Vacuum> for model::Vacuum {
+    fn from(vacuum: types::Vacuum) -> Self {
+        match vacuum {
+            types::Vacuum::Docked => Self::Docked,
+            types::Vacuum::Cleaning => Self::Cleaning,
+            types::Vacuum::Paused => Self::Paused,
+            types::Vacuum::Returning => Self::Returning,
+            types::Vacuum::Stuck => Self::Stuck,
+        }
+    }
+}
+
+impl From<model::VacuumOrder> for types::VacuumOrder {
+    fn from(order: model::VacuumOrder) -> Self {
+        match order {
+            model::VacuumOrder::Clean => Self::Clean,
+            model::VacuumOrder::Pause => Self::Pause,
+            model::VacuumOrder::Dock => Self::Dock,
+        }
+    }
+}
+
+impl From<types::VacuumOrder> for model::VacuumOrder {
+    fn from(order: types::VacuumOrder) -> Self {
+        match order {
+            types::VacuumOrder::Clean => Self::Clean,
+            types::VacuumOrder::Pause => Self::Pause,
+            types::VacuumOrder::Dock => Self::Dock,
+        }
+    }
+}
+
 impl From<model::Color> for types::Color {
     fn from(color: model::Color) -> Self {
         Self { hue: color.hue.get(), saturation: color.saturation.get() }
@@ -85,6 +130,7 @@ impl From<model::State> for types::State {
             S::Lock(locked) => Self::Lock(locked),
             S::Playing(playing) => Self::Playing(playing),
             S::Volume(level) => Self::Volume(level.get()),
+            S::Vacuum(vacuum) => Self::Vacuum(vacuum.into()),
             S::Heating(heating) => Self::Heating(heating),
             S::LockJammed(jammed) => Self::LockJammed(jammed),
             S::Temperature(temperature) => Self::Temperature(temperature.get()),
@@ -118,6 +164,7 @@ impl TryFrom<types::Command> for model::Command {
             C::SetLock(locked) => Self::SetLock(locked),
             C::SetPlaying(playing) => Self::SetPlaying(playing),
             C::SetVolume(level) => Self::SetVolume(model::Percent::new(level)?),
+            C::SetVacuum(order) => Self::SetVacuum(order.into()),
         })
     }
 }
@@ -136,6 +183,7 @@ impl From<types::Capability> for model::Capability {
             C::Lock => Self::Lock,
             C::Playing => Self::Playing,
             C::Volume => Self::Volume,
+            C::Vacuum => Self::Vacuum,
             C::Heating => Self::Heating,
             C::LockJammed => Self::LockJammed,
             C::Temperature => Self::Temperature,
@@ -168,6 +216,7 @@ impl TryFrom<types::State> for model::State {
             S::Lock(locked) => Self::Lock(locked),
             S::Playing(playing) => Self::Playing(playing),
             S::Volume(level) => Self::Volume(model::Percent::new(level)?),
+            S::Vacuum(vacuum) => Self::Vacuum(vacuum.into()),
             S::Heating(heating) => Self::Heating(heating),
             S::LockJammed(jammed) => Self::LockJammed(jammed),
             S::Temperature(temperature) => Self::Temperature(model::Celsius::new(temperature)?),
@@ -198,6 +247,7 @@ impl From<model::Command> for types::Command {
             C::SetLock(locked) => Self::SetLock(locked),
             C::SetPlaying(playing) => Self::SetPlaying(playing),
             C::SetVolume(level) => Self::SetVolume(level.get()),
+            C::SetVacuum(order) => Self::SetVacuum(order.into()),
         }
     }
 }

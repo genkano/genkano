@@ -1,7 +1,7 @@
 {
   "id": "android-tv",
   "name": "Android TV",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Allume, éteint et règle le volume des téléviseurs et boîtiers Android TV ou Google TV.",
   "permissions": {
     "provide": true,

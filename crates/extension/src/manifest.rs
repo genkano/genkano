@@ -324,7 +324,8 @@ fn controllable(capability: Capability) -> bool {
         | C::HeatingMode
         | C::Lock
         | C::Playing
-        | C::Volume => true,
+        | C::Volume
+        | C::Vacuum => true,
         C::Heating
         | C::LockJammed
         | C::Temperature
