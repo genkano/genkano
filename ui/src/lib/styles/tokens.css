@@ -129,6 +129,7 @@
 	--fast: 120ms;
 	--lighting: 420ms;
 	--waiting: 600ms;
+	--turning: 900ms;
 	--ease: cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
