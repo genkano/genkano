@@ -31,6 +31,7 @@ Pour travailler sur l'interface, laisser le serveur ouvert et lancer `npm run de
 | `--extensions DOSSIER` | Extensions livrées, compilées |
 | `--code-file FICHIER` | Y écrit le code du premier compte au lieu de l'afficher |
 | `--updates DOSSIER` | Où demander une mise à jour à `genkanoctl` |
+| `--journal PRISE` | Où lire le journal des services installés par `genkanoctl`. Sans elle, l'interface ne montre que les messages de Genkano depuis son démarrage |
 | `--cloudflared FICHIER` | Le programme `cloudflared` à lancer pour l'accès à distance, au lieu de celui que Genkano télécharge |
 | `--store ADRESSE` | Un autre magasin d'extensions : un dossier servi en https, ou en http dans la maison, avec `catalog.json` et les programmes |
 

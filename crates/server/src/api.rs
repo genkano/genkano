@@ -32,6 +32,7 @@ use crate::esphome::BoardRefused as EsphomeRefused;
 use crate::extensions::ExtensionRefused;
 use crate::history::{Period, now_s, recorded};
 use crate::hub::{Hub, PlanRefused, Source, alive, rejected};
+use crate::logs::{LogError, Logs, Service};
 use crate::online::{AccountRefused, Finished};
 use crate::peers::PeerRefused;
 use crate::store::{Store, StoreError};
@@ -79,6 +80,8 @@ pub struct Api {
     pub backups: Option<Arc<Backups>>,
     /// Les mises à jour de Genkano.
     pub updates: Arc<Updates>,
+    /// Les journaux de Genkano et de ses services.
+    pub logs: Arc<Logs>,
     /// L'accès depuis Internet. Une maison simulée n'en a pas.
     pub remote: Option<Arc<Remote>>,
     /// La connexion est chiffrée.
@@ -190,6 +193,7 @@ fn served(api: Api, interface: &Path, from: Recognize) -> Router {
         .route("/backups/{id}/restore", post(restore_backup))
         .route("/updates", get(installed_version).post(change_version))
         .route("/updates/published", get(published_version))
+        .route("/logs", get(logs))
         .route("/place", get(get_place).put(set_place))
         .route("/theme", put(set_theme))
         .route("/presence", get(get_presence).put(set_presence))
@@ -440,6 +444,12 @@ impl From<UpdateError> for Refused {
             }
         };
         Self(status, error.to_string())
+    }
+}
+
+impl From<LogError> for Refused {
+    fn from(error: LogError) -> Self {
+        Self(StatusCode::BAD_GATEWAY, error.to_string())
     }
 }
 
@@ -1197,6 +1207,25 @@ async fn change_version(State(api): State<Api>, headers: HeaderMap, body: Bytes)
     let VersionChange { wanted } = read(&body)?;
     api.updates.ask(wanted)?;
     Ok(StatusCode::ACCEPTED)
+}
+
+#[derive(Deserialize)]
+struct WantedLog {
+    service: Service,
+    /// Le dernier message déjà reçu, pour ne pas renvoyer ceux d'avant.
+    #[serde(default)]
+    since: u64,
+}
+
+/// Un journal nomme les appareils, les adresses et les pannes : il est pour un
+/// administrateur.
+async fn logs(
+    State(api): State<Api>,
+    headers: HeaderMap,
+    Query(WantedLog { service, since }): Query<WantedLog>,
+) -> Result<Response, Refused> {
+    api.visitor(&headers).await?.admin()?;
+    Ok(json(&api.logs.read(service, since).await?))
 }
 
 /// Ce que l'interface doit montrer en s'ouvrant.

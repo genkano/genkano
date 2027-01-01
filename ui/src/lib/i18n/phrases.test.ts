@@ -28,6 +28,7 @@ const SOURCES: [string, RegExp][] = [
 		'backups',
 		'boards',
 		'extensions',
+		'logs',
 		'online',
 		'store',
 		'updates'

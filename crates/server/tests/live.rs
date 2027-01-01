@@ -30,6 +30,7 @@ async fn start_with(accounts: Option<Arc<Accounts>>) -> String {
         accounts,
         backups: None,
         updates: Arc::default(),
+        logs: Arc::default(),
         encrypted: false,
         remote: None,
     };
@@ -77,6 +78,7 @@ async fn accounts_protect_the_home() {
         ("PUT", "extensions/essai", &bob),
         ("DELETE", "extensions/essai", &bob),
         ("GET", "backups", &bob),
+        ("GET", "logs?service=home", &bob),
         ("GET", "updates", &bob),
         ("GET", "updates/published", &bob),
         ("POST", "updates", &json!({"wanted": "rollback"})),

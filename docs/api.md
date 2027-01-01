@@ -153,6 +153,7 @@ Réservé aux administrateurs. La maison simulée n'a pas de sauvegarde.
 | `POST backups/import` | Ajouter une copie : le corps est le fichier |
 | `GET backups/{id}`, `DELETE backups/{id}` | Télécharger ou effacer une copie |
 | `POST backups/{id}/restore` | Restaurer. Le serveur redémarre et les sessions se ferment |
+| `GET logs?service=…` | Le journal de `home` (Genkano et ses extensions), `mqtt`, `zigbee`, `matter` ou `update` : mille messages au plus, du plus ancien au plus récent. La réponse nomme ceux de cette installation dans `services`. Avec `since`, en millisecondes, seulement à partir du premier message de ce moment |
 | `GET updates` | La version en place, celle d'avant, la dernière publiée et l'avancement |
 | `GET updates/published` | Demander à GitHub la dernière version |
 | `POST updates` | `{"wanted": "update"}` ou `{"wanted": "rollback"}`. Suivre ensuite `GET updates` |

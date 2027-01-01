@@ -2,6 +2,7 @@
 	import { LOCALE, t } from '#lib/i18n/index.ts';
 	import { said } from '#lib/i18n/phrases.ts';
 	import { request } from '#lib/api.ts';
+	import { logAddress } from '#lib/logs.ts';
 	import { concerned, leaks, rightsOf, stateOf } from '#lib/extension.ts';
 	import type { Entrusted, Extension, ExtensionCard, Offer, Snapshot } from '#lib/model.ts';
 	import AccountLink from './AccountLink.svelte';
@@ -336,6 +337,14 @@
 				)}
 			{:else}
 				{t('Sans signature : rien ne prouve qui l’a écrite, ni qui écrira ses mises à jour.')}
+			{/if}
+			{#if !waiting}
+				<a
+					href={logAddress(`home/${extension.id}`)}
+					aria-label={t('Voir le journal de {name}', { name })}
+				>
+					{t('Voir le journal')}
+				</a>
 			{/if}
 		</p>
 	{:else}

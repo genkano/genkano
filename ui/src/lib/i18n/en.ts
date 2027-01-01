@@ -1037,6 +1037,33 @@ export const en = {
 	'Revenir et redémarrer': 'Go back and restart',
 	'Revenir à la version {version}': 'Go back to version {version}',
 
+	// Journaux
+	Journaux: 'Logs',
+	Journal: 'Log',
+	'Voir le journal': 'See the log',
+	'Voir le journal de {name}': 'See the log of {name}',
+	'Courtier MQTT': 'MQTT broker',
+	'Serveur Matter': 'Matter server',
+	'Messages à montrer': 'Messages to show',
+	Tous: 'All',
+	Problèmes: 'Problems',
+	'Chercher dans le journal': 'Search the log',
+	'Seul un administrateur peut lire les journaux.': 'Only an administrator can read the logs.',
+	'Ce journal n’a pas pu être lu. Nouvel essai dans quelques secondes.':
+		'This log could not be read. Trying again in a few seconds.',
+	'Ici, seuls les messages de Genkano depuis son démarrage se lisent.':
+		'Only the messages from Genkano since it started can be read here.',
+	'Aucun message pour l’instant.': 'No messages yet.',
+	'Aucun message ne correspond.': 'No matching messages.',
+	'{count} messages': '{count} messages',
+	'{count} message': '{count} message',
+	'Derniers messages': 'Latest messages',
+	'Copier ces messages': 'Copy these messages',
+	'Messages copiés': 'Messages copied',
+	'La copie a été refusée par le navigateur.': 'The browser refused to copy.',
+	Erreur: 'Error',
+	Avertissement: 'Warning',
+
 	// Couleurs et appareils ESPHome
 	Couleur: 'Color',
 	'Couleur : {name}': 'Color: {name}',

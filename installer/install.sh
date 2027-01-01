@@ -122,6 +122,7 @@ detect_system() {
     SETTINGS=$ETC/install.conf
     BACKUPS=$VAR/sauvegardes
     UPDATES=$VAR/mises-a-jour
+    JOURNAL=/run/$ID-journal
     SYSFS=${GENKANO_SYSFS:-/sys}
     MQTT_CONFIG=$ETC
 }
@@ -268,6 +269,77 @@ remove_update_watch() {
     [ "$INIT" = systemd ] && [ -f "/etc/systemd/system/$ID-update.path" ] || return 0
     systemctl disable --quiet --now "$ID-update.path"
     rm -f "/etc/systemd/system/$ID-update.path" "/etc/systemd/system/$ID-update.service"
+    systemctl daemon-reload
+}
+
+# Un administrateur lit les journaux dans l'interface. Le serveur n'a pas le droit
+# d'ouvrir celui de la machine : il envoie un nom à cette prise, et un compte
+# sans autre droit lui répond avec le journal d'un service de Genkano.
+write_journal_reader() {
+    if ! watches_updates; then
+        remove_journal_reader
+        return
+    fi
+    names=home
+    [ "$MODE" != zigbee ] || names="$names mqtt zigbee"
+    [ "$MATTER" != local ] || names="$names matter"
+    cat >"$ETC/$ID-journal.sh" <<EOF
+# Écrit par genkanoctl. L'option --all garde les lignes longues ou en couleurs.
+read -r name
+case \$name in
+    home) unit=$ID ;;
+    mqtt | zigbee | matter | update) unit=$ID-\$name ;;
+    *) exit 1 ;;
+esac
+echo "services $names update"
+exec journalctl --unit "\$unit.service" --lines 1000 --no-pager --quiet --all --output json --output-fields MESSAGE,PRIORITY
+EOF
+    chmod 644 "$ETC/$ID-journal.sh"
+    cat >"/etc/systemd/system/$ID-journal.socket" <<EOF
+[Unit]
+Description=Journaux de Genkano montrés dans l'interface
+
+[Socket]
+ListenStream=$JOURNAL
+SocketUser=$SERVER_USER
+SocketMode=0600
+Accept=yes
+MaxConnections=8
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target
+EOF
+    cat >"/etc/systemd/system/$ID-journal@.service" <<EOF
+[Unit]
+Description=Lecture d'un journal de Genkano
+CollectMode=inactive-or-failed
+
+[Service]
+ExecStart=/bin/sh $ETC/$ID-journal.sh
+StandardInput=socket
+StandardOutput=socket
+StandardError=null
+DynamicUser=yes
+SupplementaryGroups=systemd-journal
+RuntimeMaxSec=20
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+ProtectHome=yes
+EOF
+    systemctl daemon-reload
+    systemctl enable --quiet "$ID-journal.socket"
+    # Un changement de réglage ne s'applique qu'à une prise rouverte.
+    systemctl restart "$ID-journal.socket" ||
+        note "les journaux des services ne se liront pas dans l'interface, seulement avec « genkanoctl logs »"
+}
+
+remove_journal_reader() {
+    [ "$INIT" = systemd ] && [ -f "/etc/systemd/system/$ID-journal.socket" ] || return 0
+    systemctl disable --quiet --now "$ID-journal.socket"
+    rm -f "/etc/systemd/system/${ID:?}-journal.socket" "/etc/systemd/system/${ID:?}-journal@.service" \
+        "${ETC:?}/${ID:?}-journal.sh"
     systemctl daemon-reload
 }
 
@@ -1013,6 +1085,7 @@ write_configuration() {
     fi
     write_server_script
     write_update_watch
+    write_journal_reader
     writable=$VAR/copies
     ! watches_updates || writable="$writable $UPDATES/request"
     write_service "$ID" "Genkano" "$SERVER_USER" "$VAR/serveur" "${ZIGBEE_AFTER:-}" "$writable"
@@ -1047,7 +1120,7 @@ write_server_script() {
     esac
     [ "$MODE" = simulation ] ||
         set -- "$@" --data "$VAR/serveur/$ID.db" --backups "$VAR/copies" --code-file "$VAR/serveur/code"
-    ! watches_updates || set -- "$@" --updates "$UPDATES"
+    ! watches_updates || set -- "$@" --updates "$UPDATES" --journal "$JOURNAL"
     file=$ETC/$ID.sh
     (
         umask 077
@@ -1603,6 +1676,7 @@ cmd_rollback() {
     fi
     # Une version d'avant les demandes de l'interface ne les surveille pas.
     grep -q write_update_watch "$OPT/current/install.sh" 2>/dev/null || remove_update_watch
+    grep -q write_journal_reader "$OPT/current/install.sh" 2>/dev/null || remove_journal_reader
     if [ "$MATTER" = local ] && ! grep -q write_matter "$OPT/current/install.sh"; then
         service_remove "$ID-matter"
         note "cette version ne sait pas relier Matter. Son réseau est gardé : le remettre avec --matter après une mise à jour."
@@ -1772,6 +1846,7 @@ cmd_uninstall() {
         confirm "Retirer Genkano ? Les données restent dans $VAR."
     fi
     remove_update_watch
+    remove_journal_reader
     for service in "$ID" "$ID-zigbee" "$ID-mqtt" "$ID-matter"; do service_remove "$service"; done
     rm -rf "$OPT"
     rm -f "$CONTROL" "$OLD_CONTROL" "$UPDATES/previous" "$UPDATES/status"
