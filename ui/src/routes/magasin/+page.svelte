@@ -1,15 +1,17 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { LOCALE, t } from '#lib/i18n/index.ts';
-	import { said } from '#lib/i18n/phrases.ts';
+	import { several, t } from '#lib/i18n/index.ts';
 	import { request } from '#lib/api.ts';
 	import Button from '#lib/components/Button.svelte';
+	import Choice from '#lib/components/Choice.svelte';
+	import Field from '#lib/components/Field.svelte';
 	import Link from '#lib/components/Link.svelte';
 	import Notices from '#lib/components/Notices.svelte';
+	import OfferDetails from '#lib/components/OfferDetails.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import { getConnection } from '#lib/connection.svelte.ts';
-	import { leaks, rightsOf } from '#lib/extension.ts';
 	import type { Offer } from '#lib/model.ts';
+	import { find, offerText, onShelf, type Shelf } from '#lib/store.ts';
 	import { getVersions } from '#lib/versions.svelte.ts';
 
 	const connection = getConnection();
@@ -21,23 +23,28 @@
 	let busy = $state<string>();
 	let problem = $state<{ id: string; text: string }>();
 
-	/** Une extension livrée se lit dans la langue de l'écran, une autre comme son auteur l'écrit. */
-	const text = (offer: Offer, written: string) => (offer.shipped ? said(written) : written);
-
-	/** Ce qui a été fait, pas une promesse : une relecture réduit le risque sans l'annuler. */
+	/** Le mot de la fiche. Les détails disent ce qu'il veut dire. */
 	const BADGES: Record<NonNullable<Offer['badge']>, string | null> = {
-		official: t('Officielle : maintenue par l’équipe de Genkano.'),
-		verified: t('Vérifiée : cette version a été relue par deux personnes.'),
-		checked: t('Contrôlée : tests automatiques réussis, sans relecture humaine de cette version.'),
+		official: t('Officielle'),
+		verified: t('Vérifiée'),
+		checked: t('Contrôlée'),
 		unknown: null
 	};
 
-	/** Ce qui reste à installer passe devant. */
-	const rank = ({ installed, newer, shipped }: Offer) =>
-		newer ? 0 : installed === null && !shipped ? 1 : 2;
-	const sorted = $derived(
-		versions.offers?.toSorted((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, LOCALE))
-	);
+	let query = $state('');
+	let shelf = $state<Shelf>('all');
+	const offers = $derived(versions.offers ?? []);
+	const found = $derived(find(onShelf(offers, shelf), query));
+	const SHELVES: { value: Shelf; name: string }[] = [
+		{ value: 'all', name: t('Toutes') },
+		{ value: 'new', name: t('À installer') },
+		{ value: 'installed', name: t('Installées') }
+	];
+
+	/** L'extension dont les détails sont ouverts. Elle reste écrite pendant que la fenêtre se ferme. */
+	let detailed = $state<string>();
+	let open = $state(false);
+	const shown = $derived(offers.find(({ id }) => id === detailed));
 
 	// Ouvrir le magasin, c'est vouloir ce qu'il a maintenant.
 	$effect(() => {
@@ -70,7 +77,11 @@
 
 <main>
 	<div>
-		<PageHeader title={t('Magasin')} />
+		<PageHeader title={t('Magasin')}>
+			{#if admin}
+				<Link class="button outlined" href="/extensions/">{t('Voir ses extensions')}</Link>
+			{/if}
+		</PageHeader>
 		<Notices />
 	</div>
 
@@ -79,14 +90,6 @@
 	{:else if !admin}
 		<p>{t('Seul un administrateur peut gérer les extensions.')}</p>
 	{:else}
-		<p>
-			{t(
-				'Les extensions publiées pour Genkano. Une extension installée ne fait rien avant que tu acceptes ce qu’elle demande.'
-			)}
-		</p>
-		<div>
-			<Link class="button outlined" href="/extensions/">{t('Voir ses extensions')}</Link>
-		</div>
 		{#if unread}
 			<p role="alert">
 				{t(
@@ -94,80 +97,74 @@
 				)}
 			</p>
 		{/if}
-		{#if sorted?.length === 0}
+		{#if versions.offers?.length === 0}
 			<p>{t('Le magasin est vide pour cette version de Genkano.')}</p>
-		{:else if sorted}
-			<ul class="offers">
-				{#each sorted as offer (offer.id)}
-					{const name = $derived(text(offer, offer.name))}
-					{const groups = $derived(rightsOf(offer))}
+		{:else if versions.offers}
+			<search>
+				<Field
+					type="search"
+					label={t('Chercher une extension')}
+					placeholder={t('Téléviseur, chauffage, Zigbee…')}
+					autocomplete="off"
+					enterkeyhint="search"
+					required={false}
+					bind:value={query}
+				/>
+				<Choice
+					label={t('Extensions à montrer')}
+					quiet
+					options={SHELVES}
+					value={shelf}
+					onchange={(value) => (shelf = value)}
+				/>
+			</search>
+			<p class="count" role="status">
+				{several(found.length)
+					? t('{count} extensions', { count: found.length })
+					: t('{count} extension', { count: found.length })}
+			</p>
+			{#if found.length === 0}
+				<div class="none">
+					<p>{t('Aucune extension ne correspond.')}</p>
+					<Button
+						variant="outlined"
+						onclick={() => {
+							query = '';
+							shelf = 'all';
+						}}
+					>
+						{t('Tout montrer')}
+					</Button>
+				</div>
+			{/if}
+			<ul>
+				{#each found as offer (offer.id)}
+					{const name = $derived(offerText(offer, offer.name))}
 					<li>
 						<article>
-							<h2>{name}</h2>
-							{#if offer.description}<p>{text(offer, offer.description)}</p>{/if}
-							{#if offer.badge && BADGES[offer.badge]}<p>{BADGES[offer.badge]}</p>{/if}
-							{#if groups.length > 0}
-								<details>
-									<summary>{t('Ce qu’elle demande')}</summary>
-									{#each groups as { title, rights } (title)}
-										<h3>{title}</h3>
-										<ul>
-											{#each rights as { key, text, serious } (key)}
-												<li class={{ serious }}>{text}</li>
-											{/each}
-										</ul>
-									{/each}
-									{#if leaks(offer.permissions)}
-										<p class="serious">
-											{t('Ce qu’elle voit peut être envoyé à ces adresses.')}
-										</p>
+							<div class="head">
+								<div>
+									<h2>
+										<button
+											type="button"
+											aria-label={t('Détails, {name}', { name })}
+											aria-haspopup="dialog"
+											onclick={() => {
+												detailed = offer.id;
+												open = true;
+											}}
+										>
+											{name}
+										</button>
+									</h2>
+									{#if offer.badge && BADGES[offer.badge]}
+										<p class="badge">{BADGES[offer.badge]}</p>
 									{/if}
-								</details>
-							{:else}
-								<p>{t('Elle ne demande aucune permission.')}</p>
-							{/if}
-							{#if problem?.id === offer.id}<p role="alert">{problem.text}</p>{/if}
-							<div class="foot">
-								<p>
-									{t('Version {version}, {size} Ko.', {
-										version: offer.version,
-										size: Math.ceil(offer.size / 1024)
-									})}
-									{#if offer.newer && offer.installed}
-										{t('Installée en version {installed}', { installed: offer.installed })}
-									{/if}
-								</p>
-								{#if offer.newer}
-									<Button
-										aria-label={t('Mettre à jour {name}', { name })}
-										confirm={t('Mettre à jour l’extension {name} depuis le magasin.', { name })}
-										aria-busy={busy === offer.id}
-										disabled={busy !== undefined}
-										onclick={() => install(offer)}
-									>
-										{t('Mettre à jour')}
-									</Button>
-								{:else if offer.installed !== null}
-									<strong>{t('Installée, à jour')}</strong>
-								{:else if offer.shipped}
-									<p>
-										{t('Livrée avec Genkano, pour un réseau que cette maison n’utilise pas.')}
-									</p>
-								{:else}
-									<Button
-										aria-label={t('Installer {name}', { name })}
-										confirm={t(
-											'Installer l’extension {name} depuis le magasin. Elle attendra encore un accord avant de démarrer.',
-											{ name }
-										)}
-										aria-busy={busy === offer.id}
-										disabled={busy !== undefined}
-										onclick={() => install(offer)}
-									>
-										{t('Installer')}
-									</Button>
-								{/if}
+								</div>
+								<div class="action">{@render action(offer)}</div>
 							</div>
+							<p class="description">{offerText(offer, offer.description)}</p>
+							{#if problem?.id === offer.id}<p role="alert">{problem.text}</p>{/if}
 						</article>
 					</li>
 				{/each}
@@ -175,72 +172,167 @@
 		{:else if !unread}
 			<p>{t('Lecture du magasin')}</p>
 		{/if}
+		{#if shown}
+			<OfferDetails offer={shown} bind:open>
+				{#if problem?.id === shown.id}<p role="alert">{problem.text}</p>{/if}
+				{@render action(shown)}
+			</OfferDetails>
+		{/if}
 	{/if}
 </main>
+
+{#snippet action(offer: Offer)}
+	{const name = $derived(offerText(offer, offer.name))}
+	{#if offer.newer}
+		<Button
+			aria-label={t('Mettre à jour {name}', { name })}
+			confirm={t('Mettre à jour l’extension {name} depuis le magasin.', { name })}
+			aria-busy={busy === offer.id}
+			disabled={busy !== undefined}
+			onclick={() => install(offer)}
+		>
+			{t('Mettre à jour')}
+		</Button>
+	{:else if offer.installed !== null}
+		<strong>{t('Installée')}</strong>
+	{:else if offer.shipped}
+		<span>{t('Livrée avec Genkano')}</span>
+	{:else}
+		<Button
+			aria-label={t('Installer {name}', { name })}
+			confirm={t(
+				'Installer l’extension {name} depuis le magasin. Elle attendra encore un accord avant de démarrer.',
+				{ name }
+			)}
+			aria-busy={busy === offer.id}
+			disabled={busy !== undefined}
+			onclick={() => install(offer)}
+		>
+			{t('Installer')}
+		</Button>
+	{/if}
+{/snippet}
 
 <style>
 	main {
 		display: grid;
-		gap: var(--space-5);
-		max-width: 48rem;
+		gap: var(--space-4);
+		max-width: var(--page);
 		margin-inline: auto;
 		padding: var(--space-5);
 	}
 
+	search {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		align-items: end;
+		gap: var(--space-4);
+	}
+
+	@media (max-width: 47.99rem) {
+		search {
+			grid-template-columns: minmax(0, 1fr);
+			gap: var(--space-3);
+		}
+	}
+
+	.count,
+	.badge {
+		font-size: var(--text-s);
+	}
+
+	.none {
+		display: grid;
+		justify-items: start;
+		gap: var(--space-4);
+	}
+
 	ul {
 		display: grid;
-		gap: var(--space-1);
+		grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+		gap: var(--space-4);
 		margin: 0;
 		padding: 0;
 		list-style: none;
 	}
 
-	.offers {
-		gap: var(--space-4);
-	}
-
 	article {
+		position: relative;
 		display: grid;
-		gap: var(--space-4);
-		padding: var(--space-5);
+		align-content: start;
+		gap: var(--space-2);
+		height: 100%;
+		padding: var(--space-4);
 		border-radius: var(--radius-large);
 		background: var(--paper);
 		box-shadow: var(--raised);
 		overflow-wrap: anywhere;
 	}
 
-	h2 {
-		font-size: var(--text-l);
-		font-weight: var(--strong);
+	.head {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		gap: var(--space-3);
+		min-height: var(--touch);
 	}
 
-	h3 {
-		margin: var(--space-3) 0 var(--space-1);
-		padding: 0;
+	h2 {
 		font-size: var(--text-m);
 		font-weight: var(--strong);
 	}
 
-	summary {
-		min-height: var(--touch);
-		align-content: center;
+	h2 button {
+		padding: 0;
+		border: 0;
+		background: none;
+		color: inherit;
+		font: inherit;
+		text-align: start;
 		cursor: pointer;
 	}
 
-	.serious,
+	/* Toute la fiche ouvre les détails, sauf son bouton. */
+	h2 button::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		border-radius: var(--radius-large);
+	}
+
+	h2 button:hover::after {
+		background: color-mix(in srgb, currentColor 5%, transparent);
+	}
+
+	h2 button:focus-visible {
+		outline: none;
+	}
+
+	h2 button:focus-visible::after {
+		outline: var(--line) solid var(--ink);
+		outline-offset: 2px;
+	}
+
+	.action {
+		z-index: 1;
+		flex: none;
+		max-width: 50%;
+		font-size: var(--text-s);
+		text-align: end;
+	}
+
+	/* Les détails ont le texte entier. */
+	.description {
+		display: -webkit-box;
+		overflow: hidden;
+		height: fit-content;
+		-webkit-box-orient: vertical;
+		font-size: var(--text-s);
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+	}
+
 	[role='alert'] {
 		font-weight: var(--strong);
-	}
-
-	.foot {
-		display: flex;
-		flex-wrap: wrap;
-		justify-content: space-between;
-		align-items: center;
-		gap: var(--space-3);
-	}
-
-	.foot > p:first-child {
-		font-size: var(--text-s);
 	}
 </style>
