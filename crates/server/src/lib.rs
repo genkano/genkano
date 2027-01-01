@@ -11,6 +11,7 @@ mod extensions;
 mod history;
 mod hub;
 mod offers;
+mod online;
 mod peers;
 mod source;
 mod store;

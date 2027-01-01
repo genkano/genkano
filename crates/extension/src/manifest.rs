@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::cards::clean;
-use crate::{Address, CardId, Filter};
+use crate::{Account, Address, CardId, Filter};
 
 const MAX_ID: usize = 50;
 const MAX_NAME: usize = 100;
@@ -52,6 +52,11 @@ pub enum InvalidManifest {
     /// Un genre d'appareils ne se trouverait pas, ou aurait trop de portes ouvertes.
     #[error("des appareils locaux ont un service comme « _nom._tcp », et de 1 à {MAX_PORTS} ports")]
     Local,
+    /// Un compte en ligne se relierait mal, ou son jeton partirait ailleurs.
+    #[error(
+        "un compte a un service, une application, un accès, trois adresses complètes, et un jeton envoyé à des adresses que la fiche demande"
+    )]
+    Account,
     /// Un capteur ne se commande pas.
     #[error("rien ne se commande avec la capacité {0:?}")]
     NotControllable(Capability),
@@ -219,6 +224,10 @@ pub struct Permissions {
     local: Option<Local>,
     /// Absent des accords donnés avant l'interface 0.11.
     tunnel: bool,
+    /// Écrit seulement s'il est demandé : une version plus ancienne relit ainsi les
+    /// accords donnés aux autres extensions.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    account: Option<Account>,
 }
 
 #[derive(Deserialize)]
@@ -248,6 +257,8 @@ struct RawPermissions {
     local: Option<Local>,
     #[serde(default)]
     tunnel: bool,
+    #[serde(default)]
+    account: Option<Account>,
 }
 
 impl TryFrom<RawPermissions> for Permissions {
@@ -267,12 +278,17 @@ impl TryFrom<RawPermissions> for Permissions {
             esphome,
             local,
             tunnel,
+            account,
         } = raw;
         if network.len() > MAX_ADDRESSES {
             return Err(InvalidManifest::TooManyAddresses);
         }
         if mqtt.len() > MAX_FILTERS {
             return Err(InvalidManifest::TooManyFilters);
+        }
+        // La personne lit ainsi, parmi les adresses, celles qui reçoivent son jeton.
+        if account.as_ref().is_some_and(|account| !account.api().is_subset(&network)) {
+            return Err(InvalidManifest::Account);
         }
         match control.iter().find(|capability| !controllable(**capability)) {
             Some(&capability) => Err(InvalidManifest::NotControllable(capability)),
@@ -289,6 +305,7 @@ impl TryFrom<RawPermissions> for Permissions {
                 esphome,
                 local,
                 tunnel,
+                account,
             }),
         }
     }
@@ -384,6 +401,11 @@ impl Permissions {
         self.tunnel
     }
 
+    /// Le compte en ligne qu'une personne doit relier.
+    pub fn account(&self) -> Option<&Account> {
+        self.account.as_ref()
+    }
+
     /// Tout ce qui est demandé ici est déjà permis par `other`.
     pub fn within(&self, other: &Self) -> bool {
         self.place <= other.place
@@ -394,6 +416,7 @@ impl Permissions {
             && self.esphome <= other.esphome
             && self.tunnel <= other.tunnel
             && (self.local.is_none() || self.local == other.local)
+            && (self.account.is_none() || self.account == other.account)
             && self.mqtt.is_subset(&other.mqtt)
             && self.read.is_subset(&other.read)
             && self.control.is_subset(&other.control)
@@ -634,6 +657,21 @@ mod tests {
             let written = WRITTEN.replacen(right, wrong, 1);
             assert!(serde_json::from_str::<Manifest>(&written).is_err(), "{wrong}");
         }
+    }
+
+    #[test]
+    fn a_token_only_goes_where_the_manifest_says() {
+        let account = r#"{"service":"Essai","authorize":"https://id.example/a","token":"https://id.example/t",
+            "client":"moi","scope":"tout","redirect":"https://retour.example/fin","api":["https://api.example"]}"#;
+        let read = |network: &str| {
+            let permissions = format!(r#"{{"network":[{network}],"account":{account}}}"#);
+            serde_json::from_str::<Permissions>(&permissions)
+        };
+        let asked = read(r#""https://api.example""#).unwrap();
+        assert_eq!(asked.account().unwrap().service(), "Essai");
+        assert!(read(r#""https://other.example""#).is_err());
+        assert!(!asked.within(&Permissions { account: None, ..asked.clone() }));
+        assert!(!serde_json::to_string(&Permissions::default()).unwrap().contains("account"));
     }
 
     #[test]

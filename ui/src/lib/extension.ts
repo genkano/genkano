@@ -191,6 +191,38 @@ export function rightsOf({
 				: []
 		},
 		{
+			title: t('Agir avec un compte en ligne'),
+			rights: permissions.account
+				? [
+						{
+							key: 'account',
+							text: t('ton compte {service}, relié sur {site}', {
+								service: permissions.account.service,
+								site: new URL(permissions.account.authorize).hostname
+							}),
+							// Un accord donné par une version plus ancienne n'en dit rien.
+							fresh:
+								known !== undefined &&
+								JSON.stringify(known.account) !== JSON.stringify(permissions.account),
+							serious: true
+						},
+						...(permissions.account.stream
+							? [
+									{
+										key: 'stream',
+										text: t('une connexion ouverte avec {site} et ses sous-domaines', {
+											site: new URL(permissions.account.stream).hostname
+										}),
+										fresh:
+											known !== undefined && known.account?.stream !== permissions.account.stream,
+										serious: false
+									}
+								]
+							: [])
+					]
+				: []
+		},
+		{
 			title: t('Ouvrir à Internet'),
 			rights: permissions.tunnel
 				? [

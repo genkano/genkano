@@ -592,6 +592,21 @@ export interface ScreenPage {
 	settings: Settings;
 }
 
+/** Le compte en ligne qu'une extension demande. */
+export interface OnlineAccount {
+	service: string;
+	/** La page où se connecter, puis celle où la personne arrive. */
+	authorize: string;
+	redirect: string;
+	/** Les seules adresses qui reçoivent l'accès au compte. */
+	api: string[];
+	/** Un serveur et ses sous-domaines, avec qui garder une connexion ouverte. */
+	stream?: string;
+}
+
+/** `expired` : le service n'accepte plus ce compte. */
+export type AccountState = 'missing' | 'linked' | 'expired';
+
 /** Ce qu'une extension demande, ou ce qui lui est accordé. */
 export interface Permissions {
 	read: Capability[];
@@ -624,6 +639,8 @@ export interface Permissions {
 		/** L'appareil demande un accord sur son écran, au lieu d'un code. */
 		consent?: boolean;
 	} | null;
+	/** Agir avec un compte en ligne, dont Genkano garde l'accès. */
+	account?: OnlineAccount;
 	/** Ouvrir la maison à Internet, derrière un second facteur. */
 	tunnel: boolean;
 	/** Apporter ses propres appareils à la maison. */
@@ -651,6 +668,8 @@ export type Extension = {
 	replaced: boolean;
 	/** Le magasin a retiré cette version : elle ne démarre plus. */
 	withdrawn: boolean;
+	/** Où en est le compte qu'elle demande, ou `null` si elle s'en passe. */
+	account: AccountState | null;
 } &
 	/** `outdated` : elle est faite pour une autre version de Genkano, et ne démarre pas. */
 	(

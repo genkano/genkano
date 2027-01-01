@@ -140,6 +140,7 @@ impl Trial {
                 matter: None,
                 esphome: None,
                 peers: None,
+                account: None,
                 rules: Some(Arc::new(Closed)),
                 prefix: "essai:".into(),
             },

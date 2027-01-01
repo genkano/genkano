@@ -19,6 +19,7 @@ Dans « Appareils » :
 - **Matter** : saisir le code de l'appareil, 11 ou 21 chiffres à côté du logo Matter, ou un texte qui commence par `MT:`. Garder l'appareil allumé, cela peut prendre 3 minutes.
 - **ESPHome** : chercher l'appareil sur le réseau ou écrire son adresse, comme `192.168.1.40` ou `ecran-salon.local`, puis sa clé de chiffrement s'il en a une. Elle est dans son fichier ESPHome, sous `api`, puis `encryption`. Lampes, prises, volets, chauffages, serrures et capteurs sont reconnus. Son nom se change dans ce fichier, pas ici.
 - **Google Cast**, **Android TV** et **Samsung TV** : installer d'abord leur extension depuis le magasin. Voir plus bas.
+- **Hilo** : installer d'abord son extension depuis le magasin, puis relier le compte. Voir plus bas.
 
 Cet écran signale aussi un appareil muet, une pile faible ou une liaison fragile.
 
@@ -49,6 +50,24 @@ Une fois l'extension acceptée, « Appareils » propose d'en ajouter un : allume
 - Le volume d'un Android TV se règle par appuis successifs, comme avec sa télécommande.
 - Un groupe d'enceintes Google ne se relie pas, chaque enceinte si.
 - Depuis un conteneur Docker, la recherche ne trouve rien : écrire l'adresse.
+
+### Hilo
+
+L'extension **Hilo** du magasin apporte les thermostats, lumières, gradateurs, prises, chauffe-eau et bornes d'un compte Hilo. Tout passe par les serveurs de Hilo : sans Internet, ces appareils ne répondent plus.
+
+Pour relier le compte, dans « Extensions » :
+
+1. Accepter l'extension, puis « Relier ton compte Hilo ».
+2. « Ouvrir la page de connexion Hilo », et s'y connecter comme dans l'application.
+3. La connexion finit sur une page de `my.home-assistant.io`, le seul retour que Hilo permet. Ne rien y choisir : copier toute son adresse, et la coller dans Genkano.
+
+Genkano garde l'accès au compte, jamais le mot de passe. L'extension elle-même ne voit pas cet accès.
+
+- Hilo ne publie pas d'interface pour les autres logiciels. L'extension utilise celle de l'application, avec l'identifiant prévu pour Home Assistant : Hilo peut la changer ou la fermer sans prévenir.
+- Seul le premier logement du compte est suivi.
+- Un thermostat se règle par demi-degré. Un thermostat central ne se règle pas pendant qu'il climatise.
+- Les défis, les scènes et la passerelle Hilo ne sont pas montrés.
+- « Oublier le compte Hilo » l'efface d'ici, sans rien changer chez Hilo.
 
 ## Dessiner le plan
 

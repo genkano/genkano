@@ -8,7 +8,7 @@ use genkano_model::{Plan, Theme};
 use rusqlite::{Connection, ErrorCode, OptionalExtension};
 use thiserror::Error;
 
-pub(crate) const VERSION: i64 = 14;
+pub(crate) const VERSION: i64 = 15;
 
 /// La sauvegarde ne peut pas être lue ou écrite.
 #[derive(Debug, Error)]
@@ -277,6 +277,19 @@ impl Store {
             )?;
             change.commit()?;
         }
+        if version < 15 {
+            let change = connection.transaction()?;
+            // Le jeton est absent quand le service n'en veut plus.
+            change.execute_batch(
+                "CREATE TABLE online_account (
+                    extension TEXT PRIMARY KEY,
+                    issuer TEXT NOT NULL,
+                    refresh TEXT
+                ) STRICT;
+                PRAGMA user_version = 15;",
+            )?;
+            change.commit()?;
+        }
         Ok(Self(Mutex::new(connection)))
     }
 
@@ -409,6 +422,7 @@ mod tests {
                 DROP TABLE identity;
                 DROP TABLE second_factor;
                 DROP TABLE tunnel;
+                DROP TABLE online_account;
                 ALTER TABLE session DROP COLUMN verified;
                 INSERT INTO series VALUES (1, 'prise', 'consumption'), (2, 'climat', 'temperature');
                 INSERT INTO measure VALUES (7200, 1, 0, 9, 5), (7500, 1, 0, 9, 7), (10800, 1, 0, 9, 1), (7200, 2, 0, 9, 200);

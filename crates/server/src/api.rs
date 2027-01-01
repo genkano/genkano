@@ -13,7 +13,7 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, delete, get, post, put};
 use axum::{Extension as Known, Router};
-use genkano_extension::{CardId, ExposureError, ExtensionId, MAX_PROGRAM, Settings, at_home};
+use genkano_extension::{CardId, ExposureError, ExtensionId, LinkError, MAX_PROGRAM, Settings, at_home};
 use genkano_link::{Code, Request, RequestError};
 use genkano_model::{Capability, Command, DeviceId, Plan};
 use qrcodegen::{QrCode, QrCodeEcc};
@@ -32,6 +32,7 @@ use crate::esphome::BoardRefused as EsphomeRefused;
 use crate::extensions::ExtensionRefused;
 use crate::history::{Period, now_s, recorded};
 use crate::hub::{Hub, PlanRefused, Source, alive, rejected};
+use crate::online::{AccountRefused, Finished};
 use crate::peers::PeerRefused;
 use crate::store::{Store, StoreError};
 use crate::tunnel::{Remote, RemoteRefused, Wanted as WantedName};
@@ -173,6 +174,7 @@ fn served(api: Api, interface: &Path, from: Recognize) -> Router {
         .route("/boards/{id}", put(change_board).delete(remove_board))
         .route("/extensions", get(list_extensions).post(install_extension))
         .route("/extensions/{id}", put(choose_extension).delete(remove_extension))
+        .route("/extensions/{id}/account", post(begin_account).put(finish_account).delete(unlink_account))
         .route("/extensions/{id}/peers", post(add_peer))
         .route("/extensions/{id}/peers/found", get(find_peers))
         .route("/extensions/{id}/peers/{peer}", delete(remove_peer))
@@ -345,6 +347,23 @@ impl From<EsphomeRefused> for Refused {
             EsphomeRefused::Unlinked(_) => StatusCode::BAD_GATEWAY,
             EsphomeRefused::Store(_) => {
                 tracing::error!(?error, "appareil ESPHome non enregistré");
+                StatusCode::INTERNAL_SERVER_ERROR
+            }
+        };
+        Self(status, error.to_string())
+    }
+}
+
+impl From<AccountRefused> for Refused {
+    fn from(error: AccountRefused) -> Self {
+        let status = match error {
+            AccountRefused::Extension(error) => return error.into(),
+            AccountRefused::Simulated | AccountRefused::Stopped | AccountRefused::Forgotten => StatusCode::NOT_FOUND,
+            AccountRefused::Link(LinkError::Unreachable | LinkError::Refused) => StatusCode::BAD_GATEWAY,
+            AccountRefused::Link(LinkError::Unreadable | LinkError::Stale) => StatusCode::UNPROCESSABLE_ENTITY,
+            AccountRefused::NoRandom => StatusCode::INTERNAL_SERVER_ERROR,
+            AccountRefused::Store(_) => {
+                tracing::error!(?error, "compte en ligne non enregistré");
                 StatusCode::INTERNAL_SERVER_ERROR
             }
         };
@@ -886,6 +905,39 @@ async fn remove_extension(
 ) -> Result<StatusCode, Refused> {
     api.visitor(&headers).await?.admin()?;
     api.hub.uninstall(&extension(id)?).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn begin_account(
+    State(api): State<Api>,
+    UrlPath(id): UrlPath<String>,
+    headers: HeaderMap,
+) -> Result<Response, Refused> {
+    api.visitor(&headers).await?.admin()?;
+    Ok(json(&api.hub.begin_account(&extension(id)?)?))
+}
+
+async fn finish_account(
+    State(api): State<Api>,
+    UrlPath(id): UrlPath<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<StatusCode, Refused> {
+    api.visitor(&headers).await?.admin()?;
+    // Le détail d'une erreur de lecture pourrait reprendre un bout du code.
+    let Finished { address } = serde_json::from_slice(&body)
+        .map_err(|_| Refused(StatusCode::UNPROCESSABLE_ENTITY, "Demande illisible.".into()))?;
+    api.hub.finish_account(&extension(id)?, &address).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn unlink_account(
+    State(api): State<Api>,
+    UrlPath(id): UrlPath<String>,
+    headers: HeaderMap,
+) -> Result<StatusCode, Refused> {
+    api.visitor(&headers).await?.admin()?;
+    api.hub.unlink_account(&extension(id)?).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

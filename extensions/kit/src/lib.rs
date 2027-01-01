@@ -81,10 +81,16 @@ pub mod home {
     pub use crate::bindings::genkano::extension::home::{Coordinates, Refusal, devices, place, send, states};
 }
 
+/// Le compte en ligne que la fiche demande, relié par un administrateur.
+pub mod account {
+    pub use crate::bindings::genkano::extension::account::{Standing, state};
+}
+
 /// Le réseau, limité aux adresses de la fiche. Les réponses arrivent dans
-/// [`Event::Answered`](crate::Event::Answered).
+/// [`Event::Answered`](crate::Event::Answered), comme les messages d'une connexion
+/// ouverte avec [`connect`](network::connect).
 pub mod network {
-    pub use crate::bindings::genkano::extension::network::{Method, Refusal, Request, fetch};
+    pub use crate::bindings::genkano::extension::network::{Method, Refusal, Request, close, connect, fetch, send};
 
     /// Demande une page et rend le numéro de la demande.
     pub fn get(url: &str) -> Result<u32, Refusal> {

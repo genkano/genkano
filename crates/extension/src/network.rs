@@ -2,28 +2,30 @@
 //! seules adresses acceptées.
 
 use std::fmt;
+use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
 use std::sync::Arc;
 use std::time::Duration;
 
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
-use reqwest::header::{HeaderMap, HeaderName, HeaderValue, LOCATION};
-use reqwest::{Client, Method, Url, redirect};
+use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderName, HeaderValue, LOCATION};
+use reqwest::{Client, Method, StatusCode, Url, redirect};
 use rustls::crypto::CryptoProvider;
 use rustls::{ClientConfig, RootCertStore};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::LinkedAccount;
 use crate::runtime::bindings::genkano::extension::{network, types};
 
-const TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) const TIMEOUT: Duration = Duration::from_secs(10);
 /// Une extension du magasin fait quelques centaines de kilooctets, parfois sur un réseau lent.
 const DOWNLOAD: Duration = Duration::from_secs(60);
 const MAX_HOPS: usize = 3;
 const MAX_URL: usize = 4 * 1024;
 const MAX_HEADERS: usize = 30;
 const MAX_BODY: usize = 64 * 1024;
-const MAX_RESPONSE: usize = 1024 * 1024;
+pub(crate) const MAX_RESPONSE: usize = 1024 * 1024;
 /// L'hôte règle lui-même la connexion : ces en-têtes pourraient viser un autre
 /// service derrière la même adresse, ou couper la demande en deux.
 const RESERVED: [&str; 9] =
@@ -54,6 +56,15 @@ impl Address {
     /// Le texte de l'adresse.
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+
+    /// Cette adresse est la même, ou un de ses sous-domaines.
+    pub(crate) fn covers(&self, other: &Self) -> bool {
+        let [Ok(own), Ok(asked)] = [self, other].map(|address| Url::parse(address.as_str())) else { return false };
+        // Une adresse IP n'a pas de sous-domaine.
+        let (Some(name), Some(host)) = (own.domain(), asked.domain()) else { return self == other };
+        let same_door = own.scheme() == asked.scheme() && own.port() == asked.port();
+        same_door && host.strip_suffix(name).is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
     }
 }
 
@@ -164,13 +175,14 @@ struct Resolver;
 
 impl Resolve for Resolver {
     fn resolve(&self, name: Name) -> Resolving {
-        Box::pin(async move {
-            let host = name.as_str();
-            let found = tokio::net::lookup_host((host, 0)).await?;
-            let allowed: Vec<SocketAddr> = found.filter(|found| reachable(host, found.ip())).collect();
-            Ok(Box::new(allowed.into_iter()) as Addrs)
-        })
+        Box::pin(async move { Ok(Box::new(addresses(name.as_str(), 0).await?.into_iter()) as Addrs) })
     }
+}
+
+/// Les adresses d'un nom, sans celles de la maison pour un nom d'Internet.
+pub(crate) async fn addresses(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
+    let found = tokio::net::lookup_host((host, port)).await?;
+    Ok(found.filter(|found| reachable(host, found.ip())).collect())
 }
 
 /// Le même chiffrement que l'interface du serveur. L'autre choix de rustls,
@@ -180,15 +192,20 @@ pub(crate) fn cryptography() -> Arc<CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }
 
-/// Fait les demandes de toutes les extensions. Il ne garde rien entre deux.
-pub(crate) fn client(roots: RootCertStore) -> Result<Client, String> {
-    let tls = ClientConfig::builder_with_provider(cryptography())
+/// Vérifie les serveurs avec ces autorités.
+pub(crate) fn tls(roots: RootCertStore) -> Result<Arc<ClientConfig>, String> {
+    let config = ClientConfig::builder_with_provider(cryptography())
         .with_safe_default_protocol_versions()
         .map_err(|error| error.to_string())?
         .with_root_certificates(roots)
         .with_no_client_auth();
+    Ok(Arc::new(config))
+}
+
+/// Fait les demandes de toutes les extensions. Il ne garde rien entre deux.
+pub(crate) fn client(roots: RootCertStore) -> Result<Client, String> {
     let client = Client::builder()
-        .tls_backend_preconfigured(tls)
+        .tls_backend_preconfigured(ClientConfig::clone(&*tls(roots)?))
         .dns_resolver(Arc::new(Resolver))
         .redirect(redirect::Policy::none())
         .no_proxy()
@@ -264,7 +281,9 @@ impl TryFrom<network::Request> for Prepared {
         let mut headers = HeaderMap::new();
         for types::Header { name, value } in asked.headers {
             let name = HeaderName::try_from(name).map_err(|_| Refusal::Invalid)?;
-            if RESERVED.contains(&name.as_str()) || name.as_str().starts_with("proxy-") {
+            if RESERVED.contains(&name.as_str())
+                || ["proxy-", "sec-websocket-"].iter().any(|start| name.as_str().starts_with(start))
+            {
                 return Err(Refusal::Invalid);
             }
             headers.append(name, HeaderValue::try_from(value).map_err(|_| Refusal::Invalid)?);
@@ -289,6 +308,32 @@ impl TryFrom<network::Request> for Prepared {
 }
 
 impl Prepared {
+    /// L'adresse complète et les en-têtes.
+    pub(crate) fn parts(self) -> (Url, HeaderMap) {
+        (self.request.url().clone(), self.request.headers().clone())
+    }
+
+    /// Envoie la demande avec le jeton d'un compte, à la place de celui que
+    /// l'extension aurait écrit.
+    pub(crate) async fn send_as(
+        mut self,
+        client: Client,
+        account: LinkedAccount,
+    ) -> Result<types::Response, types::RequestFailure> {
+        let access = account.access().await.map_err(|_| types::RequestFailure::Unreachable)?;
+        self.request.headers_mut().insert(AUTHORIZATION, access.clone());
+        let (address, again) = (self.address.clone(), self.request.try_clone());
+        let response = self.send(client.clone()).await?;
+        if response.status != StatusCode::UNAUTHORIZED.as_u16() {
+            return Ok(response);
+        }
+        // Refusé avant sa fin : un jeton neuf suffit d'habitude.
+        account.refused(&access).await;
+        let (Some(mut request), Ok(access)) = (again, account.access().await) else { return Ok(response) };
+        request.headers_mut().insert(AUTHORIZATION, access);
+        Self { address, request }.send(client).await
+    }
+
     pub(crate) async fn send(self, client: Client) -> Result<types::Response, types::RequestFailure> {
         let mut response = client.execute(self.request).await.map_err(failure)?;
         let mut body = Vec::new();
@@ -369,6 +414,26 @@ mod tests {
         for text in ["http://api.example.com", "http://8.8.8.8", "http://local.example.com"] {
             assert_eq!(address(text), Err(InvalidAddress::Plain), "{text}");
         }
+    }
+
+    #[test]
+    fn a_domain_covers_its_own_names_only() {
+        let covers = |one: &str, other: &str| address(one).unwrap().covers(&address(other).unwrap());
+        let service = "https://service.example.net";
+        assert!(covers(service, service));
+        assert!(covers(service, "https://eu.a.service.example.net"));
+        for other in [
+            "https://service.example.net.evil.example",
+            "https://evilservice.example.net",
+            "https://example.net",
+            "https://a.service.example.net:8443",
+            "https://127.0.0.1",
+        ] {
+            assert!(!covers(service, other), "{other}");
+        }
+        assert!(covers("http://127.0.0.1:80", "http://127.0.0.1"));
+        assert!(!covers("http://127.0.0.1", "http://10.127.0.0.1.local"));
+        assert!(!covers("http://127.0.0.1", "http://127.0.0.2"));
     }
 
     #[test]

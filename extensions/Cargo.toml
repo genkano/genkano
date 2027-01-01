@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["android-tv", "automation", "cast", "cloudflare", "energy", "esphome", "heat-shield", "history", "kit", "matter", "samsung-tv", "window-heating", "zigbee"]
+members = ["android-tv", "automation", "cast", "cloudflare", "energy", "esphome", "heat-shield", "hilo", "history", "kit", "matter", "samsung-tv", "window-heating", "zigbee"]
 
 [workspace.package]
 version = "0.1.0"
@@ -19,6 +19,7 @@ genkano-kit = { path = "kit" }
 genkano-link = { path = "../crates/link" }
 genkano-matter = { path = "../crates/matter" }
 genkano-model = { path = "../crates/model" }
+genkano-hilo = { path = "../crates/hilo" }
 genkano-samsung-tv = { path = "../crates/samsung-tv" }
 genkano-zigbee = { path = "../crates/zigbee" }
 serde = { version = "1", features = ["derive"] }

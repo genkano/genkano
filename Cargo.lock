@@ -1124,6 +1124,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "genkano-hilo"
+version = "0.4.1"
+dependencies = [
+ "genkano-model",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "genkano-link"
 version = "0.4.1"
 dependencies = [

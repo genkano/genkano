@@ -949,8 +949,37 @@ interface network {
     }
 
     /// Commence une demande et rend son numéro. La réponse arrive plus tard,
-    /// dans l'évènement `answered`. Une redirection n'est pas suivie.
+    /// dans l'évènement `answered`. Une redirection n'est pas suivie. Genkano ajoute
+    /// le jeton du compte relié aux demandes vers les adresses `api` de la fiche, et
+    /// les refuse (`not-allowed`) sans compte relié.
     fetch: func(request: request) -> result<u32, refusal>;
+
+    /// Ouvre une connexion qui reste ouverte (WebSocket), vers le serveur `stream` du
+    /// compte ou un de ses sous-domaines, 2 au plus. L'adresse commence par
+    /// `https://`, comme pour `fetch`. Ce qui suit arrive dans `answered`, toujours
+    /// avec ce numéro : le statut 101 quand elle est ouverte, le statut 200 pour
+    /// chaque message, puis un échec quand elle est fermée. Elle ne se rouvre pas
+    /// d'elle-même.
+    connect: func(url: string, headers: list<header>) -> result<u32, refusal>;
+    /// Envoie un message sur une connexion ouverte. `invalid` si elle ne l'est plus.
+    send: func(connection: u32, message: string) -> result<_, refusal>;
+    /// Ferme une connexion. Aucun évènement ne suit.
+    close: func(connection: u32);
+}
+
+/// Le compte en ligne que la fiche demande avec `account`. Un administrateur le
+/// relie dans son navigateur. Genkano garde les jetons, et l'extension redémarre à
+/// chaque changement.
+interface account {
+    enum standing {
+        /// Personne n'a encore relié de compte.
+        missing,
+        linked,
+        /// Le service n'en veut plus : il est à relier de nouveau.
+        expired,
+    }
+
+    state: func() -> standing;
 }
 
 interface host {
@@ -975,6 +1004,7 @@ interface host {
 world extension {
     use types.{event};
 
+    import account;
     import automation;
     import cards;
     import clock;

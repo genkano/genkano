@@ -7,9 +7,10 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
 use genkano_extension::{
-    Author, Broker, Card, CardId, Courier, Devices, EsphomeBoards, Exposer, Extension, ExtensionId, Failure, Gathered,
-    Grant, Health, HistoryError, House, Kept, LoadError, Local, Manifest, MatterServer, Measure, Offer, Permissions,
-    Program, Refusal, Rules, Runtime, Screen, SeenDevice, SeenRoom, Setup, Shelves, Used, Version, Visitor,
+    Account, Author, Broker, Card, CardId, Courier, Devices, EsphomeBoards, Exposer, Extension, ExtensionId, Failure,
+    Gathered, Grant, Health, HistoryError, House, Kept, LinkedAccount, LoadError, Local, Manifest, MatterServer,
+    Measure, Offer, Permissions, Program, Refusal, Rules, Runtime, Screen, SeenDevice, SeenRoom, Setup, Shelves, Used,
+    Version, Visitor,
 };
 use genkano_link::Update;
 use genkano_model::{Capability, Command, Device, DeviceId, DeviceStates, Event};
@@ -21,6 +22,7 @@ use crate::Hub;
 use crate::automations::Seat;
 use crate::history::recorded;
 use crate::hub::{Source, World};
+use crate::online::{AccountState, Accounts};
 use crate::peers::Lists;
 use crate::store::{Store, StoreError};
 
@@ -175,6 +177,8 @@ pub(crate) struct Shown {
     replaced: bool,
     /// Le magasin a retiré cette version : elle ne démarre plus.
     withdrawn: bool,
+    /// Le compte en ligne qu'elle demande, ou rien si elle s'en passe.
+    account: Option<AccountState>,
     #[serde(flatten)]
     status: Status,
 }
@@ -193,6 +197,8 @@ struct Installed {
     program: Program,
     standing: Standing,
     cards: Shelf,
+    /// Le compte en ligne déjà relié.
+    account: Option<LinkedAccount>,
     /// Absente si elle est arrêtée ou attend un accord.
     running: Option<Extension>,
 }
@@ -224,6 +230,7 @@ impl Installed {
             shipped: is_shipped(self.program.manifest().id().as_str()),
             replaced: self.standing.replaced,
             withdrawn,
+            account: self.program.manifest().permissions().account().map(|_| self.account.as_ref().into()),
             status,
         }
     }
@@ -257,6 +264,8 @@ pub(crate) struct Extensions {
     pub(crate) boards: watch::Sender<EsphomeBoards>,
     /// Les appareils du réseau confiés à chaque extension.
     pub(crate) peers: Lists,
+    /// Les comptes en ligne de chaque extension.
+    pub(crate) accounts: Accounts,
     /// La dernière lecture du magasin.
     shelves: Mutex<Option<Shelves>>,
 }
@@ -308,6 +317,13 @@ impl Extensions {
         let all = self.all();
         let installed = all.get(id).filter(|installed| installed.running.is_some())?;
         installed.program.manifest().permissions().local().cloned()
+    }
+
+    /// Le compte en ligne que demande une extension en marche.
+    pub(crate) fn account(&self, id: &ExtensionId) -> Option<Account> {
+        let all = self.all();
+        let installed = all.get(id).filter(|installed| installed.running.is_some())?;
+        installed.program.manifest().permissions().account().cloned()
     }
 
     /// Transmet un évènement à qui peut le connaître, sans attendre.
@@ -509,6 +525,17 @@ impl Hub {
         self.settle(id.clone(), program, Standing { granted: Some(grant), enabled, ..known }).await
     }
 
+    /// Relance une extension, avec le compte qu'elle a maintenant.
+    pub(crate) async fn restart(self: &Arc<Self>, id: &ExtensionId) -> Result<(), ExtensionRefused> {
+        let _changing = self.extensions.changing.lock().await;
+        let (program, standing) = {
+            let all = self.extensions.all();
+            let known = all.get(id).ok_or(ExtensionRefused::Unknown)?;
+            (known.program.clone(), known.standing.clone())
+        };
+        self.settle(id.clone(), program, standing).await.map(drop)
+    }
+
     /// Retire une extension. Une extension livrée reste : seule la version du
     /// magasin s'en va, et celle de Genkano revient.
     pub(crate) async fn uninstall(self: &Arc<Self>, id: &ExtensionId) -> Result<(), ExtensionRefused> {
@@ -532,6 +559,7 @@ impl Hub {
         self.store().remove_extension(id).await?;
         self.stop(id);
         self.forget_peers(id);
+        self.forget_account(id);
         self.supplied(&id.into(), false);
         self.link(id, None);
         self.extensions.cards.send_replace(());
@@ -637,6 +665,7 @@ impl Hub {
         let starts = *enabled && program.is_compatible();
         let links = starts && accepted.is_some() && manifest.permissions().local().is_some();
         let peers = if links { self.acquaint(manifest).await? } else { None };
+        let account = self.linked(manifest).await?;
         // L'ancienne s'arrête avant que la nouvelle démarre.
         self.stop(&id);
         let provides = |grant: &Grant| grant.permissions.provide() && program.manifest().permissions().provide();
@@ -670,12 +699,13 @@ impl Hub {
                 matter: matter.clone(),
                 esphome: Some(self.extensions.boards.subscribe()),
                 peers,
+                account: account.clone(),
                 rules: Some(rules),
                 prefix,
             };
             Extension::spawn(runtime, program.clone(), setup, house)
         });
-        let installed = Installed { program, standing, cards, running };
+        let installed = Installed { program, standing, cards, account, running };
         let shown = installed.shown(self.extensions.withdrawn(&installed.program));
         all.insert(id, installed);
         self.extensions.cards.send_replace(());
@@ -983,8 +1013,13 @@ impl Store {
         let id = id.as_str().to_owned();
         self.run(move |connection| {
             let change = connection.transaction()?;
-            // Ses appareils et sa clé partent avec elle.
-            for table in ["extension WHERE id", "peer WHERE extension", "identity WHERE extension"] {
+            // Ses appareils, sa clé et son compte partent avec elle.
+            for table in [
+                "extension WHERE id",
+                "peer WHERE extension",
+                "identity WHERE extension",
+                "online_account WHERE extension",
+            ] {
                 change.execute(&format!("DELETE FROM {table} = ?1"), [&id])?;
             }
             Ok(change.commit()?)

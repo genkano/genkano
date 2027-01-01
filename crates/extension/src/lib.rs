@@ -4,6 +4,7 @@
 //! variable du serveur, et seulement les adresses permises. Sa mémoire et son temps sont comptés. Si elle
 //! tombe, elle seule est relancée. Son interface est dans `wit/extension.wit`.
 
+mod account;
 mod cards;
 mod catalog;
 mod clock;
@@ -19,6 +20,7 @@ mod provider;
 mod runtime;
 mod screens;
 mod signature;
+mod stream;
 mod supervisor;
 mod tunnel;
 
@@ -27,6 +29,7 @@ mod interface {
     pub(crate) use crate::runtime::bindings::genkano::extension::{provider, types};
 }
 
+pub use account::{Account, Keeper, LinkError, LinkedAccount, Linking, Tokens};
 pub use cards::{Card, CardId};
 pub use catalog::{Badge, INTERFACE, InvalidOffer, Offer, Shelves, Version, publish, shelves};
 pub use esphome::{

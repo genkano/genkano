@@ -18,16 +18,17 @@ use crate::kept::{self, Kept};
 use crate::manifest::Local;
 use crate::matter::Connection as MatterConnection;
 use crate::mqtt::{Connection, Filter};
-use crate::network::{Prepared, client, public_roots};
+use crate::network::{Prepared, client, public_roots, tls};
 use crate::peers::{Connection as PeersConnection, Hardware};
 use crate::provider::Provider;
 use crate::screens::{Visit, Visits};
 use crate::signature::{self, Author};
+use crate::stream::Streams;
 use crate::tunnel::{Exposing, Exposings};
-use crate::{Card, CardId, Grant, Manifest};
+use crate::{Account, Card, CardId, Grant, LinkedAccount, Manifest};
 use bindings::genkano::extension::{
-    automation, cards, clock, esphome, history, home, host, matter, mqtt, network, peers, provider, screens, tunnel,
-    types,
+    account, automation, cards, clock, esphome, history, home, host, matter, mqtt, network, peers, provider, screens,
+    tunnel, types,
 };
 
 pub(crate) mod bindings {
@@ -229,6 +230,7 @@ pub struct Runtime {
     linker: Arc<Linker<Guest>>,
     pulse: Arc<Pulse>,
     client: reqwest::Client,
+    tls: Arc<rustls::ClientConfig>,
 }
 
 /// Une extension compilée, prête à être lancée si elle convient encore.
@@ -281,7 +283,8 @@ impl Runtime {
         bindings::Extension::add_to_linker::<_, HasSelf<_>>(&mut linker, |guest| guest).map_err(incompatible)?;
         let pulse = Pulse::start(engine.clone());
         let client = client(public_roots()).map_err(LoadError::Incompatible)?;
-        Ok(Self { engine, linker: Arc::new(linker), pulse, client, kept })
+        let tls = tls(public_roots()).map_err(LoadError::Incompatible)?;
+        Ok(Self { engine, linker: Arc::new(linker), pulse, client, tls, kept })
     }
 
     /// Vérifie et compile une extension. Le travail peut prendre plusieurs
@@ -342,6 +345,7 @@ impl Runtime {
             requests: Budget::new(MAX_REQUESTS),
             asked: 0,
             waiting: JoinSet::new(),
+            streams: Streams::new(Arc::clone(&self.tls)),
             provider,
             connections,
             published: Budget::new(MAX_PUBLISHED),
@@ -396,7 +400,7 @@ impl Instance {
     /// Attend la réponse d'une demande au réseau, ou une nouvelle d'un appareil
     /// local. Peut être abandonné sans rien perdre.
     pub(crate) async fn heard(&mut self) -> Option<types::Event> {
-        let Guest { waiting, connections, .. } = self.store.data_mut();
+        let Guest { waiting, streams, connections, .. } = self.store.data_mut();
         let peers = async {
             match &mut connections.peers {
                 Some(peers) => peers.next().await,
@@ -405,6 +409,7 @@ impl Instance {
         };
         tokio::select! {
             Some(answer) = waiting.join_next() => answer.ok().map(types::Event::Answered),
+            answer = streams.next() => Some(types::Event::Answered(answer)),
             event = peers => Some(event),
         }
     }
@@ -502,6 +507,7 @@ pub(crate) struct Connections {
     pub(crate) matter: Option<MatterConnection>,
     pub(crate) esphome: Option<EsphomeConnection>,
     pub(crate) peers: Option<PeersConnection>,
+    pub(crate) account: Option<LinkedAccount>,
     pub(crate) rules: Option<Arc<dyn Rules>>,
 }
 
@@ -521,6 +527,7 @@ pub(crate) struct Guest {
     asked: u32,
     /// Les demandes en cours. Elles s'arrêtent avec l'extension.
     waiting: JoinSet<types::Answer>,
+    streams: Streams,
     provider: Arc<Provider>,
     connections: Connections,
     published: Budget,
@@ -583,16 +590,80 @@ impl home::Host for Guest {
 impl network::Host for Guest {
     fn fetch(&mut self, request: network::Request) -> Result<u32, network::Refusal> {
         let prepared = Prepared::try_from(request)?;
-        if !self.grant.permissions.network().contains(&prepared.address) {
+        let permissions = &self.grant.permissions;
+        if !permissions.network().contains(&prepared.address) && !self.streams_to(&prepared) {
             return Err(network::Refusal::NotAllowed);
         }
+        let owned = permissions.account().is_some_and(|account| account.api().contains(&prepared.address));
+        let account = if owned { Some(self.account().ok_or(network::Refusal::NotAllowed)?.clone()) } else { None };
         if self.waiting.len() >= MAX_WAITING || !self.requests.spend() {
             return Err(network::Refusal::TooMany);
         }
         self.asked = self.asked.wrapping_add(1);
         let (request, client) = (self.asked, self.client.clone());
-        self.waiting.spawn(async move { types::Answer { request, response: prepared.send(client).await } });
+        self.waiting.spawn(async move {
+            let response = match account {
+                Some(account) => prepared.send_as(client, account).await,
+                None => prepared.send(client).await,
+            };
+            types::Answer { request, response }
+        });
         Ok(request)
+    }
+
+    fn connect(&mut self, url: String, headers: Vec<types::Header>) -> Result<u32, network::Refusal> {
+        let request = network::Request { method: network::Method::Get, url, headers, body: Vec::new() };
+        let prepared = Prepared::try_from(request)?;
+        if !self.streams_to(&prepared) {
+            return Err(network::Refusal::NotAllowed);
+        }
+        let number = self.asked.wrapping_add(1);
+        if !self.requests.spend() || !self.streams.open(number, prepared) {
+            return Err(network::Refusal::TooMany);
+        }
+        self.asked = number;
+        Ok(number)
+    }
+
+    fn send(&mut self, connection: u32, message: String) -> Result<(), network::Refusal> {
+        if message.len() > MAX_PAYLOAD {
+            return Err(network::Refusal::TooBig);
+        }
+        if !self.published.spend() {
+            return Err(network::Refusal::TooMany);
+        }
+        match self.streams.send(connection, message) {
+            Some(true) => Ok(()),
+            Some(false) => Err(network::Refusal::TooMany),
+            None => Err(network::Refusal::Invalid),
+        }
+    }
+
+    fn close(&mut self, connection: u32) {
+        self.streams.close(connection);
+    }
+}
+
+impl account::Host for Guest {
+    fn state(&mut self) -> account::Standing {
+        match &self.connections.account {
+            None => account::Standing::Missing,
+            Some(account) if account.is_expired() => account::Standing::Expired,
+            Some(_) => account::Standing::Linked,
+        }
+    }
+}
+
+impl Guest {
+    /// Le compte relié, si le service l'accepte encore.
+    fn account(&self) -> Option<&LinkedAccount> {
+        self.connections.account.as_ref().filter(|account| !account.is_expired())
+    }
+
+    /// Cette demande va au serveur de connexions du compte.
+    fn streams_to(&self, prepared: &Prepared) -> bool {
+        let stream = self.grant.permissions.account().and_then(Account::stream);
+        stream.is_some_and(|stream| stream.covers(&prepared.address))
     }
 }
 

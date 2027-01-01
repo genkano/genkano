@@ -4,6 +4,7 @@
 	import { request } from '#lib/api.ts';
 	import { concerned, leaks, rightsOf, stateOf } from '#lib/extension.ts';
 	import type { Entrusted, Extension, ExtensionCard, Offer, Snapshot } from '#lib/model.ts';
+	import AccountLink from './AccountLink.svelte';
 	import Button from './Button.svelte';
 	import Choice from './Choice.svelte';
 	import ExtensionTile from './ExtensionTile.svelte';
@@ -165,6 +166,15 @@
 				{t('Mettre à jour')}
 			</Button>
 		</div>
+	{/if}
+
+	{#if extension.account && extension.permissions.account && extension.enabled && !waiting}
+		<AccountLink
+			extension={extension.id}
+			account={extension.permissions.account}
+			state={extension.account}
+			{onchange}
+		/>
 	{/if}
 
 	{#if own.length > 0}

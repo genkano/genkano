@@ -88,6 +88,9 @@ Son avancement revient dans `command_updated` : `requested`, `sent`, puis `confi
 | `POST extensions/{extension}/peers` | Relier un de ces appareils : `{"host": "192.168.1.40", "name": "Télé du salon"}`, le nom facultatif. La réponse donne son adresse : `{"address", "name"}` | administrateur |
 | `PUT extensions/{extension}/peers/{adresse}/code` | Donner le code affiché par l'appareil : `{"code": "4AB3F1"}`, ou `null` pour qu'il affiche un nouveau code, ou une nouvelle demande d'accord | administrateur |
 | `DELETE extensions/{extension}/peers/{adresse}` | Oublier l'appareil | administrateur |
+| `POST extensions/{extension}/account` | Commencer à relier le compte en ligne que demande une extension en marche. La réponse donne la page où se connecter, bonne 15 minutes : `{"url"}` | administrateur |
+| `PUT extensions/{extension}/account` | Finir : `{"address"}`, l'adresse complète de la dernière page. L'extension redémarre avec le compte | administrateur |
+| `DELETE extensions/{extension}/account` | Oublier le compte | administrateur |
 | `GET history?device=…&capability=…&period=…` | Une courbe de `temperature`, `humidity` ou `consumption`, sur `day`, `week` ou `month` | membre |
 | `GET place`, `PUT place` | Le lieu : `{"latitude": 48.86, "longitude": 2.35, "time_zone": "Europe/Paris"}` | lire : membre, changer : administrateur |
 | `GET presence`, `PUT presence` | Sa propre présence : `{"home": false}` | membre |

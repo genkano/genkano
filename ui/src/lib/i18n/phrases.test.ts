@@ -22,9 +22,16 @@ const ERRORS = /#\[error\(\s*"([^"]+)"/g;
 const SENTENCES = /"([A-ZÉ][^"\n]* [^"\n]*\.)"/g;
 
 const SOURCES: [string, RegExp][] = [
-	...['accounts', 'automations', 'backups', 'boards', 'extensions', 'store', 'updates'].map(
-		(name): [string, RegExp] => [`crates/server/src/${name}.rs`, ERRORS]
-	),
+	...[
+		'accounts',
+		'automations',
+		'backups',
+		'boards',
+		'extensions',
+		'online',
+		'store',
+		'updates'
+	].map((name): [string, RegExp] => [`crates/server/src/${name}.rs`, ERRORS]),
 	['crates/server/src/api.rs', SENTENCES],
 	...['definition', 'trial'].map((name): [string, RegExp] => [
 		`crates/automation/src/${name}.rs`,
@@ -34,7 +41,7 @@ const SOURCES: [string, RegExp][] = [
 		`crates/model/src/${name}.rs`,
 		ERRORS
 	]),
-	...['manifest', 'mqtt', 'network', 'runtime'].map((name): [string, RegExp] => [
+	...['account', 'manifest', 'mqtt', 'network', 'runtime'].map((name): [string, RegExp] => [
 		`crates/extension/src/${name}.rs`,
 		ERRORS
 	]),
@@ -48,6 +55,7 @@ const SOURCES: [string, RegExp][] = [
 		`crates/${name}/src/controller.rs`,
 		/(?:failed\("|Output::Failed\(order, ")([^"]+)"/g
 	]),
+	['crates/hilo/src/controller.rs', /(?:: &str =|Err\(|ok_or\(|\|_\||\(order,)\s*"([^"]+)"/g],
 	['crates/esphome/src/controller.rs', /(?:ok_or|Err)\("([^"]+)"\)/g],
 	['crates/zigbee/src/bridge.rs', /ok_or\("([^"]+)"\)/g]
 ];

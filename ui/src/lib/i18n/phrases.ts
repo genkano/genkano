@@ -196,6 +196,35 @@ const PHRASES: Record<string, string> = {
 		'This extension is too busy. Try again in a moment.',
 	"Le changement n'a pas pu être enregistré sur le disque.":
 		'The change could not be saved to disk.',
+	// Comptes en ligne
+	'La maison simulée ne relie pas de vrai compte.':
+		'The simulated home does not connect a real account.',
+	'Cette extension est arrêtée, ou ne demande pas de compte.':
+		'This extension is stopped, or does not ask for an account.',
+	'Cette connexion a expiré. Ouvre de nouveau la page du service.':
+		'This connection has expired. Open the service page again.',
+	"La connexion n'a pas pu commencer. Recommence.": 'The connection could not start. Start again.',
+	"Ce n'est pas l'adresse de la dernière page. Copie-la en entier, du début à la fin.":
+		'This is not the address of the last page. Copy it whole, from start to end.',
+	"Cette adresse vient d'une autre connexion. Ouvre de nouveau la page du service, puis colle la nouvelle.":
+		'This address comes from another connection. Open the service page again, then paste the new one.',
+	'Le service a refusé la connexion. Recommence du début.':
+		'The service refused the connection. Start over.',
+	'Le service ne répond pas. Vérifie la connexion à Internet, ou réessaie plus tard.':
+		'The service is not responding. Check the Internet connection, or try again later.',
+	'un compte a un service, une application, un accès, trois adresses complètes, et un jeton envoyé à des adresses que la fiche demande':
+		'an account has a service, an application, a scope, three full addresses, and a token sent to addresses the manifest asks for',
+	'Hilo ne répond pas': 'Hilo is not responding',
+	"cet appareil n'est plus dans le compte Hilo": 'this device is no longer in the Hilo account',
+	'cette consigne est hors des bornes': 'this setpoint is out of range',
+	"ce thermostat climatise en ce moment, sa consigne se règle dans l'application Hilo":
+		'this thermostat is cooling right now, its setpoint is changed in the Hilo app',
+	"ce thermostat n'a pas encore donné son mode": 'this thermostat has not given its mode yet',
+	'Hilo ne sait pas faire cela': 'Hilo cannot do this',
+	"le compte Hilo est à relier de nouveau, dans l'écran Extensions":
+		'the Hilo account must be connected again, in the Extensions screen',
+	'Hilo a refusé la commande (statut {status})': 'Hilo refused the command (status {status})',
+
 	'elle a planté': 'it crashed',
 	'elle a planté : {error}': 'it crashed: {error}',
 	"elle n'a pas répondu à temps": 'it did not respond in time',

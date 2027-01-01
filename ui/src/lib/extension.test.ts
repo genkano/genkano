@@ -103,6 +103,41 @@ describe('permissions d’une extension', () => {
 		]);
 	});
 
+	it('disent quel compte en ligne elle utilise', () => {
+		const none = { ...permissions, read: [], control: [], network: [] };
+		const account = {
+			service: 'Hilo',
+			authorize: 'https://connexion.hiloenergie.com/a?b=c',
+			redirect: 'https://my.home-assistant.io/redirect/oauth',
+			api: ['https://api.hiloenergie.com'],
+			stream: 'https://service.signalr.net'
+		};
+		const asked = (granted: Permissions) =>
+			rightsOf(
+				extension({
+					permissions: { ...none, account },
+					granted: { permissions: granted, devices: 'all' }
+				})
+			)[0]?.rights;
+		expect(asked({ ...none, account })).toEqual([
+			{
+				key: 'account',
+				text: 'ton compte Hilo, relié sur connexion.hiloenergie.com',
+				fresh: false,
+				serious: true
+			},
+			{
+				key: 'stream',
+				text: 'une connexion ouverte avec service.signalr.net et ses sous-domaines',
+				fresh: false,
+				serious: false
+			}
+		]);
+		const other = { ...account, api: ['https://autre.example.com'] };
+		expect(asked({ ...none, account: other })?.map(({ fresh }) => fresh)).toEqual([true, false]);
+		expect(asked(none)?.map(({ fresh }) => fresh)).toEqual([true, true]);
+	});
+
 	it('disent quel genre d’appareils elle joint dans la maison', () => {
 		const none = { ...permissions, read: [], control: [], network: [] };
 		const local = { service: '_googlecast._tcp', ports: [8009], identity: false };

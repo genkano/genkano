@@ -1123,5 +1123,31 @@ export const en = {
 	'Par exemple Télé du salon': 'For example Living room TV',
 	'Ajouter un appareil {name}': 'Add a {name} device',
 	'D’autres marques se relient par une extension.': 'Other brands connect through an extension.',
-	'Voir les extensions': 'See extensions'
+	'Voir les extensions': 'See extensions',
+	'Agir avec un compte en ligne': 'Act with an online account',
+	'ton compte {service}, relié sur {site}': 'your {service} account, connected on {site}',
+	'une connexion ouverte avec {site} et ses sous-domaines':
+		'an open connection with {site} and its subdomains',
+	'Compte {service}': '{service} account',
+	'Relié.': 'Connected.',
+	'{service} n’accepte plus ce compte. Relie-le de nouveau.':
+		'{service} no longer accepts this account. Connect it again.',
+	'Aucun compte relié. Sans lui, cette extension n’apporte rien.':
+		'No account connected. Without one, this extension brings nothing.',
+	'Ouvrir la page de connexion {service}': 'Open the {service} sign-in page',
+	'Connecte-toi. Tu arrives ensuite sur une page de {site} : ne choisis rien, et copie toute son adresse.':
+		'Sign in. You then land on a page of {site}: choose nothing there, and copy its whole address.',
+	'Colle-la ici, dans les 15 minutes.': 'Paste it here, within 15 minutes.',
+	'Relier le compte': 'Connect the account',
+	'Adresse de la dernière page': 'Address of the last page',
+	'Elle contient « code= ». Genkano garde l’accès au compte, jamais ton mot de passe.':
+		'It contains “code=”. Genkano keeps access to the account, never your password.',
+	'Annuler la connexion': 'Cancel the connection',
+	'Oublier le compte {service}. Ses appareils quittent la maison.':
+		'Forget the {service} account. Its devices leave the home.',
+	Oublier: 'Forget',
+	'Garder le compte': 'Keep the account',
+	'Relier un autre compte {service}': 'Connect another {service} account',
+	'Relier ton compte {service}': 'Connect your {service} account',
+	'Oublier le compte {service}': 'Forget the {service} account'
 } as const;
