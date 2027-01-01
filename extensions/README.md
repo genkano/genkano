@@ -16,6 +16,7 @@ Une extension est un crate Rust compilé en WebAssembly. Elle voit la maison à 
 | `apple-tv` | Dans le magasin : relie les Apple TV. Elle montre comment suivre un appareil dont le port change, et chiffrer soi-même. |
 | `samsung-tv` | Dans le magasin : relie les téléviseurs Samsung. Elle montre comment relier un appareil qui demande un accord sur son écran, et le réveiller. |
 | `tuya` | Dans le magasin : relie les appareils d'un compte Smart Life ou Tuya Smart, avec un code QR. |
+| `eufy` | Dans le magasin : relie les aspirateurs d'un compte eufy, par un courtier qui demande un certificat. |
 | `hilo` | Dans le magasin : relie les appareils d'un compte Hilo. Elle montre comment agir avec un compte en ligne, et garder une connexion ouverte. |
 | `wyze` | Dans le magasin : montre les caméras et commande les prises d'un compte Wyze. Elle montre comment relier un compte par un formulaire, et montrer une caméra en direct. |
 | `automation` | Livrée avec Genkano : exécute les automatisations. |

@@ -130,6 +130,10 @@ impl Driver {
 
     /// Commence.
     pub fn start(&mut self, now_ms: u64) -> Vec<Action> {
+        if self.controller.is_none() {
+            // Un compte oublié emporte ses appareils.
+            return vec![Action::House(Output::Devices(Vec::new()))];
+        }
         let mut out = Vec::new();
         self.with(&mut out, |controller| controller.start(now_ms));
         out.extend(self.timer(now_ms));
@@ -372,7 +376,7 @@ mod tests {
     /// Un compte relié, par les trois demandes.
     fn linked() -> Vec<u8> {
         let mut driver = Driver::new(&[]);
-        assert_eq!((driver.start(1), driver.wake_ms()), (vec![], None));
+        assert_eq!((driver.start(1), driver.wake_ms()), (vec![Action::House(Output::Devices(vec![]))], None));
         let out = driver.link_with("a@b.example", "secret");
         let out = driver.answered(fetched(&out), reply(&json!({"access_token": "court"})), 1);
         let user = json!({"user_center_id": "moi", "user_center_token": "centre"});
