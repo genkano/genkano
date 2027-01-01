@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { asText, byDay, continued, lastMoment, logAddress, matching, sourceOf } from './logs';
+import { asText, byDay, continued, lastMoment, matching } from './logs';
 import type { LogLine } from './model';
 
 const line = (at_ms: number, text: string, more: Partial<LogLine> = {}): LogLine => ({
@@ -12,12 +12,6 @@ const line = (at_ms: number, text: string, more: Partial<LogLine> = {}): LogLine
 const all = { extension: null, problems: false, search: '' };
 
 describe('journaux', () => {
-	it('désigne un service ou une extension', () => {
-		expect(sourceOf('zigbee')).toEqual({ service: 'zigbee', extension: null });
-		expect(sourceOf('home/hilo')).toEqual({ service: 'home', extension: 'hilo' });
-		expect(logAddress('home/hilo')).toBe('/journaux/?source=home%2Fhilo');
-	});
-
 	it('ajoute la suite sans répéter un message', () => {
 		const known = [line(1, 'a'), line(2, 'b'), line(2, 'c')];
 		const next = [line(2, 'b'), line(2, 'c'), line(2, 'd'), line(3, 'e')];

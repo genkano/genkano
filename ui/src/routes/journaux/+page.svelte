@@ -12,19 +12,12 @@
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import { LOCALE, several, t } from '#lib/i18n/index.ts';
 	import { said } from '#lib/i18n/phrases.ts';
-	import { asText, byDay, continued, lastMoment, matching, second, sourceOf } from '#lib/logs.ts';
-	import type { Extension, LogLine, Logs, LogService } from '#lib/model.ts';
+	import { asText, byDay, continued, lastMoment, matching, second } from '#lib/logs.ts';
+	import type { Extension, LogLine } from '#lib/model.ts';
 
 	/** Entre deux lectures, tant que la page est visible. */
 	const PACE = 4000;
 
-	const SERVICES: Record<LogService, string> = {
-		home: 'Genkano',
-		zigbee: 'Zigbee2MQTT',
-		mqtt: t('Courtier MQTT'),
-		matter: t('Serveur Matter'),
-		update: t('Mises à jour')
-	};
 	const LEVELS: Partial<Record<LogLine['level'], string>> = {
 		warning: t('Avertissement'),
 		error: t('Erreur')
@@ -34,30 +27,26 @@
 	const { admin } = $derived(connection);
 
 	let extensions = $state.raw<Extension[]>([]);
-	let services = $state.raw<LogService[]>(['home']);
-	let sinceStart = $state(false);
 	let lines = $state.raw<LogLine[]>();
 	let unread = $state(false);
 
+	/** Une extension, ou rien pour tout montrer. */
 	let chosen = $state<string>();
 	let level = $state<'all' | 'problems'>('all');
 	let search = $state('');
 	let copied = $state<'done' | 'refused'>();
 
-	const asked = $derived(browser ? page.url.searchParams.get('source') : null);
-	const source = $derived(chosen ?? asked ?? 'home');
-	const { service, extension } = $derived(sourceOf(source));
+	const asked = $derived(browser ? page.url.searchParams.get('extension') : null);
+	const extension = $derived(chosen ?? asked ?? '');
 
 	const nameOf = (id: string) => {
 		const known = extensions.find((extension) => extension.id === id);
 		return known ? (known.shipped ? said(known.name) : known.name) : id;
 	};
 	const options = $derived([
-		...(Object.keys(SERVICES) as LogService[])
-			.filter((service) => services.includes(service))
-			.map((service) => ({ value: service, label: SERVICES[service] })),
+		{ value: '', label: t('Genkano et ses extensions') },
 		...extensions
-			.map(({ id }) => ({ value: `home/${id}`, label: nameOf(id), group: t('Extensions') }))
+			.map(({ id }) => ({ value: id, label: nameOf(id), group: t('Extensions') }))
 			.sort((a, b) => a.label.localeCompare(b.label, LOCALE))
 	]);
 
@@ -77,11 +66,8 @@
 
 	$effect(() => {
 		if (!admin) return;
-		const wanted = service;
 		let left = false;
 		let busy = false;
-		lines = undefined;
-		unread = false;
 		let known: LogLine[] = [];
 
 		async function load() {
@@ -89,12 +75,10 @@
 			busy = true;
 			try {
 				const since = lastMoment(known);
-				const next = await read<Logs>(`logs?service=${wanted}&since=${since}`);
+				const next = await read<LogLine[]>(`logs?since=${since}`);
 				if (left) return;
-				known = continued(known, since, next.lines);
+				known = continued(known, since, next);
 				lines = known;
-				services = next.services;
-				sinceStart = next.since_start;
 				unread = false;
 			} catch {
 				if (!left) unread = true;
@@ -158,9 +142,9 @@
 		<div class="filters">
 			<Picker
 				label={t('Journal')}
-				value={source}
+				value={extension}
 				{options}
-				text={extension ? nameOf(extension) : SERVICES[service]}
+				text={extension ? nameOf(extension) : t('Genkano et ses extensions')}
 				onchange={choose}
 			/>
 			<Choice
@@ -189,9 +173,7 @@
 				{t('Ce journal n’a pas pu être lu. Nouvel essai dans quelques secondes.')}
 			</p>
 		{/if}
-		{#if sinceStart}
-			<p class="note">{t('Ici, seuls les messages de Genkano depuis son démarrage se lisent.')}</p>
-		{/if}
+		<p class="note">{t('Messages de Genkano et de ses extensions depuis son démarrage.')}</p>
 
 		{#if lines && shown.length === 0}
 			<p>

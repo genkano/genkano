@@ -1,22 +1,11 @@
 import { HOUR, LOCALE } from './i18n';
-import type { LogLine, LogService } from './model';
+import type { LogLine } from './model';
 
 /** Autant que le serveur en garde. */
 const KEPT = 1000;
 
-/** Un journal, ou dans celui de Genkano, les messages d'une seule extension. */
-export interface LogSource {
-	service: LogService;
-	extension: string | null;
-}
-
-/** Une source dans une adresse ou une liste : `zigbee`, ou `home/hilo`. */
-export function sourceOf(text: string): LogSource {
-	const [service, extension] = text.split('/');
-	return { service: service as LogService, extension: extension || null };
-}
-
-export const logAddress = (source: string) => `/journaux/?source=${encodeURIComponent(source)}`;
+export const logAddress = (extension: string) =>
+	`/journaux/?extension=${encodeURIComponent(extension)}`;
 
 /** Le moment à partir duquel demander la suite. */
 export const lastMoment = (lines: LogLine[]) => lines.at(-1)?.at_ms ?? 0;

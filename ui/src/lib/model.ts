@@ -381,24 +381,13 @@ export interface Installed {
 
 export type UpdateStep = 'download' | 'prepare' | 'backup' | 'restart';
 
-/** Ce qui écrit un journal. */
-export type LogService = 'home' | 'mqtt' | 'zigbee' | 'matter' | 'update';
-
+/** Un message de `/api/v1/logs`, écrit aussi dans `crates/server/src/logs.rs`. */
 export interface LogLine {
 	at_ms: number;
 	level: 'debug' | 'info' | 'warning' | 'error';
 	/** L'extension qui a écrit ce message. */
 	extension: string | null;
 	text: string;
-}
-
-/** Réponse de `/api/v1/logs`, écrite aussi dans `crates/server/src/logs.rs`. */
-export interface Logs {
-	/** Les journaux que cette installation peut montrer. */
-	services: LogService[];
-	/** Rien d'avant le démarrage de Genkano n'est gardé. */
-	since_start: boolean;
-	lines: LogLine[];
 }
 
 /** Compare une valeur à une autre, de la même capacité. */

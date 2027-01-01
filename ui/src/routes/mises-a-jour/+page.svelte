@@ -6,7 +6,6 @@
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import { t } from '#lib/i18n/index.ts';
-	import { logAddress } from '#lib/logs.ts';
 	import type { Installed, Published, UpdateStep } from '#lib/model.ts';
 	import { getVersions } from '#lib/versions.svelte.ts';
 
@@ -150,7 +149,6 @@
 						{t('Le changement de version a échoué. Genkano {version} est toujours en marche.', {
 							version: known.version
 						})}
-						<a href={logAddress('update')}>{t('Voir le journal')}</a>
 					</p>
 				{/if}
 				{#if known.published?.newer}

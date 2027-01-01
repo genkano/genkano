@@ -11,7 +11,7 @@ use axum::serve::ListenerExt;
 use axum_server::accept::NoDelayAcceptor;
 use axum_server::tls_rustls::{RustlsAcceptor, RustlsConfig};
 use genkano_server::{
-    Accounts, Address, Api, Backups, Broker, Certificate, Kept, Logs, MatterServer, Recent, Remote, STORE, Site, Store,
+    Accounts, Address, Api, Backups, Broker, Certificate, Kept, Logs, MatterServer, Remote, STORE, Site, Store,
     Updates, back_up_nightly, compile, finish_restore, look_daily, look_in_store_daily, outside_router,
     own_certificate, private_file, real, router, simulate,
 };
@@ -37,7 +37,6 @@ const USAGE: &str = "Usage : genkano [options]
   --code-file FICHIER      y écrit le code du premier compte au lieu de l'afficher,
                            pour un service dont l'affichage part dans le journal
   --updates DOSSIER        où demander une mise à jour à genkanoctl, qui écrit son résultat à côté
-  --journal PRISE          où lire le journal des services installés par genkanoctl
   --store ADRESSE          magasin d'extensions, à la place de celui de Genkano
   --cloudflared FICHIER    programme cloudflared à utiliser pour l'accès depuis Internet,
                            au lieu de celui que Genkano télécharge
@@ -60,15 +59,14 @@ struct Options {
     extensions: PathBuf,
     code_file: Option<PathBuf>,
     updates: Option<PathBuf>,
-    journal: Option<PathBuf>,
     store: String,
     cloudflared: Option<PathBuf>,
 }
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let recent = Recent::default();
-    tracing_subscriber::fmt().with_writer(recent.clone()).init();
+    let logs = Logs::default();
+    tracing_subscriber::fmt().with_writer(logs.clone()).init();
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|arg| arg == "--help") {
         println!("{USAGE}");
@@ -90,7 +88,7 @@ async fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    match run(options, recent).await {
+    match run(options, logs).await {
         Ok(End::Stopped) => ExitCode::SUCCESS,
         Ok(End::Restored) => restart(),
         Err(error) => {
@@ -128,7 +126,6 @@ fn parse(args: &[String]) -> Result<Options, String> {
         extensions: "extensions/target/wasm32-wasip2/release".into(),
         code_file: None,
         updates: None,
-        journal: None,
         store: STORE.into(),
         cloudflared: None,
     };
@@ -152,7 +149,6 @@ fn parse(args: &[String]) -> Result<Options, String> {
             "--extensions" => options.extensions = value()?.into(),
             "--code-file" => options.code_file = Some(value()?.into()),
             "--updates" => options.updates = Some(value()?.into()),
-            "--journal" => options.journal = Some(value()?.into()),
             "--cloudflared" => options.cloudflared = Some(value()?.into()),
             "--store" => options.store = store(value()?)?,
             _ => return Err(format!("option inconnue : {name}")),
@@ -237,7 +233,7 @@ fn restart() -> ExitCode {
     ExitCode::FAILURE
 }
 
-async fn run(options: Options, recent: Recent) -> Result<End, Box<dyn Error>> {
+async fn run(options: Options, logs: Logs) -> Result<End, Box<dyn Error>> {
     let index = options.interface.join("index.html");
     if !index.is_file() {
         tracing::warn!("interface absente de {}, la compiler avec « npm run build »", options.interface.display());
@@ -290,7 +286,6 @@ async fn run(options: Options, recent: Recent) -> Result<End, Box<dyn Error>> {
         tokio::spawn(look_in_store_daily(Arc::downgrade(&hub)));
     }
     let encrypted = certificate.is_some();
-    let logs = Arc::new(Logs::new(recent, options.journal.clone()));
     let api = Api {
         hub: Arc::clone(&hub),
         accounts,

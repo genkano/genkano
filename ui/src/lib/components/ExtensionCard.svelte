@@ -339,10 +339,7 @@
 				{t('Sans signature : rien ne prouve qui l’a écrite, ni qui écrira ses mises à jour.')}
 			{/if}
 			{#if !waiting}
-				<a
-					href={logAddress(`home/${extension.id}`)}
-					aria-label={t('Voir le journal de {name}', { name })}
-				>
+				<a href={logAddress(extension.id)} aria-label={t('Voir le journal de {name}', { name })}>
 					{t('Voir le journal')}
 				</a>
 			{/if}

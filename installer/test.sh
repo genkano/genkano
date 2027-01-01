@@ -81,23 +81,6 @@ done
 expect "genkano en marche" "$("$control" status)"
 for copy in "$data"/copies/*-before.db; do [ -f "$copy" ] || fail "l'état d'avant n'est pas gardé"; done
 
-title "Journaux de l'interface"
-log_in() {
-    api -o /dev/null -c "$work/cookies" -H 'Content-Type: application/json' \
-        -d '{"name":"Essai","password":"mot de passe"}' "$url/session"
-}
-log_in
-logs() { api -b "$work/cookies" "$url/logs?service=$1"; }
-expect "connecté au courtier MQTT" "$(logs home)"
-if [ -d /run/systemd/system ]; then
-    expect '"services":["home","mqtt","zigbee","update"]' "$(logs home)"
-    expect '"since_start":false' "$(logs home)"
-    expect "mosquitto" "$(logs mqtt)"
-    # Le serveur ne lit toujours pas le journal de la machine, et la prise n'est qu'à lui.
-    [ "$(stat -c '%U %a' /run/genkano-journal)" = "genkano 600" ] || fail "la prise des journaux est ouverte"
-    ! id -nG genkano | grep -q systemd-journal || fail "le serveur lit tout le journal"
-fi
-
 title "Clé Zigbee"
 if [ "$(uname -s)" = Linux ]; then
     # /dev/null passe pour une copie de la ZBDongle-E : même puce USB, sans le nom.
@@ -198,6 +181,10 @@ expect signed_out "$(api "$url/session")"
 title "Retour quand les données ont changé de format"
 tar -xzf "$archive" -C "$work"
 repack 9.1.0
+log_in() {
+    api -o /dev/null -c "$work/cookies" -H 'Content-Type: application/json' \
+        -d '{"name":"Essai","password":"mot de passe"}' "$url/session"
+}
 place() {
     api -o /dev/null -b "$work/cookies" -X PUT -H 'Content-Type: application/json' \
         -d "{\"latitude\":$1,\"longitude\":0,\"time_zone\":\"UTC\"}" "$url/place"
@@ -250,7 +237,6 @@ case $status in *atter*) fail "Matter est encore là : $status" ;; esac
 title "Retrait, retour, puis effacement"
 "$control" uninstall --yes
 [ ! -e /opt/genkano ] && [ ! -e "$control" ] || fail "il reste des fichiers"
-[ ! -e /etc/systemd/system/genkano-journal.socket ] || fail "le lecteur des journaux est resté"
 [ -f "$data/serveur/genkano.db" ] || fail "les données ont disparu"
 sh "$install" install --archive "$archive" --yes
 expect signed_out "$(api http://127.0.0.1:8421/api/v1/session)"

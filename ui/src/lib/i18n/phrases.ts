@@ -16,9 +16,6 @@ const PHRASES: Record<string, string> = {
 	"Aucune version précédente n'est gardée.": 'No previous version is kept.',
 	"La demande n'a pas pu être écrite : {error}.": 'The request could not be written: {error}.',
 
-	// Journaux
-	'Le journal de la machine ne répond pas.': 'The journal of the machine is not responding.',
-
 	// Comptes et droits
 	'Nom ou mot de passe incorrect.': 'Wrong name or password.',
 	"Code incorrect. Il s'affiche dans la fenêtre où Genkano a été lancé.":

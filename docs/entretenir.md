@@ -50,16 +50,14 @@ Le réseau Zigbee installé par `genkanoctl` est dans `zigbee`, à côté de `se
 
 ## Quand quelque chose ne va pas
 
-Commencer par l'écran « Journaux », réservé aux administrateurs. Il montre les mille derniers messages de Genkano, d'une seule extension, ou d'un service : Zigbee2MQTT, le courtier, le serveur Matter et les mises à jour. « Problèmes » ne garde que les avertissements et les erreurs, et « Copier ces messages » prend ce qui est affiché, pour le coller dans une demande d'aide. Les relire avant : ils peuvent nommer des appareils et des adresses de la maison.
+L'écran « Journaux », réservé aux administrateurs, montre les mille derniers messages de Genkano et de ses extensions depuis son démarrage, ou ceux d'une seule extension. « Problèmes » ne garde que les avertissements et les erreurs, et « Copier ces messages » prend ce qui est affiché, pour le coller dans une demande d'aide. Les relire avant : ils peuvent nommer des appareils et des adresses de la maison.
 
-Les journaux des services demandent une installation par `genkanoctl` avec systemd. Ailleurs, l'écran ne montre que les messages de Genkano depuis son démarrage.
-
-Si l'interface ne répond pas : `genkanoctl status`, puis `genkanoctl logs genkano` ou `genkanoctl logs genkano-zigbee`. Avec Docker : `docker compose logs`. Avec le paquet Debian : `journalctl -u genkano`.
+Pour les messages d'avant le démarrage et les autres services, comme Zigbee2MQTT : `genkanoctl status`, puis `genkanoctl logs genkano` ou `genkanoctl logs genkano-zigbee`. Avec Docker : `docker compose logs`. Avec le paquet Debian : `journalctl -u genkano`.
 
 | Ce qu'on voit | Que faire |
 | --- | --- |
-| « Zigbee2MQTT ne répond pas » | Voir son journal. La clé est-elle branchée ? `genkanoctl coordinator` la choisit de nouveau |
-| Un appareil Zigbee n'apparaît pas à l'ajout | Le retirer de son ancien réseau, puis garder son bouton appuyé près de la clé. Une clé ne sert qu'à un programme : arrêter ZHA ou l'autre Zigbee2MQTT s'il utilise la même. Le journal de Zigbee2MQTT montre « joined » quand un appareil entre |
+| « Zigbee2MQTT ne répond pas » | Voir `genkanoctl logs genkano-zigbee`. La clé est-elle branchée ? `genkanoctl coordinator` la choisit de nouveau |
+| Un appareil Zigbee n'apparaît pas à l'ajout | Le retirer de son ancien réseau, puis garder son bouton appuyé près de la clé. Une clé ne sert qu'à un programme : arrêter ZHA ou l'autre Zigbee2MQTT s'il utilise la même. `genkanoctl logs genkano-zigbee` montre « joined » quand un appareil entre |
 | Un appareil est muet | Vérifier son courant ou sa pile, et le rapprocher d'une prise Zigbee qui relaie le réseau |
 | Une commande échoue | L'écran dit pourquoi. Genkano attend la confirmation de l'appareil, il ne suppose jamais qu'elle a réussi |
 | Le navigateur refuse la page | L'adresse commence-t-elle par `https` ? Le port 8420 est-il ouvert dans le pare-feu ? L'installateur donne la commande |
@@ -69,7 +67,7 @@ Si l'interface ne répond pas : `genkanoctl status`, puis `genkanoctl logs genka
 | Le téléphone qui donne les codes est perdu | Se connecter depuis la maison avec le mot de passe, puis « Changer de téléphone » dans « Comptes » |
 | Une automatisation ne fait rien | « Ce qu'elle a fait » donne la raison. Une automatisation lancée 100 fois en 10 secondes est suspendue |
 | « Les automatisations sont arrêtées » | Remettre leur extension en marche, dans « Extensions » |
-| La mise à jour a échoué | L'ancienne version tourne toujours. Voir le journal « Mises à jour », ou `journalctl -u genkano-update` |
+| La mise à jour a échoué | L'ancienne version tourne toujours. Voir `journalctl -u genkano-update` |
 | « la sauvegarde … est illisible » | Le fichier est abîmé et n'a pas été modifié : [restaurer une copie](#restaurer-sans-linterface) |
 
 Un mot de passe oublié se remplace en supprimant puis en recréant le compte, par un autre administrateur. S'il n'y en a pas d'autre, restaurer une copie ne suffit pas : elle contient le même mot de passe. Garder deux administrateurs évite ce cas.

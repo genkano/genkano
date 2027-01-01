@@ -32,7 +32,7 @@ use crate::esphome::BoardRefused as EsphomeRefused;
 use crate::extensions::ExtensionRefused;
 use crate::history::{Period, now_s, recorded};
 use crate::hub::{Hub, PlanRefused, Source, alive, rejected};
-use crate::logs::{LogError, Logs, Service};
+use crate::logs::Logs;
 use crate::online::{AccountRefused, Finished};
 use crate::peers::PeerRefused;
 use crate::store::{Store, StoreError};
@@ -80,8 +80,8 @@ pub struct Api {
     pub backups: Option<Arc<Backups>>,
     /// Les mises à jour de Genkano.
     pub updates: Arc<Updates>,
-    /// Les journaux de Genkano et de ses services.
-    pub logs: Arc<Logs>,
+    /// Les messages de Genkano et de ses extensions.
+    pub logs: Logs,
     /// L'accès depuis Internet. Une maison simulée n'en a pas.
     pub remote: Option<Arc<Remote>>,
     /// La connexion est chiffrée.
@@ -444,12 +444,6 @@ impl From<UpdateError> for Refused {
             }
         };
         Self(status, error.to_string())
-    }
-}
-
-impl From<LogError> for Refused {
-    fn from(error: LogError) -> Self {
-        Self(StatusCode::BAD_GATEWAY, error.to_string())
     }
 }
 
@@ -1211,8 +1205,7 @@ async fn change_version(State(api): State<Api>, headers: HeaderMap, body: Bytes)
 
 #[derive(Deserialize)]
 struct WantedLog {
-    service: Service,
-    /// Le dernier message déjà reçu, pour ne pas renvoyer ceux d'avant.
+    /// Le moment du dernier message déjà reçu, pour ne pas renvoyer ceux d'avant.
     #[serde(default)]
     since: u64,
 }
@@ -1222,10 +1215,10 @@ struct WantedLog {
 async fn logs(
     State(api): State<Api>,
     headers: HeaderMap,
-    Query(WantedLog { service, since }): Query<WantedLog>,
+    Query(WantedLog { since }): Query<WantedLog>,
 ) -> Result<Response, Refused> {
     api.visitor(&headers).await?.admin()?;
-    Ok(json(&api.logs.read(service, since).await?))
+    Ok(json(&api.logs.read(since)))
 }
 
 /// Ce que l'interface doit montrer en s'ouvrant.

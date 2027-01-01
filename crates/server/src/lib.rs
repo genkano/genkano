@@ -27,7 +27,7 @@ pub use backups::{Backups, back_up_nightly, finish_restore};
 pub use extensions::Site;
 pub use genkano_extension::{Address, Broker, Kept, MatterServer, compile};
 pub use hub::Hub;
-pub use logs::{Logs, Recent};
+pub use logs::Logs;
 pub use offers::{STORE, look_in_store_daily};
 pub use source::{real, simulate};
 pub use store::{Store, StoreError, private_file};
