@@ -41,6 +41,7 @@ webpki-roots.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["io-util", "net", "test-util"] }
+wit-parser.workspace = true
 
 [lints]
 workspace = true

@@ -5,7 +5,7 @@
 
 use std::sync::{Arc, Weak};
 
-use genkano_extension::{Badge, ExtensionId, MAX_PROGRAM, Manifest, Shelves, download, shelves};
+use genkano_extension::{Badge, ExtensionId, MAX_PROGRAM, Manifest, Offer, Shelves, download, shelves};
 use serde::Serialize;
 use tokio::time::sleep;
 
@@ -69,12 +69,22 @@ impl Hub {
             known.iter().flat_map(|known| &known.offers).find(|offer| offer.manifest().id() == id).cloned()
         };
         let offer = wanted(&self.extensions.shelves()).ok_or(ExtensionRefused::NotOffered)?;
+        // L'interface montre ces messages pendant le travail.
+        self.replace_with(&offer).await.inspect_err(|error| {
+            tracing::warn!(extension = id.as_str(), "installation arrêtée : {error}");
+        })
+    }
+
+    async fn replace_with(self: &Arc<Self>, offer: &Offer) -> Result<Shown, ExtensionRefused> {
+        let id = offer.manifest().id().as_str();
+        let size = offer.size().div_ceil(1024);
+        tracing::info!(extension = id, "téléchargement de la version {} ({size} Ko)", offer.manifest().version());
         let written = self.read_store(&offer.file(), MAX_PROGRAM).await?;
         if !offer.matches(&written) {
-            tracing::warn!(extension = id.as_str(), "programme différent de celui annoncé");
             return Err(ExtensionRefused::NotAsOffered);
         }
-        self.put_in_place(written, Some(&offer)).await
+        tracing::info!(extension = id, "programme reçu et vérifié, préparation pour cette machine");
+        self.put_in_place(written, Some(offer)).await
     }
 
     async fn read_store(&self, file: &str, max: usize) -> Result<Vec<u8>, ExtensionRefused> {

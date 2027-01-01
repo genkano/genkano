@@ -1089,6 +1089,13 @@ export const en = {
 	'Revenir et redémarrer': 'Go back and restart',
 	'Revenir à la version {version}': 'Go back to version {version}',
 
+	'Détail en direct': 'Live details',
+	'Dernier changement de version': 'Latest version change',
+	'Détail du dernier changement de version': 'Details of the latest version change',
+	'Détail du dernier changement de version, qui a échoué':
+		'Details of the latest version change, which failed',
+	'Détail de l’installation': 'Installation details',
+
 	// Journaux
 	Journaux: 'Logs',
 	Journal: 'Log',
@@ -1233,6 +1240,9 @@ export const en = {
 		'They are added and removed in their own app.',
 	'Agir avec un compte en ligne': 'Act with an online account',
 	'ton compte {service}, relié sur {site}': 'your {service} account, connected on {site}',
+	'ton compte {service}, relié par l’extension elle-même':
+		'your {service} account, connected by the extension itself',
+	'tous les sites de {site}': 'every site of {site}',
 	'une connexion ouverte avec {site} et ses sous-domaines':
 		'an open connection with {site} and its subdomains',
 	'Compte {service}': '{service} account',
@@ -1246,18 +1256,11 @@ export const en = {
 		'Sign in. You then land on a page of {site}: choose nothing there, and copy its whole address.',
 	'Colle-la ici, dans les 15 minutes.': 'Paste it here, within 15 minutes.',
 	'Relier le compte': 'Connect the account',
-	'Dans l’application, touche le + en haut à droite, puis le lecteur de code.':
-		'In the app, tap the + at the top right, then the code scanner.',
-	'Balaie ce code, puis accepte la demande.': 'Scan this code, then accept the request.',
+	'Balaie ce code avec l’application du service, puis accepte la demande.':
+		'Scan this code with the service’s app, then accept the request.',
 	'Code QR à balayer avec l’application': 'QR code to scan with the app',
-	'En attente de ton accord. La demande peut nommer Home Assistant : c’est la porte que Tuya ouvre aux maisons comme la tienne.':
-		'Waiting for your approval. The request may mention Home Assistant: it is the door Tuya opens to homes like yours.',
-	'Ouvre cette page sur un autre écran que ton téléphone : tu y balaieras un code avec l’application Smart Life ou Tuya Smart.':
-		'Open this page on a screen other than your phone: you will scan a code on it with the Smart Life or Tuya Smart app.',
-	'Afficher le code QR': 'Show the QR code',
-	'Code d’utilisateur': 'User code',
-	'Dans l’application : Moi, la roue en haut à droite, Compte et sécurité, puis Code d’utilisateur, tout en bas.':
-		'In the app: Me, the gear at the top right, Account and Security, then User Code at the very bottom.',
+	'En attente de ton accord.': 'Waiting for your approval.',
+	'Aide de {service}': 'Help from {service}',
 	'Obtenir une clé chez {service}': 'Get a key from {service}',
 	'Tout part chez {service}, et rien n’est gardé ici : Genkano ne garde que l’accès au compte.':
 		'Everything goes to {service}, and nothing is kept here: Genkano only keeps access to the account.',

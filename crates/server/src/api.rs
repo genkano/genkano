@@ -197,6 +197,7 @@ fn served(api: Api, interface: &Path, from: Recognize) -> Router {
         .route("/backups/{id}/restore", post(restore_backup))
         .route("/updates", get(installed_version).post(change_version))
         .route("/updates/published", get(published_version))
+        .route("/updates/log", get(change_log))
         .route("/logs", get(logs))
         .route("/place", get(get_place).put(set_place))
         .route("/theme", put(set_theme))
@@ -1251,6 +1252,12 @@ async fn installed_version(State(api): State<Api>, headers: HeaderMap) -> Result
 async fn published_version(State(api): State<Api>, headers: HeaderMap) -> Result<Response, Refused> {
     api.visitor(&headers).await?.admin()?;
     Ok(json(&api.updates.published().await?))
+}
+
+/// Comme [`logs`], pour un administrateur.
+async fn change_log(State(api): State<Api>, headers: HeaderMap) -> Result<Response, Refused> {
+    api.visitor(&headers).await?.admin()?;
+    Ok(json(&api.updates.journal()))
 }
 
 #[derive(Deserialize)]

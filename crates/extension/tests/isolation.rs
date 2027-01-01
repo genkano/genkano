@@ -10,12 +10,12 @@ use std::time::Duration;
 
 use genkano_extension::{
     Card, CardId, Devices, Exposure, ExposureError, Extension, Failure, Gathered, Grant, Health, HistoryError,
-    Hostname, House, LoadError, Measure, Refusal, Route, Rules, Runtime, SeenDevice, SeenRoom, Settings, Setup,
-    TunnelSecret, Unreadable, Used,
+    Hostname, House, INTERFACE, LoadError, Measure, Refusal, Route, Rules, Runtime, SeenDevice, SeenRoom, Settings,
+    Setup, TunnelSecret, Unreadable, Used,
 };
 use genkano_link::Update;
 use genkano_model::{Capability, Celsius, Command, DeviceId, DeviceStates, Event, EventKind, Percent, RoomId, State};
-use support::{guest, replaced};
+use support::{built, guest, replaced};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
@@ -112,6 +112,13 @@ impl House for SmallHouse {
     }
 }
 
+/// L'extension d'essai, puis la même qui se dit faite pour une autre interface : elle
+/// est alors reliée par les noms, et rien ne doit changer.
+fn versions() -> [Vec<u8>; 2] {
+    let other = format!("@0.{}.0", "9".repeat(INTERFACE.len() - 2));
+    [guest(), replaced(&guest(), &format!("@{INTERFACE}.0"), &other)]
+}
+
 struct Trial {
     extension: Extension,
     house: Arc<SmallHouse>,
@@ -192,39 +199,41 @@ impl Trial {
 #[tokio::test]
 #[ignore = "demande la cible wasm32-wasip2"]
 async fn an_extension_sees_and_does_only_what_was_accepted() {
-    let mut trial = Trial::start(&Runtime::new(None).unwrap(), false).await;
-    trial.running().await;
+    for program in versions() {
+        let mut trial = Trial::start_program(&Runtime::new(None).unwrap(), false, program).await;
+        trial.running().await;
 
-    // La température est permise, la présence non : aucun évènement n'arrive.
-    trial.notify("sensor", EventKind::StateChanged(State::Occupancy(false)));
-    trial.notify("lock", EventKind::StateChanged(State::Lock(false)));
-    trial.notify("lock", EventKind::ActionTriggered("count".into()));
-    trial.notify("sensor", EventKind::StateChanged(State::Temperature(Celsius::new(185).unwrap())));
-    assert_eq!(trial.received().await, ("lamp".into(), Command::SetPower(true)));
+        // La température est permise, la présence non : aucun évènement n'arrive.
+        trial.notify("sensor", EventKind::StateChanged(State::Occupancy(false)));
+        trial.notify("lock", EventKind::StateChanged(State::Lock(false)));
+        trial.notify("lock", EventKind::ActionTriggered("count".into()));
+        trial.notify("sensor", EventKind::StateChanged(State::Temperature(Celsius::new(185).unwrap())));
+        assert_eq!(trial.received().await, ("lamp".into(), Command::SetPower(true)));
 
-    assert_eq!(trial.answer("count").await, 1);
-    assert_eq!(trial.answer("count").await, 2);
-    assert_eq!(trial.answer("devices").await, 3);
-    assert_eq!(trial.answer("capabilities").await, 4);
-    assert_eq!(trial.answer("states").await, 1);
-    assert_eq!(trial.answer("refusals").await, 5);
-    assert_eq!(trial.answer("provide").await, 8);
-    assert_eq!(trial.answer("outside").await, 0);
-    // 48,8566° est arrondi à 48,9°.
-    assert_eq!(trial.answer("place").await, 89);
-    assert_eq!(trial.answer("remember").await, 0);
-    assert_eq!(trial.answer("remember").await, 1);
-    assert_eq!(trial.answer("cards").await, 4);
-    let (card, button) = {
-        let cards = trial.house.cards.lock().unwrap();
-        let named = |id: &str| CardId::try_from(id.to_owned()).unwrap();
-        assert!(cards.len() == 1 && cards[0].has_button(&named("ok")) && !cards[0].has_button(&named("ko")));
-        (cards[0].id().clone(), named("ok"))
-    };
-    assert!(trial.extension.tap(card, button));
-    assert_eq!(trial.received().await, ("answer".into(), Command::SetBrightness(Percent::new(61).unwrap())));
-    trial.press("wake");
-    assert_eq!(trial.received().await, ("answer".into(), Command::SetBrightness(Percent::new(42).unwrap())));
+        assert_eq!(trial.answer("count").await, 1);
+        assert_eq!(trial.answer("count").await, 2);
+        assert_eq!(trial.answer("devices").await, 3);
+        assert_eq!(trial.answer("capabilities").await, 4);
+        assert_eq!(trial.answer("states").await, 1);
+        assert_eq!(trial.answer("refusals").await, 5);
+        assert_eq!(trial.answer("provide").await, 8);
+        assert_eq!(trial.answer("outside").await, 0);
+        // 48,8566° est arrondi à 48,9°.
+        assert_eq!(trial.answer("place").await, 89);
+        assert_eq!(trial.answer("remember").await, 0);
+        assert_eq!(trial.answer("remember").await, 1);
+        assert_eq!(trial.answer("cards").await, 4);
+        let (card, button) = {
+            let cards = trial.house.cards.lock().unwrap();
+            let named = |id: &str| CardId::try_from(id.to_owned()).unwrap();
+            assert!(cards.len() == 1 && cards[0].has_button(&named("ok")) && !cards[0].has_button(&named("ko")));
+            (cards[0].id().clone(), named("ok"))
+        };
+        assert!(trial.extension.tap(card, button));
+        assert_eq!(trial.received().await, ("answer".into(), Command::SetBrightness(Percent::new(61).unwrap())));
+        trial.press("wake");
+        assert_eq!(trial.received().await, ("answer".into(), Command::SetBrightness(Percent::new(42).unwrap())));
+    }
 }
 
 #[tokio::test]
@@ -355,20 +364,47 @@ async fn web() -> (u16, Arc<Mutex<String>>) {
 #[tokio::test]
 #[ignore = "demande la cible wasm32-wasip2"]
 async fn an_extension_reaches_only_accepted_servers() {
-    let (port, last) = web().await;
-    let program = replaced(&guest(), "55555", &format!("{port:05}"));
-    let mut trial = Trial::start_program(&Runtime::new(None).unwrap(), false, program).await;
+    for program in versions() {
+        let (port, last) = web().await;
+        let program = replaced(&program, "55555", &format!("{port:05}"));
+        let mut trial = Trial::start_program(&Runtime::new(None).unwrap(), false, program).await;
+        trial.running().await;
+        assert_eq!(trial.answer("/hello").await, 4);
+        let asked = last.lock().unwrap().clone();
+        assert!(asked.starts_with("POST /hello") && asked.contains("x-asked: oui"), "{asked}");
+        // Une redirection n'est pas suivie : elle mènerait ailleurs.
+        assert_eq!(trial.answer("/moved").await, 30);
+        assert_eq!(trial.answer("/huge").await, 93);
+        assert_eq!(trial.answer("/closed").await, 91);
+        assert_eq!(trial.answer("elsewhere").await, 3);
+        assert_eq!(trial.answer("many").await, 4);
+        assert_eq!(trial.answer("many").await, 0);
+    }
+}
+
+#[tokio::test]
+#[ignore = "demande la cible wasm32-wasip2"]
+async fn an_extension_for_another_version_works_without_what_it_ignores() {
+    let other = built("crates/extension/tests/other", "other");
+    let mut trial = Trial::start_program(&Runtime::new(None).unwrap(), false, other).await;
     trial.running().await;
-    assert_eq!(trial.answer("/hello").await, 4);
-    let asked = last.lock().unwrap().clone();
-    assert!(asked.starts_with("POST /hello") && asked.contains("x-asked: oui"), "{asked}");
-    // Une redirection n'est pas suivie : elle mènerait ailleurs.
-    assert_eq!(trial.answer("/moved").await, 30);
-    assert_eq!(trial.answer("/huge").await, 93);
-    assert_eq!(trial.answer("/closed").await, 91);
-    assert_eq!(trial.answer("elsewhere").await, 3);
-    assert_eq!(trial.answer("many").await, 4);
-    assert_eq!(trial.answer("many").await, 0);
+    // Elle ne connaît pas la présence : l'évènement ne lui parvient pas.
+    trial.notify("sensor", EventKind::StateChanged(State::Occupancy(false)));
+    trial.notify("sensor", EventKind::StateChanged(State::Temperature(Celsius::new(185).unwrap())));
+    assert_eq!(trial.received().await, ("answer".into(), Command::SetBrightness(Percent::new(18).unwrap())));
+    assert_eq!(trial.answer("devices").await, 3);
+    // La luminosité de deux lampes et la température.
+    assert_eq!(trial.answer("capabilities").await, 3);
+    assert_eq!(trial.answer("states").await, 1);
+    assert_eq!(trial.answer("refusals").await, 1);
+    // Ce que Genkano ne connaît pas l'arrête, avec la raison.
+    trial.press("teleport");
+    let Failure::Crashed(reason) = trial.failure().await else { unreachable!() };
+    assert!(reason.contains("ne connaît pas"), "{reason}");
+
+    let older = replaced(&guest(), &format!("@{INTERFACE}.0"), "@0.10.0");
+    let refused = Runtime::new(None).unwrap().load(older).await;
+    assert!(matches!(refused, Err(LoadError::Incompatible(_))));
 }
 
 #[tokio::test]
@@ -385,35 +421,39 @@ async fn other_programs_are_refused() {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "demande la cible wasm32-wasip2"]
 async fn a_tunnel_is_checked_before_it_is_held() {
-    let trial = Trial::start(&Runtime::new(None).unwrap(), false).await;
-    let (account, tunnel) = ("0123456789abcdef.0123456789abcdef", "6ff42ae2-765d-4adf-8112-31c55c1551ef");
-    let expose = async |token: &str| {
-        let hostname = Hostname::try_from(account.to_owned()).unwrap();
-        let secret = TunnelSecret::known(tunnel.to_owned());
-        trial.extension.exposer().unwrap().expose(Exposure { hostname, token: token.to_owned(), secret }).await
-    };
-    let route = Route { account: account.replace('.', ""), tunnel: tunnel.to_owned() };
-    assert_eq!(expose("bon").await, Ok(route));
-    assert_eq!(expose("refus").await, Err(ExposureError::NameTaken));
-    assert_eq!(expose("faux").await, Err(ExposureError::Refused));
+    for program in versions() {
+        let trial = Trial::start_program(&Runtime::new(None).unwrap(), false, program).await;
+        let (account, tunnel) = ("0123456789abcdef.0123456789abcdef", "6ff42ae2-765d-4adf-8112-31c55c1551ef");
+        let expose = async |token: &str| {
+            let hostname = Hostname::try_from(account.to_owned()).unwrap();
+            let secret = TunnelSecret::known(tunnel.to_owned());
+            trial.extension.exposer().unwrap().expose(Exposure { hostname, token: token.to_owned(), secret }).await
+        };
+        let route = Route { account: account.replace('.', ""), tunnel: tunnel.to_owned() };
+        assert_eq!(expose("bon").await, Ok(route));
+        assert_eq!(expose("refus").await, Err(ExposureError::NameTaken));
+        assert_eq!(expose("faux").await, Err(ExposureError::Refused));
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "demande la cible wasm32-wasip2"]
 async fn a_screen_is_checked_before_it_is_shown() {
-    let trial = Trial::start(&Runtime::new(None).unwrap(), false).await;
-    let screen = CardId::try_from("trial".to_owned()).unwrap();
-    let visit = async |written: &[(&str, &str)]| {
-        let settings: Vec<_> = written.iter().map(|&(name, value)| (name.into(), value.into())).collect();
-        let settings = Settings::try_from(settings).unwrap();
-        trial.extension.visitor().visit(&screen, settings, "UTC".into(), 0).await
-    };
-    let page = serde_json::to_value(visit(&[("span", "week")]).await.unwrap()).unwrap();
-    assert_eq!(page["sections"][0]["contents"][0]["value"], "6 2 UTC");
-    assert_eq!(page["settings"]["span"], "week");
-    // Un écran refusé est annoncé tout de suite, sans attendre le délai.
-    let start = Instant::now();
-    assert!(visit(&[("wrong", "")]).await.is_none());
-    assert!(start.elapsed() < Duration::from_secs(5));
-    assert!(visit(&[]).await.is_some());
+    for program in versions() {
+        let trial = Trial::start_program(&Runtime::new(None).unwrap(), false, program).await;
+        let screen = CardId::try_from("trial".to_owned()).unwrap();
+        let visit = async |written: &[(&str, &str)]| {
+            let settings: Vec<_> = written.iter().map(|&(name, value)| (name.into(), value.into())).collect();
+            let settings = Settings::try_from(settings).unwrap();
+            trial.extension.visitor().visit(&screen, settings, "UTC".into(), 0).await
+        };
+        let page = serde_json::to_value(visit(&[("span", "week")]).await.unwrap()).unwrap();
+        assert_eq!(page["sections"][0]["contents"][0]["value"], "6 2 UTC");
+        assert_eq!(page["settings"]["span"], "week");
+        // Un écran refusé est annoncé tout de suite, sans attendre le délai.
+        let start = Instant::now();
+        assert!(visit(&[("wrong", "")]).await.is_none());
+        assert!(start.elapsed() < Duration::from_secs(5));
+        assert!(visit(&[]).await.is_some());
+    }
 }

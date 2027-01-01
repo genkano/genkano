@@ -226,6 +226,22 @@ const PHRASES: Record<string, string> = {
 	'Mot de passe': 'Password',
 	'Numéro de la clé (Key ID)': 'Key ID',
 	'Clé (API Key)': 'API key',
+	'Remplis chaque champ.': 'Fill in every field.',
+	'Code d’utilisateur': 'User code',
+	'Dans l’application Smart Life ou Tuya Smart : Moi, la roue en haut à droite, Compte et sécurité, puis Code d’utilisateur, tout en bas. Ouvre cette page sur un autre écran que ton téléphone : tu y balaieras un code.':
+		'In the Smart Life or Tuya Smart app: Me, the gear at the top right, Account and Security, then User Code at the very bottom. Open this page on a screen other than your phone: you will scan a code on it.',
+	'Dans l’application, touche le + en haut à droite, puis le lecteur de code. Balaie ce code et accepte la demande. Elle peut nommer Home Assistant : c’est la porte que Tuya ouvre aux maisons comme la tienne.':
+		'In the app, tap the + at the top right, then the code scanner. Scan this code and accept the request. It may mention Home Assistant: it is the door Tuya opens to homes like yours.',
+	"Ce code n'est pas reconnu. Recopie celui que montre l'application, ou demandes-y un nouveau code.":
+		'This code is not recognized. Copy the one shown by the app, or ask it for a new one.',
+	'Tuya ne répond pas. Vérifie la connexion à Internet, ou réessaie plus tard.':
+		'Tuya is not responding. Check the Internet connection, or try again later.',
+	"Personne n'a balayé le code à temps. Recommence du début.":
+		'Nobody scanned the code in time. Start again.',
+	'Tuya a donné une réponse illisible. Recommence du début.':
+		'Tuya gave an unreadable response. Start again.',
+	'Tuya range ce compte sur un serveur inconnu de Genkano ({host}).':
+		'Tuya keeps this account on a server unknown to Genkano ({host}).',
 	'Tuya ne répond pas': 'Tuya is not responding',
 	'Tuya répond trop lentement': 'Tuya is responding too slowly',
 	'Tuya répond trop longuement': 'The response from Tuya is too long',
@@ -254,7 +270,6 @@ const PHRASES: Record<string, string> = {
 	'Wyze ne répond pas': 'Wyze is not responding',
 	'Wyze répond trop lentement': 'Wyze is responding too slowly',
 	'Wyze répond trop longuement': 'Wyze is sending too long a response',
-	'Genkano refuse la demande': 'Genkano refuses the request',
 	'Wyze demande de patienter : trop de demandes': 'Wyze asks to wait: too many requests',
 	'Wyze refuse {what} (statut {status})': 'Wyze refuses {what} (status {status})',
 	'Wyze refuse {what} (code {code})': 'Wyze refuses {what} (code {code})',
@@ -305,8 +320,12 @@ const PHRASES: Record<string, string> = {
 		'nothing can be controlled with the capability {capability}',
 	'un sujet MQTT a de 1 à {max} caractères, « + » remplace un niveau et « # » tous les derniers':
 		'an MQTT topic has 1 to {max} characters, “+” stands for one level and “#” for all the last ones',
-	"une adresse s'écrit « https://nom » ou « https://nom:port », sans chemin":
-		'an address is written “https://name” or “https://name:port”, without a path',
+	"une adresse s'écrit « https://nom », « https://nom:port » ou « tls://nom:port », sans chemin ; « *. » devant un domaine complet désigne ses sous-domaines":
+		'an address is written “https://name”, “https://name:port” or “tls://name:port”, without a path; “*.” before a full domain means its subdomains',
+	"l'interface demandée s'écrit en deux nombres, comme 0.12":
+		'the interface asked for is written as two numbers, like 0.12',
+	'une caméra se montre chez un site nommé en entier, comme « https://camera.example.com »':
+		'a camera is shown by a site named in full, like “https://camera.example.com”',
 	"une adresse d'Internet commence par https ; http est réservé au réseau de la maison":
 		'an Internet address starts with https; http is reserved for the home network',
 	'appareil inconnu': 'unknown device',

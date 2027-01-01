@@ -100,7 +100,7 @@ pub(crate) enum AccountRefused {
     Simulated,
     #[error("Cette extension est arrêtée, ou ne demande pas de compte.")]
     Stopped,
-    #[error("Cette connexion a expiré. Ouvre de nouveau la page du service.")]
+    #[error("Cette connexion a expiré. Recommence du début.")]
     Forgotten,
     #[error("Ce compte se relie sans page de connexion.")]
     NoPage,

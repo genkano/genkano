@@ -517,7 +517,17 @@ impl Hub {
         if let Some(granted) = standing.granted.as_ref().filter(|_| shipped) {
             self.store().save_choice(&id, granted, standing.enabled).await?;
         }
-        self.settle(id, program, standing).await
+        let version = program.manifest().version().to_owned();
+        tracing::info!(extension = id.as_str(), "version {version} enregistrée");
+        let shown = self.settle(id.clone(), program, standing).await?;
+        let state = match shown.status {
+            Status::ToAccept => "attend un accord",
+            Status::Stopped => "est en place, arrêtée",
+            Status::Outdated => "ne convient pas à cette version de Genkano",
+            _ => "démarre",
+        };
+        tracing::info!(extension = id.as_str(), "la version {version} {state}");
+        Ok(shown)
     }
 
     /// Accepte les permissions d'une extension, choisit ses appareils et la
@@ -1420,7 +1430,7 @@ mod tests {
         // Une version du magasin illisible, après un retour en arrière, laisse celle livrée.
         let mut broken = next(&read("energy"));
         let at = broken.windows(6).position(|part| part == b"0.12.0").unwrap();
-        broken[at..at + 6].copy_from_slice(b"9.10.0");
+        broken[at..at + 6].copy_from_slice(b"0.10.0");
         store.save_extension(&named("energy"), broken).await.unwrap();
         drop(hub);
         let (hub, _sent) = house_with(&store, site());

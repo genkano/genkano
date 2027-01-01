@@ -1196,6 +1196,7 @@ dependencies = [
  "wasmtime",
  "wasmtime-wasi",
  "webpki-roots",
+ "wit-parser",
 ]
 
 [[package]]

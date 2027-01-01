@@ -79,8 +79,13 @@ confirm() {
     case $answer in o | O | oui | Oui) ;; *) say "Rien n'a changé."; exit 0 ;; esac
 }
 
-# Ne montre les messages d'une commande que si elle échoue.
+# Ne montre les messages d'une commande que si elle échoue, ou à qui suit le
+# travail depuis l'interface.
 quietly() {
+    if [ -n "${UPDATE_REQUEST:-}" ]; then
+        ("$@") 2>&1 || exit 1
+        return
+    fi
     if ! ("$@") >"$WORK/messages" 2>&1; then
         cat "$WORK/messages" >&2
         exit 1
@@ -848,6 +853,7 @@ fetch_release() {
     expected=$(awk -v name="$archive" '$2 == name { print $1 }' "$WORK/SHA256SUMS")
     [ -n "$expected" ] && [ "$(sha256_of "$WORK/$archive")" = "$expected" ] ||
         die "l'empreinte de l'archive ne correspond pas"
+    ok "archive reçue et vérifiée, $(($(wc -c <"$WORK/$archive") / 1048576)) Mo"
     unpack "$WORK/$archive"
 }
 
@@ -1469,7 +1475,10 @@ cmd_install() {
     [ "$MODE" != zigbee ] || ZIGBEE_AFTER=$ID-mqtt
     write_configuration
     [ "$MODE" != zigbee ] || [ -z "$COORDINATOR" ] || allow_coordinator
-    [ -z "$PREVIOUS" ] || service_stop "$ID"
+    if [ -n "$PREVIOUS" ]; then
+        say "Arrêt de Genkano $(cat "$PREVIOUS/VERSION")"
+        service_stop "$ID"
+    fi
     # Le réseau Zigbee reste en marche quand rien ne change pour lui.
     if [ "$before" != "$(zigbee_state "$NEW")" ]; then
         RESTART_ZIGBEE=1
@@ -1481,8 +1490,13 @@ cmd_install() {
         service_stop "$ID-matter"
     fi
     advance backup
-    [ -z "$PREVIOUS" ] || save_copy || roll_back "la sauvegarde a échoué"
+    if [ -n "$PREVIOUS" ]; then
+        say "Copie de la maison"
+        save_copy || roll_back "la sauvegarde a échoué"
+        ok "copie gardée dans $COPY"
+    fi
     advance restart
+    say "Lancement de Genkano $VERSION"
     switch_to "$NEW"
     if ! { start_all && wait_healthy; }; then roll_back "la nouvelle version ne répond pas"; fi
     # Pas avant : un retour en arrière en aurait encore besoin.
@@ -1557,6 +1571,7 @@ cmd_update() {
         return
     fi
     advance download
+    step "Genkano $RELEASE remplace $(installed_version)"
     fetch_release
     sh "$PACKAGE/install.sh" install --yes --package "$PACKAGE"
 }
@@ -1624,11 +1639,33 @@ cmd_requested() {
         *) die "demande inconnue" ;;
     esac
     export UPDATE_REQUEST="$wanted"
+    open_journal
     tell_updates running
-    if sh "$OPT/current/install.sh" "$wanted" --yes; then tell_updates "done"; else
+    { sh "$OPT/current/install.sh" "$wanted" --yes 2>&1 || : >"$WORK/echec"; } | keep_journal
+    # Après la dernière ligne : l'interface lit le journal une dernière fois.
+    if [ ! -f "$WORK/echec" ]; then tell_updates "done"; else
         tell_updates failed
         exit 1
     fi
+}
+
+# Le journal du dernier travail demandé par l'interface. Il dit ce que fait root
+# sur cette machine : seul le serveur le lit.
+open_journal() {
+    : >"$UPDATES/journal.nouveau"
+    private "$UPDATES/journal.nouveau" "$(group_of "$SERVER_USER")"
+    mv "$UPDATES/journal.nouveau" "$UPDATES/journal"
+}
+
+# Écrit chaque ligne avec son heure, et la laisse au journal du système. Un disque
+# plein ne doit pas arrêter le travail : ces deux écritures peuvent échouer.
+keep_journal() {
+    while IFS= read -r line || [ -n "$line" ]; do
+        # Une ancienne version montre encore ce code.
+        case $line in *"Code du premier compte"*) continue ;; esac
+        printf '%s %s\n' "$(date +%s)" "$line" 2>/dev/null >>"$UPDATES/journal" || true
+        printf '%s\n' "$line" 2>/dev/null || true
+    done
 }
 
 # tell_updates ÉTAT [ÉTAPE] : ce que l'interface montre.
@@ -1664,7 +1701,7 @@ show_access() {
     scheme=https
     case $HOST:$MODE in 127.* | *:simulation) scheme=http ;; esac
     ok "Adresse : $scheme://${host:-$(uname -n)}:$PORT"
-    if [ -f "$VAR/serveur/code" ] && [ "$MODE" != simulation ]; then
+    if [ -f "$VAR/serveur/code" ] && [ "$MODE" != simulation ] && [ -z "${UPDATE_REQUEST:-}" ]; then
         ok "Code du premier compte : $(cat "$VAR/serveur/code")"
     fi
     certificate=$VAR/serveur/$ID.pem
@@ -1774,7 +1811,7 @@ cmd_uninstall() {
     remove_update_watch
     for service in "$ID" "$ID-zigbee" "$ID-mqtt" "$ID-matter"; do service_remove "$service"; done
     rm -rf "$OPT"
-    rm -f "$CONTROL" "$OLD_CONTROL" "$UPDATES/previous" "$UPDATES/status"
+    rm -f "$CONTROL" "$OLD_CONTROL" "$UPDATES/previous" "$UPDATES/status" "$UPDATES/journal"
     if [ -n "$PURGE" ]; then
         rm -rf "$VAR" "$ETC"
         rm -f /etc/mosquitto/$ID.conf /etc/mosquitto/$ID.passwd
