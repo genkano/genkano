@@ -3,9 +3,10 @@
 	import type { Connection } from '#lib/connection.svelte.ts';
 	import { heatingModeOf, isOn, numberOf } from '#lib/live.ts';
 	import type { Device } from '#lib/model.ts';
-	import { controlIcon, glanceOf, isActive } from '#lib/room.ts';
+	import { controlIcon, glanceOf, isActive, tabsOf } from '#lib/room.ts';
 	import { Setting } from '#lib/setting.svelte.ts';
 	import Camera from './Camera.svelte';
+	import ControlsDialog from './ControlsDialog.svelte';
 	import DeviceControl from './DeviceControl.svelte';
 	import Icon from './Icon.svelte';
 	import LightButton from './LightButton.svelte';
@@ -28,6 +29,7 @@
 	const busy = () => Object.values(live.pending).includes(device.id);
 
 	const target = $derived(numberOf(live, device.id, 'target_temperature'));
+	const { direct, tabs } = $derived(tabsOf(device.controls));
 	const details = $derived(
 		limits || !glance.target ? glance.details : [glance.target, ...glance.details]
 	);
@@ -77,7 +79,14 @@
 			{/if}
 		</div>
 	{/if}
-	{#if device.controls}
+	{#if tabs.length > 0}
+		<div class="controls">
+			{#each direct as control (control.id)}
+				<DeviceControl {device} {control} {connection} {disabled} />
+			{/each}
+			<ControlsDialog {device} {connection} {disabled} />
+		</div>
+	{:else if device.controls}
 		<details>
 			<summary aria-label="{t('Réglages')}, {device.name}">{t('Réglages')}</summary>
 			<div class="controls">

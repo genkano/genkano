@@ -119,6 +119,7 @@
 					<PeerForm
 						extension={linking.extension}
 						consent={linking.consent}
+						bluetooth={linking.bluetooth}
 						name={linking.name}
 						onstart={() => (known = present())}
 						onclose={() => (pairing = undefined)}

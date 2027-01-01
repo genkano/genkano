@@ -2,7 +2,7 @@ import { t } from './i18n';
 import type { IconName } from './components/Icon.svelte';
 import { amount, describe, lastPress } from './format';
 import { isOn, numberOf, switchOf, vacuumOf, type LiveHome } from './live';
-import type { Capability, Device, State } from './model';
+import type { Capability, Control, Device, State } from './model';
 
 /** Ce qui se commande, et son icône, du plus courant au plus rare. */
 const CONTROLS: [Capability, IconName][] = [
@@ -22,6 +22,18 @@ export function controlIcon(device: Device): IconName | undefined {
 	const known = CONTROLS.find(([capability]) => device.capabilities.includes(capability));
 	const adjustable = device.controls?.some(({ kind }) => kind !== 'text');
 	return known?.[1] ?? (adjustable ? 'device' : undefined);
+}
+
+/** Les réglages rangés par onglet, et ceux qui restent avec les commandes de l'appareil. */
+export function tabsOf(controls: Control[] = []) {
+	const names = new Set(controls.flatMap(({ group }) => group ?? []));
+	return {
+		direct: controls.filter(({ group }) => !group),
+		tabs: [...names].map((name) => ({
+			name,
+			controls: controls.filter(({ group }) => group === name)
+		}))
+	};
 }
 
 const DANGERS: Capability[] = ['smoke', 'carbon_monoxide', 'water_leak'];

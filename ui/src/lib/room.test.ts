@@ -2,7 +2,16 @@ import { describe, expect, it } from 'vitest';
 import demo from './demo/home.json';
 import { emptyHome, type LiveHome } from './live';
 import type { Snapshot } from './model';
-import { climateOf, controlIcon, dangersOf, glanceOf, isActive, sumOf, valuesOf } from './room';
+import {
+	climateOf,
+	controlIcon,
+	dangersOf,
+	glanceOf,
+	isActive,
+	sumOf,
+	tabsOf,
+	valuesOf
+} from './room';
 
 const live: LiveHome = { ...emptyHome(), ...(demo as Snapshot) };
 const devices = live.home.devices.filter(({ placement }) => placement?.room === 'entree');
@@ -15,6 +24,25 @@ describe('pièce', () => {
 				controlIcon(find(name))
 			)
 		).toEqual(['lamp', 'plug', 'cover', 'heating', 'lock', undefined]);
+	});
+
+	it('range les réglages dans leurs onglets, dans l’ordre reçu', () => {
+		const control = (id: string, group?: string) => ({
+			id,
+			name: id,
+			group,
+			kind: 'button' as const,
+			value: null
+		});
+		const all = [control('a'), control('b', 'Deux'), control('c', 'Un'), control('d', 'Deux')];
+		expect(tabsOf(all)).toEqual({
+			direct: [all[0]],
+			tabs: [
+				{ name: 'Deux', controls: [all[1], all[3]] },
+				{ name: 'Un', controls: [all[2]] }
+			]
+		});
+		expect(tabsOf()).toEqual({ direct: [], tabs: [] });
 	});
 
 	it('montre une caméra, qui n’a aucune valeur', () => {

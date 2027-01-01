@@ -164,6 +164,22 @@ export function rightsOf({
 				: []
 		},
 		{
+			title: t('Joindre par Bluetooth'),
+			rights: permissions.bluetooth
+				? [
+						{
+							key: 'bluetooth',
+							text: t('les appareils Bluetooth que tu ajoutes, et eux seuls'),
+							// Un accord donné pour d'autres fabricants n'en dit rien.
+							fresh:
+								known !== undefined &&
+								JSON.stringify(known.bluetooth ?? null) !== JSON.stringify(permissions.bluetooth),
+							serious: false
+						}
+					]
+				: []
+		},
+		{
 			title: t('Joindre dans la maison'),
 			rights: permissions.local
 				? [
@@ -311,9 +327,16 @@ export function rightsOf({
 
 /** Ce qu'elle voit peut sortir de la maison. */
 export function leaks(permissions: Permissions): boolean {
-	const { read, network, mqtt, matter, esphome, local, place, automation } = permissions;
+	const { read, network, mqtt, matter, esphome, local, bluetooth, place, automation } = permissions;
 	const knows =
-		read.length > 0 || mqtt.length > 0 || matter || esphome || local || place || automation;
+		read.length > 0 ||
+		mqtt.length > 0 ||
+		matter ||
+		esphome ||
+		local ||
+		bluetooth ||
+		place ||
+		automation;
 	return Boolean(knows) && network.length > 0;
 }
 

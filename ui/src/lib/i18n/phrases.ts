@@ -95,6 +95,14 @@ const PHRASES: Record<string, string> = {
 		'No device of this kind answers at this address. Check that it is on and connected to the same network.',
 	"Ce n'est pas le code affiché en ce moment. Relis-le sur l'écran de l'appareil.":
 		'This is not the code currently shown. Read it again on the screen of the device.',
+	'des appareils Bluetooth ont de 1 à 8 fabricants, et ne vont pas avec des appareils du réseau':
+		'Bluetooth devices have 1 to 8 makers, and do not go with network devices',
+	"Écris l'adresse Bluetooth de l'appareil, comme c0:ff:ee:00:11:22.":
+		'Write the Bluetooth address of the device, such as c0:ff:ee:00:11:22.',
+	"Ajoute d'abord un appareil ESPHome qui sert de relais Bluetooth, près de l'appareil.":
+		'First add an ESPHome device that acts as a Bluetooth relay, near the device.',
+	"Aucun relais n'entend cet appareil. Vérifie qu'il est allumé, près du relais, et qu'aucun téléphone n'y est connecté.":
+		'No relay hears this device. Check that it is on, near the relay, and that no phone is connected to it.',
 	"L'appareil ne répond pas. Vérifie qu'il est allumé, puis recommence.":
 		'The device is not responding. Check that it is on, then start again.',
 	"L'appareil a refusé la demande. Recommence, et accepte-la s'il la montre à l'écran.":
