@@ -1200,6 +1200,8 @@ export const en = {
 	Pause: 'Pause',
 	'Pause, {name}': 'Pause, {name}',
 	'Lecture, {name}': 'Play, {name}',
+	'leur parler sur le port qu’ils annoncent, avec son propre chiffrement':
+		'talk to them on the port they announce, with its own encryption',
 	'leur parler en partie sans chiffrement': 'talk to them partly without encryption',
 	'les réveiller quand ils sont en veille': 'wake them when they are on standby',
 	'Attend le code affiché sur son écran': 'Waiting for the code shown on its screen',

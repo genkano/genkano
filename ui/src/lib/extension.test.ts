@@ -180,6 +180,10 @@ describe('permissions d’une extension', () => {
 			['wake', true]
 		]);
 		expect(rights?.[0]?.text).toContain('« googlecast Samsung »');
+		const apple = { ...local, ports: [], model: 'AppleTV', announced: true };
+		const own = rightsOf(extension({ permissions: { ...none, local: apple }, granted: null }))[0];
+		expect(own?.rights.map(({ key }) => key)).toEqual(['local', 'announced']);
+		expect(own?.rights[0]?.text).toContain('« googlecast AppleTV »');
 		expect(leaks({ ...none, network: ['https://api.example.com'], local })).toBe(true);
 	});
 

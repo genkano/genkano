@@ -18,8 +18,9 @@ Dans « Appareils » :
 - **Zigbee** : « Ajouter un appareil » ouvre le réseau pendant 4 minutes. Mettre l'appareil en mode d'association, souvent en gardant son bouton appuyé. Il apparaît dès qu'il entre, puis se renomme. Un appareil déjà associé ailleurs, à Home Assistant par exemple, ne se montre pas : le retirer d'abord là-bas.
 - **Matter** : saisir le code de l'appareil, 11 ou 21 chiffres à côté du logo Matter, ou un texte qui commence par `MT:`. Garder l'appareil allumé, cela peut prendre 3 minutes. Un aspirateur robot certifié Matter, comme l'eufy X10 Pro Omni, passe par ici. Voir plus bas.
 - **ESPHome** : chercher l'appareil sur le réseau ou écrire son adresse, comme `192.168.1.40` ou `ecran-salon.local`, puis sa clé de chiffrement s'il en a une. Elle est dans son fichier ESPHome, sous `api`, puis `encryption`. Lampes, prises, volets, chauffages, serrures et capteurs sont reconnus. Son nom se change dans ce fichier, pas ici.
-- **Google Cast**, **Android TV** et **Samsung TV** : installer d'abord leur extension depuis le magasin. Voir plus bas.
+- **Google Cast**, **Android TV**, **Samsung TV** et **Apple TV** : installer d'abord leur extension depuis le magasin. Voir plus bas.
 - **Hilo** : installer d'abord son extension depuis le magasin, puis relier le compte. Voir plus bas.
+- **Wyze** : installer d'abord son extension depuis le magasin, puis relier le compte. Voir plus bas.
 
 Cet écran signale aussi un appareil muet, une pile faible ou une liaison fragile.
 
@@ -44,19 +45,23 @@ L'aspirateur reste dans l'application de sa marque, qui garde la carte, les piè
 
 ### Téléviseurs et enceintes
 
-Trois extensions du magasin parlent aux appareils directement, sur le réseau de la maison, sans compte en ligne :
+Quatre extensions du magasin parlent aux appareils directement, sur le réseau de la maison, sans compte en ligne :
 
 - **Android TV**, pour les téléviseurs et boîtiers Android TV ou Google TV : allumer, éteindre, régler le volume. Sa carte ajoute Accueil, Retour et Lecture ou pause.
 - **Google Cast**, pour les Chromecast, les téléviseurs et les enceintes Google : régler le volume, mettre en pause et reprendre. Sa carte montre le titre en cours, et passe au suivant si l'application le permet.
 - **Samsung TV**, pour les téléviseurs Samsung à partir de 2018 : allumer, éteindre, régler le volume. Sa carte ajoute Accueil, Retour et Source.
+- **Apple TV**, pour une Apple TV HD ou 4K : la réveiller, la mettre en veille, lancer la lecture, la mettre en pause, et régler le volume quand elle le permet. Sa carte ajoute Accueil, Retour et Lecture ou pause.
 
-Une fois l'extension acceptée, « Appareils » propose d'en ajouter un : allumer l'appareil, le chercher sur le réseau ou écrire son adresse. Un Android TV affiche alors un code, à recopier dans Genkano. S'il a disparu, « Afficher un nouveau code » en demande un autre. Un téléviseur Samsung demande un accord sur son écran : choisir Autoriser avec sa télécommande, dans la minute. « Redemander l'accord » montre la demande de nouveau.
+Une fois l'extension acceptée, « Appareils » propose d'en ajouter un : allumer l'appareil, le chercher sur le réseau ou écrire son adresse. Un Android TV ou une Apple TV affiche alors un code, à recopier dans Genkano. S'il a disparu, « Afficher un nouveau code » en demande un autre. Un téléviseur Samsung demande un accord sur son écran : choisir Autoriser avec sa télécommande, dans la minute. « Redemander l'accord » montre la demande de nouveau.
 
 - Réserver l'adresse de l'appareil dans la box : s'il en change, il faut l'ajouter de nouveau.
 - Genkano ne peut pas allumer un téléviseur qui coupe son réseau en veille. Sur certains, un réglage le garde joignable. Genkano réveille un téléviseur Samsung par le réseau, si son réglage « Power On with Mobile » (réseau, réglages experts) est actif.
 - Si un téléviseur Samsung ne montre aucune demande, regarder dans son gestionnaire de connexion des appareils (« Device Connection Manager ») que Genkano n'y est pas refusé.
 - Le volume d'un téléviseur Samsung est celui de ses haut-parleurs : une barre de son branchée dessus peut ne pas le suivre.
 - Un téléviseur Samsung débranché est montré éteint, car rien ne le distingue d'un téléviseur en veille profonde.
+- Si l'Apple TV refuse l'association, ouvrir ses Réglages, puis AirPlay et HomeKit, et permettre l'accès à toute personne sur le même réseau.
+- L'Apple TV ne règle le volume que si elle joue le son elle-même, sur un HomePod par exemple. Sinon, c'est celui du téléviseur qui compte.
+- L'Apple TV dit ce qu'elle peut faire, pas ce qu'elle fait : avec certaines applications, Genkano ne voit pas une pause faite avec sa télécommande.
 - Le volume d'un Android TV se règle par appuis successifs, comme avec sa télécommande.
 - Un groupe d'enceintes Google ne se relie pas, chaque enceinte si.
 - Depuis un conteneur Docker, la recherche ne trouve rien : écrire l'adresse.
@@ -81,6 +86,28 @@ Genkano garde l'accès au compte, jamais le mot de passe. L'extension elle-même
 - La carte « Liaison avec Hilo », dans « Extensions », dit combien d'appareils sont reçus, ou ce qui bloque.
 - Les appareils reçus sont dans « Appareils », et sous le plan tant qu'ils n'y ont pas de place.
 - « Oublier le compte Hilo » l'efface d'ici, sans rien changer chez Hilo.
+
+### Wyze
+
+L'extension **Wyze** du magasin montre les caméras d'un compte Wyze en direct et commande ses prises, d'intérieur ou d'extérieur. Une prise extérieure en contient deux, et chacune se commande à part. Tout passe d'abord par les serveurs de Wyze : sans Internet, ces appareils ne répondent plus.
+
+Pour relier le compte, dans « Extensions » :
+
+1. Accepter l'extension, puis « Relier ton compte Wyze ».
+2. « Obtenir une clé chez Wyze » ouvre la page de Wyze. S'y connecter avec le compte de l'application, créer une clé, et copier son numéro (Key ID) et la clé (API Key). Une clé vaut un an.
+3. Écrire dans Genkano le courriel et le mot de passe du compte, le numéro et la clé, puis « Relier le compte ».
+
+Genkano envoie le tout à Wyze une seule fois, et ne garde ni le mot de passe ni la clé, seulement l'accès que Wyze donne en retour. L'extension elle-même ne voit pas cet accès.
+
+« Voir en direct » est sur la carte de la caméra dans « Appareils », dans sa pièce une fois qu'elle est placée sur le plan, et sur un tableau où elle est ajoutée en grand. L'image va de la caméra à l'écran qui la regarde, sans passer par Genkano, qui n'enregistre rien. Elle s'arrête dès que la page n'est plus visible, pour ménager une caméra sur piles.
+
+- Wyze donne une clé, mais ne décrit pas le reste. L'extension utilise l'interface de son application et de sa page web : Wyze peut la changer ou la fermer sans prévenir.
+- Une caméra se montre si elle se montre aussi en direct sur la page web de Wyze. Certaines n'y répondent pas toujours : Genkano essaie deux fois.
+- Un changement fait dans l'application Wyze se voit en une minute environ.
+- Une caméra ne s'allume pas et ne s'éteint pas d'ici. Ses enregistrements, ses alertes de mouvement et les autres appareils Wyze ne sont pas montrés.
+- Un compte qui demande un code à chaque connexion ne se relie pas encore.
+- La carte « Liaison avec Wyze », dans « Extensions », dit combien d'appareils sont reçus, ou ce qui bloque.
+- « Oublier le compte Wyze » l'efface d'ici, sans rien changer chez Wyze.
 
 ## Dessiner le plan
 

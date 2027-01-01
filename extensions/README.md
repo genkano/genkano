@@ -13,8 +13,10 @@ Une extension est un crate Rust compilé en WebAssembly. Elle voit la maison à 
 | `cloudflare` | Livrée avec Genkano : prépare un tunnel Cloudflare pour ouvrir la maison sous un nom de domaine. |
 | `cast` | Dans le magasin : relie les Chromecast, téléviseurs et enceintes Google Cast. |
 | `android-tv` | Dans le magasin : relie les téléviseurs et boîtiers Android TV. Elle montre comment relier un appareil qui affiche un code. |
+| `apple-tv` | Dans le magasin : relie les Apple TV. Elle montre comment suivre un appareil dont le port change, et chiffrer soi-même. |
 | `samsung-tv` | Dans le magasin : relie les téléviseurs Samsung. Elle montre comment relier un appareil qui demande un accord sur son écran, et le réveiller. |
 | `hilo` | Dans le magasin : relie les appareils d'un compte Hilo. Elle montre comment agir avec un compte en ligne, et garder une connexion ouverte. |
+| `wyze` | Dans le magasin : montre les caméras et commande les prises d'un compte Wyze. Elle montre comment relier un compte par un formulaire, et montrer une caméra en direct. |
 | `automation` | Livrée avec Genkano : exécute les automatisations. |
 | `energy` | Livrée avec Genkano : l'écran Énergie. Elle montre comment décrire un écran avec un total, des barres et un classement. |
 | `history` | Livrée avec Genkano : l'écran Historique. Elle montre comment comparer des courbes. |
@@ -69,8 +71,9 @@ Copier `window-heating`, l'ajouter aux `members` de `Cargo.toml`, puis changer t
 | `mqtt` | Les sujets du courtier MQTT qu'elle peut suivre et écrire, comme `zigbee2mqtt/#`, 10 au plus |
 | `matter` | Avec `true`, elle peut parler au serveur Matter de la maison, donc à tous ses appareils |
 | `esphome` | Avec `true`, elle peut parler aux appareils ESPHome ajoutés par un administrateur |
-| `local` | Un genre d'appareils du réseau de la maison, ajoutés un par un par un administrateur : `{"service": "_googlecast._tcp", "ports": [8009]}`, 4 ports au plus. Avec `"identity": true`, l'extension leur montre toujours le même certificat. `"clear": [8001]` ajoute des ports sans chiffrement, `"maker": "Samsung"` ne garde que ce fabricant quand d'autres s'annoncent sous le même nom, `"wake": true` permet de réveiller un appareil, et `"consent": true` dit qu'il demande un accord sur son écran au lieu d'un code |
+| `local` | Un genre d'appareils du réseau de la maison, ajoutés un par un par un administrateur : `{"service": "_googlecast._tcp", "ports": [8009]}`, 4 ports au plus. Avec `"identity": true`, l'extension leur montre toujours le même certificat. `"clear": [8001]` ajoute des ports sans chiffrement, `"maker": "Samsung"` ne garde que ce fabricant quand d'autres s'annoncent sous le même nom, `"wake": true` permet de réveiller un appareil, et `"consent": true` dit qu'il demande un accord sur son écran au lieu d'un code. `"announced": true` joint le port que l'appareil annonce, qui change à chaque démarrage : `ports` peut alors être vide. `"model": "AppleTV"` ne garde que les modèles qui commencent ainsi |
 | `account` | Un compte en ligne (OAuth 2.0 avec PKCE, ou un formulaire) qu'un administrateur relie : voir plus bas |
+| `live` | Les serveurs où ses caméras rencontrent un navigateur, comme `https://camera.example.com`, sous-domaines compris, 10 au plus. Demande aussi `provide` : voir plus bas |
 | `tunnel` | Avec `true`, elle prépare l'accès à la maison depuis Internet. Genkano ne confie cette tâche qu'à l'extension livrée `cloudflare` |
 | `provide` | Avec `true`, elle peut apporter ses propres appareils |
 | `automation` | Avec `true`, elle exécute les automatisations, donc elle voit et commande toute la maison, serrures comprises. Une seule extension en marche à la fois |
@@ -165,7 +168,7 @@ Avec la permission `mqtt`, l'extension parle au courtier de la maison sans en co
 
 Avec la permission `matter`, elle parle au serveur Matter en JSON, sans en connaître l'adresse. `Event::Matter(true)` annonce qu'il est joint, ses messages arrivent dans `Event::MatterMessage`, et `matter::send` lui en envoie. Un message reçu fait 8 Mo au plus : lire celui d'une grande maison appareil par appareil, comme `crates/matter`, pour tenir dans les 32 Mo.
 
-Avec la permission `local`, elle parle en TLS aux appareils que l'administrateur ajoute, sans connaître leur adresse ni la clé montrée. `Event::Peers` donne leur liste, au démarrage puis à chaque changement. `peers::open` ouvre une connexion sur un des ports de la fiche, `Event::PeerOpened` apporte le certificat de l'appareil, `Event::PeerData` ses messages, et `peers::send` lui répond. L'hôte ne vérifie pas ce certificat, que ces appareils signent eux-mêmes : c'est à l'extension de retenir celui qu'elle a reconnu, comme `crates/android-tv`. Sur un port de `clear`, il n'y a ni chiffrement ni certificat : ne rien y envoyer de secret. `peers::wake` réveille un appareil par l'adresse matérielle qu'il a donnée. Le plus simple est d'écrire un `Controller` (`crates/link/src/local.rs`), sans réseau, et de le relier par `local::handle`.
+Avec la permission `local`, elle parle en TLS aux appareils que l'administrateur ajoute, sans connaître leur adresse ni la clé montrée. `Event::Peers` donne leur liste, au démarrage puis à chaque changement. `peers::open` ouvre une connexion sur un des ports de la fiche, `Event::PeerOpened` apporte le certificat de l'appareil, `Event::PeerData` ses messages, et `peers::send` lui répond. L'hôte ne vérifie pas ce certificat, que ces appareils signent eux-mêmes : c'est à l'extension de retenir celui qu'elle a reconnu, comme `crates/android-tv`. Sur un port de `clear`, il n'y a ni chiffrement ni certificat : ne rien y envoyer de secret. Avec `announced`, le port 0 (`local::ANNOUNCED`) désigne celui que l'appareil annonce. L'hôte ne le chiffre pas : c'est à l'extension de le faire, et de vérifier qui répond, comme `crates/apple-tv`. `peers::wake` réveille un appareil par l'adresse matérielle qu'il a donnée. Le plus simple est d'écrire un `Controller` (`crates/link/src/local.rs`), sans réseau, et de le relier par `local::handle`.
 
 Avec la permission `account`, elle agit avec un compte en ligne, sans jamais voir son jeton. `manifest.json` de `extensions/hilo` est un exemple :
 
@@ -191,6 +194,12 @@ Genkano fait ces demandes lui-même, et ne garde que le jeton durable. Dans ses 
 `account::state` dit si le compte manque, s'il est relié, ou si le service n'en veut plus. L'extension redémarre quand il change. Sans compte, offrir une liste vide. Avec un compte refusé, garder la liste et annoncer les appareils absents : la place qu'ils ont sur le plan ne bouge pas.
 
 `network::connect` ouvre une WebSocket vers `stream`, 2 au plus, et rend un numéro. Ce qui en vient arrive dans `Event::Answered` sous ce numéro : le statut 101 quand elle est ouverte, 200 pour chaque message, une erreur quand elle est coupée. `network::send` y écrit, `network::close` la ferme. L'hôte ne la rouvre jamais de lui-même.
+
+## Montrer une caméra en direct
+
+Avec les permissions `live` et `provide`, `live::offer` dit, après `provider::offer`, lesquels de ses appareils sont des caméras. Quand une personne en regarde une, `Event::Watched` donne un numéro et l'appareil. L'extension répond en moins de 25 secondes par `live::opened`, avec l'adresse « wss » où la caméra attend et les serveurs STUN et TURN à essayer, ou par `live::failed`, avec une raison à montrer.
+
+L'hôte mène cette connexion, au format d'Amazon Kinesis Video Streams, et y relie le navigateur. L'image va ensuite de la caméra au navigateur par WebRTC : ni l'extension ni Genkano ne la voient. `extensions/wyze` est un exemple.
 
 ## Exécuter les automatisations
 
