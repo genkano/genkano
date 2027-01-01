@@ -16,8 +16,9 @@ const CONTROLS: [Capability, IconName][] = [
 	['power', 'plug']
 ];
 
-/** L'icône d'un appareil qui se commande, ou `undefined` pour un capteur. */
+/** L'icône d'un appareil qui se commande ou se regarde, ou `undefined` pour un capteur. */
 export function controlIcon(device: Device): IconName | undefined {
+	if (device.camera) return 'camera';
 	return CONTROLS.find(([capability]) => device.capabilities.includes(capability))?.[1];
 }
 
@@ -58,7 +59,7 @@ export function valuesOf(live: LiveHome, device: Device): string {
 	const press = live.actions[device.id];
 	const values = (live.states[device.id] ?? []).filter((state) => !isQuiet(state)).map(describe);
 	const text = [...(press ? [lastPress(press)] : []), ...values].join(', ');
-	return bound(text) || t('Aucune valeur reçue');
+	return bound(text) || (device.camera ? t('Caméra') : t('Aucune valeur reçue'));
 }
 
 /** Ce qu'un appareil montre au premier regard. */
@@ -102,7 +103,13 @@ export function glanceOf(live: LiveHome, device: Device): Glance {
 	return {
 		available: true,
 		value: shown && bound(short(shown)),
-		status: doing ? describe(doing) : states.length === 0 ? t('Aucune valeur reçue') : undefined,
+		status: doing
+			? describe(doing)
+			: states.length > 0
+				? undefined
+				: device.camera
+					? t('Caméra')
+					: t('Aucune valeur reçue'),
 		target: target && bound(describe(target)),
 		details
 	};

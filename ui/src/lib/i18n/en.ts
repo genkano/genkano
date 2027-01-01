@@ -1271,5 +1271,20 @@ export const en = {
 	'Garder le compte': 'Keep the account',
 	'Relier un autre compte {service}': 'Connect another {service} account',
 	'Relier ton compte {service}': 'Connect your {service} account',
-	'Oublier le compte {service}': 'Forget the {service} account'
+	'Oublier le compte {service}': 'Forget the {service} account',
+
+	// Caméras
+	Caméra: 'Camera',
+	Arrêter: 'Stop',
+	'Voir en direct': 'Watch live',
+	'Image en direct de {name}': 'Live picture from {name}',
+	'Connexion à la caméra': 'Connecting to the camera',
+	'La caméra ne répond pas. Réessaie dans un instant.':
+		'The camera is not responding. Try again in a moment.',
+	'La liaison avec la caméra s’est coupée.': 'The connection to the camera was lost.',
+	'Ce navigateur ne sait pas montrer l’image de cette caméra.':
+		'This browser cannot show the picture from this camera.',
+	'Montrer en direct': 'Show live',
+	'l’image de ses caméras, mises en relation par {servers}. Genkano n’enregistre rien.':
+		'the picture from its cameras, put in touch by {servers}. Genkano records nothing.'
 } as const;

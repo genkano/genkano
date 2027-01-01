@@ -58,6 +58,9 @@ pub enum InvalidManifest {
         "un compte a un service, une façon complète de s'y connecter, et un jeton envoyé à des adresses que la fiche demande"
     )]
     Account,
+    /// Un navigateur ne pourrait pas rencontrer une caméra là.
+    #[error("une caméra se montre chez un site nommé en entier, comme « https://camera.example.com »")]
+    Live,
     /// Un capteur ne se commande pas.
     #[error("rien ne se commande avec la capacité {0:?}")]
     NotControllable(Capability),
@@ -249,6 +252,9 @@ pub struct Permissions {
     /// accords donnés aux autres extensions.
     #[serde(skip_serializing_if = "Option::is_none")]
     account: Option<Account>,
+    /// De même. Les serveurs où une caméra rencontre un navigateur.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    live: BTreeSet<Address>,
 }
 
 #[derive(Deserialize)]
@@ -280,6 +286,8 @@ struct RawPermissions {
     tunnel: bool,
     #[serde(default)]
     account: Option<Account>,
+    #[serde(default)]
+    live: BTreeSet<Address>,
 }
 
 impl TryFrom<RawPermissions> for Permissions {
@@ -300,12 +308,17 @@ impl TryFrom<RawPermissions> for Permissions {
             local,
             tunnel,
             account,
+            live,
         } = raw;
-        if network.len() > MAX_ADDRESSES {
+        if network.len() > MAX_ADDRESSES || live.len() > MAX_ADDRESSES {
             return Err(InvalidManifest::TooManyAddresses);
         }
         if mqtt.len() > MAX_FILTERS {
             return Err(InvalidManifest::TooManyFilters);
+        }
+        // Les sous-domaines y sont déjà compris, et un navigateur y parle HTTP.
+        if !live.iter().all(Address::is_one_site) {
+            return Err(InvalidManifest::Live);
         }
         // La personne lit ainsi, parmi les adresses, celles qui reçoivent son jeton.
         if account.as_ref().is_some_and(|account| !account.api().is_subset(&network)) {
@@ -327,6 +340,7 @@ impl TryFrom<RawPermissions> for Permissions {
                 local,
                 tunnel,
                 account,
+                live,
             }),
         }
     }
@@ -378,6 +392,11 @@ impl Permissions {
         &self.network
     }
 
+    /// Cette adresse est une de celles jointes.
+    pub(crate) fn reaches(&self, asked: &Address) -> bool {
+        self.network.iter().any(|accepted| accepted.permits(asked))
+    }
+
     /// L'endroit approximatif de la maison.
     pub fn place(&self) -> bool {
         self.place
@@ -423,6 +442,11 @@ impl Permissions {
         self.tunnel
     }
 
+    /// Les serveurs où ses caméras rencontrent un navigateur. Vide, elle n'en montre pas.
+    pub fn live(&self) -> &BTreeSet<Address> {
+        &self.live
+    }
+
     /// Le compte en ligne qu'une personne doit relier.
     pub fn account(&self) -> Option<&Account> {
         self.account.as_ref()
@@ -438,11 +462,15 @@ impl Permissions {
             && self.esphome <= other.esphome
             && self.tunnel <= other.tunnel
             && (self.local.is_none() || self.local == other.local)
-            && (self.account.is_none() || self.account == other.account)
+            && self
+                .account
+                .as_ref()
+                .is_none_or(|own| other.account.as_ref().is_some_and(|other| own.is_granted_by(other)))
             && self.mqtt.is_subset(&other.mqtt)
             && self.read.is_subset(&other.read)
             && self.control.is_subset(&other.control)
             && self.network.is_subset(&other.network)
+            && self.live.is_subset(&other.live)
     }
 }
 

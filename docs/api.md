@@ -48,6 +48,7 @@ Hors de la maison, seule une session ouverte avec un code est reconnue. Une dema
 | --- | --- |
 | `event` | Dans `event` : `state_changed`, `action_triggered`, `availability_changed` ou `command_updated`, avec l'appareil et `data` |
 | `snapshot` | Toute la maison de nouveau, quand la liste des appareils ou le plan change, ou après un retard |
+| `cameras` | Les appareils à voir en direct |
 | `network`, `matter`, `esphome`, `linked`, `offline` | L'état des réseaux et des programmes qui relient les appareils |
 | `theme`, `cards`, `screens`, `automated` | L'apparence, les extensions, et si les automatisations sont exécutées |
 | `rejected` | Une commande refusée, avec sa raison |
@@ -70,6 +71,18 @@ Une commande s'envoie sur la même connexion :
 | `set_lock` | `true` verrouille |
 
 Son avancement revient dans `command_updated` : `requested`, `sent`, puis `confirmed` ou `failed` avec une raison.
+
+`GET devices/{id}/live` ouvre une autre connexion WebSocket, qui met un navigateur en relation avec une caméra (WebRTC). Elle répond 404 pour un autre appareil.
+
+| `type` | Sens | Contenu |
+| --- | --- | --- |
+| `ready` | Reçu | La caméra attend une offre. `ice_servers` est à donner à `RTCPeerConnection` |
+| `offer` | Envoyé | `sdp`, la description du navigateur |
+| `answer` | Reçu | `sdp`, celle de la caméra |
+| `candidate` | Les deux | `candidate`, un chemin à essayer, comme `RTCIceCandidateInit` |
+| `failed` | Reçu | La caméra ne se montrera pas, et pourquoi dans `reason` |
+
+L'image ne passe pas par Genkano : après `answer`, elle continue même si cette connexion se ferme.
 
 ## Maison
 

@@ -152,7 +152,7 @@ impl TryFrom<RawForm> for Form {
 }
 
 /// Une page à ouvrir dans un navigateur peut viser un endroit précis.
-fn help_page(text: &str) -> bool {
+pub(crate) fn help_page(text: &str) -> bool {
     text.len() <= MAX_TEXT && text.starts_with("https://") && page(text.split('#').next().unwrap_or_default()).is_some()
 }
 

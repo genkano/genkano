@@ -23,5 +23,5 @@ pub(crate) const API: &str = "https://apigw.iotbing.com";
 /// Le programme que Tuya reconnaît, et sa façon de demander l'accord.
 pub(crate) const CLIENT: &str = "HA_3y9q4ak7g4ephrvke";
 pub(crate) const SCHEMA: &str = "haauthorize";
-/// Les domaines de Tuya, pour ses régions et ses messages.
-pub(crate) const DOMAINS: [&str; 5] = ["tuyaus.com", "tuyaeu.com", "tuyacn.com", "tuyain.com", "iotbing.com"];
+/// Les domaines de Tuya, pour ses régions et ses messages. Les mêmes que dans la fiche.
+pub(crate) const DOMAINS: [&str; 4] = ["tuyacn.com", "tuyaeu.com", "tuyain.com", "tuyaus.com"];

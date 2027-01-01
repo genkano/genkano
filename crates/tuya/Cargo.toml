@@ -20,5 +20,9 @@ genkano-model.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
+[features]
+# Accepte un service simulé sur cette machine. Seul un essai la demande.
+simulated = []
+
 [lints]
 workspace = true

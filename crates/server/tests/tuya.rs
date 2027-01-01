@@ -19,7 +19,8 @@ use ring::hmac;
 use rumqttc::{AsyncClient, MqttOptions, QoS};
 use serde_json::{Value, json};
 use support::{
-    Folder, Socket, built, exchange, free_port, http, install, open, read, start_broker, start_server_with, wait_for,
+    Folder, Socket, built_simulated, exchange, free_port, http, install, open, read, start_broker, start_server_with,
+    wait_for,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -32,7 +33,9 @@ const BLUE: &str = r#"{"h":240,"s":1000,"v":800}"#;
 /// Ce que sait le service.
 struct Service {
     port: u16,
+    /// Où le courtier parle en TLS, et qui le garantit.
     broker: u16,
+    authority: String,
     /// Le nombre de sessions données. Seule la dernière est bonne.
     given: u32,
     /// La personne a balayé le code.
@@ -92,13 +95,43 @@ impl Seal {
     }
 }
 
+/// Chiffre ce qui va au courtier. Rend le port et le certificat.
+async fn encrypt(broker: u16) -> (u16, Vec<u8>) {
+    let made = rcgen::generate_simple_self_signed(["127.0.0.1".to_owned()]).unwrap();
+    let key = rustls_pki_types::PrivateKeyDer::try_from(made.signing_key.serialize_der()).unwrap();
+    #[expect(deprecated, reason = "le même choix que le programme")]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let config = rustls::ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![made.cert.der().clone()], key)
+        .unwrap();
+    let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            let acceptor = acceptor.clone();
+            tokio::spawn(async move {
+                let mut outside = acceptor.accept(stream).await.unwrap();
+                let mut inside = TcpStream::connect(("127.0.0.1", broker)).await.unwrap();
+                let _ = tokio::io::copy_bidirectional(&mut outside, &mut inside).await;
+            });
+        }
+    });
+    (port, made.cert.der().to_vec())
+}
+
 async fn serve(broker: u16) -> Shared {
     let listener = TcpListener::bind("0.0.0.0:0").await.unwrap();
     let (news, mut events) = AsyncClient::new(MqttOptions::new("tuya", "127.0.0.1", broker), 16);
     tokio::spawn(async move { while events.poll().await.is_ok() {} });
+    let (broker, authority) = encrypt(broker).await;
     let service = Arc::new(Mutex::new(Service {
         port: listener.local_addr().unwrap().port(),
         broker,
+        authority: STANDARD.encode(authority),
         given: 0,
         scanned: false,
         revoked: false,
@@ -156,7 +189,6 @@ impl Service {
         let (method, url) = line.trim_end_matches(" HTTP/1.1").split_once(' ').unwrap();
         let (path, asked) = (url.split('?').next().unwrap(), query(url));
         if let Some(rest) = path.strip_prefix("/v1.0/m/life/home-assistant/qrcode/tokens") {
-            assert!(headers["host"].starts_with("127.0.0.1:"), "{}", headers["host"]);
             assert_eq!(asked["clientid"], "HA_3y9q4ak7g4ephrvke");
             return match (method, rest) {
                 ("POST", "") if asked["usercode"] != USER_CODE => {
@@ -169,13 +201,12 @@ impl Service {
                     let given = self.given;
                     json!({"success": true, "t": 1, "result": {
                         "access_token": format!("jeton{given}"), "refresh_token": format!("durable{given}"),
-                        "expire_time": 7200, "uid": "u", "endpoint": format!("http://127.0.0.2:{}", self.port)}})
+                        "expire_time": 7200, "uid": "u", "endpoint": format!("http://127.0.0.1:{}", self.port)}})
                 }
                 other => panic!("demande inconnue : {other:?}"),
             };
         }
         // Le reste va à la région du compte, signé et chiffré.
-        assert!(headers["host"].starts_with("127.0.0.2:"), "{}", headers["host"]);
         let (refresh, access) = (format!("durable{}", self.given), format!("jeton{}", self.given));
         let request = headers["x-requestid"];
         let seal = Seal::new(request, &refresh);
@@ -258,7 +289,7 @@ impl Service {
             "/v1.0/m/life/ha/plug1/code/custom-type" => json!(false),
             "/v1.0/m/life/ha/access/config" => {
                 assert!(body["linkId"].as_str().unwrap().starts_with("genkano."));
-                json!({"url": format!("tcp://127.0.0.1:{}", self.broker), "clientId": body["linkId"],
+                json!({"url": format!("ssl://127.0.0.1:{}", self.broker), "authority": self.authority, "clientId": body["linkId"],
                     "username": "moi", "password": "mot", "expireTime": 7200,
                     "topic": {"ownerId": {"sub": "owner/{ownerId}/out"}, "devId": {"sub": "device/{devId}/out"}}})
             }
@@ -291,19 +322,22 @@ impl Service {
     }
 }
 
-/// L'extension, dont l'adresse mène au service simulé. Un programme compilé ne change
-/// pas de longueur : des zéros comblent la différence.
-fn program(port: u16) -> Vec<u8> {
-    let mut program = built("extensions/tuya", "tuya");
-    let from = "https://apigw.iotbing.com";
-    let end = format!("177.0.0.1:{port}");
-    let to = format!("http://{}{end}", "0".repeat(from.len() - 7 - end.len()));
-    let mut found = 0;
-    while let Some(at) = program.windows(from.len()).position(|part| part == from.as_bytes()) {
-        program[at..at + to.len()].copy_from_slice(to.as_bytes());
-        found += 1;
+/// L'extension, dont les adresses mènent au service simulé. Un programme compilé ne
+/// change pas de longueur : des zéros comblent la différence.
+fn program(port: u16, broker: u16) -> Vec<u8> {
+    let mut program = built_simulated("extensions/tuya", "tuya");
+    for (from, scheme, port) in
+        [("https://apigw.iotbing.com", "http://", port), ("tls://*.tuyaus.com:8883", "tls://", broker)]
+    {
+        let end = format!("177.0.0.1:{port}");
+        let to = format!("{scheme}{}{end}", "0".repeat(from.len() - scheme.len() - end.len()));
+        let mut found = 0;
+        while let Some(at) = program.windows(from.len()).position(|part| part == from.as_bytes()) {
+            program[at..at + to.len()].copy_from_slice(to.as_bytes());
+            found += 1;
+        }
+        assert!(found > 0);
     }
-    assert!(found > 0);
     program
 }
 
@@ -351,11 +385,25 @@ const ACCOUNT: &str = "extensions/tuya/account";
 
 /// Demande un code QR.
 async fn shown(url: &str, cookie: &str) {
-    let asked = json!({"user_code": format!(" {USER_CODE} ")}).to_string();
+    let asked = json!({"fields": {"user_code": format!(" {USER_CODE} ")}}).to_string();
     let response = exchange(url, "POST", ACCOUNT, cookie, asked.as_bytes()).await;
     let code: Value = serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
     assert_eq!(code["way"], "scan");
     assert!(code["size"].as_u64().unwrap() > 20 && code["path"].as_str().unwrap().starts_with('M'));
+}
+
+/// Demande des nouvelles jusqu'à ce que le compte soit relié.
+async fn linked(url: &str, cookie: &str) {
+    timeout(Duration::from_secs(30), async {
+        loop {
+            match http(url, "PUT", ACCOUNT, cookie, &json!({"waiting": true})).await.0 {
+                202 => tokio::time::sleep(Duration::from_millis(200)).await,
+                status => return assert_eq!(status, 204),
+            }
+        }
+    })
+    .await
+    .unwrap();
 }
 
 #[tokio::test]
@@ -365,25 +413,40 @@ async fn a_tuya_account_is_linked_and_driven() {
     let broker = free_port();
     let _broker = start_broker(broker, &folder).await;
     let service = serve(broker).await;
-    let port = service.lock().unwrap().port;
+    let (port, encrypted) = {
+        let service = service.lock().unwrap();
+        (service.port, service.broker)
+    };
     let (server, url, code) = start_server_with(&["--esphome"], &folder, true);
     let person = json!({"code": code, "name": "Alice", "password": "mot de passe"});
     let (_, cookie) = http(&url, "POST", "setup", "", &person).await;
-    install(&url, &cookie, &program(port)).await;
+    install(&url, &cookie, &program(port, encrypted)).await;
     let account = async |url: &str| read(url, "extensions", &cookie).await[0]["account"].clone();
     assert_eq!(account(&url).await, "missing");
 
     // Le compte ne se relie qu'une fois le code balayé.
-    assert_eq!(http(&url, "POST", ACCOUNT, "", &json!({"user_code": USER_CODE})).await.0, 401);
-    for wrong in [json!({"user_code": "autre"}), json!({"user_code": "a&b"}), json!(7), Value::Null] {
+    let fields = |code: &str| json!({"fields": {"user_code": code}});
+    assert_eq!(http(&url, "POST", ACCOUNT, "", &fields(USER_CODE)).await.0, 401);
+    for wrong in [fields("autre"), fields("a&b"), fields(" "), json!({"fields": {}}), json!(7), Value::Null] {
         assert_eq!(http(&url, "POST", ACCOUNT, &cookie, &wrong).await.0, 422, "{wrong}");
     }
-    assert_eq!(http(&url, "PUT", ACCOUNT, &cookie, &json!({})).await.0, 404);
+    let waiting = json!({"waiting": true});
+    assert_eq!(http(&url, "PUT", ACCOUNT, &cookie, &waiting).await.0, 404);
     shown(&url, &cookie).await;
-    assert_eq!(http(&url, "PUT", ACCOUNT, "", &json!({})).await.0, 401);
-    assert_eq!(http(&url, "PUT", ACCOUNT, &cookie, &json!({})).await.0, 202);
+    assert_eq!(http(&url, "PUT", ACCOUNT, "", &waiting).await.0, 401);
+    assert_eq!(http(&url, "PUT", ACCOUNT, &cookie, &waiting).await.0, 202);
+    // La personne renonce : le code balayé ensuite ne relie rien.
+    let linking = format!("{ACCOUNT}/linking");
+    assert_eq!(http(&url, "DELETE", &linking, "", &Value::Null).await.0, 401);
+    assert_eq!(http(&url, "DELETE", &linking, &cookie, &Value::Null).await.0, 204);
+    assert_eq!(http(&url, "PUT", ACCOUNT, &cookie, &waiting).await.0, 404);
     service.lock().unwrap().scanned = true;
-    assert_eq!(http(&url, "PUT", ACCOUNT, &cookie, &json!({})).await.0, 204);
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    assert_eq!(service.lock().unwrap().given, 0);
+    assert_eq!(account(&url).await, "missing");
+
+    shown(&url, &cookie).await;
+    linked(&url, &cookie).await;
     assert_eq!(account(&url).await, "linked");
     let home = state(&url, &cookie, ready).await;
     assert_eq!(devices(&home), ["tuya:bulb1", "tuya:plug1"]);
@@ -442,7 +505,8 @@ async fn a_tuya_account_is_linked_and_driven() {
 
     service.lock().unwrap().revoked = false;
     shown(&url, &cookie).await;
-    assert_eq!(http(&url, "PUT", ACCOUNT, &cookie, &json!({})).await.0, 204);
+    linked(&url, &cookie).await;
+    assert_eq!(account(&url).await, "linked");
     state(&url, &cookie, ready).await;
 
     // Oublié, le compte emporte ses appareils.

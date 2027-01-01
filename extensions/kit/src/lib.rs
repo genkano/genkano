@@ -45,9 +45,9 @@ pub mod bindings {
 pub use wit_bindgen;
 
 pub use bindings::genkano::extension::types::{
-    Answer, Ask, Capability, Color, Command, Device, EsphomeLink, EsphomeMessage, Event, Exposure, Header, Heating,
-    Linking, Message, Order, Pairing, Peer, PeerData, PeerLine, PeerOpened, Press, Removal, Renaming, RequestFailure,
-    Response, Room, Setting, State, StateChange, Tap, Visit, Wish,
+    Answer, Ask, Capability, Color, Command, Device, Entry, EsphomeLink, EsphomeMessage, Event, Exposure, Header,
+    Heating, Linking, Message, Order, Pairing, Peer, PeerData, PeerLine, PeerOpened, Press, Removal, Renaming,
+    RequestFailure, Response, Room, Setting, SignIn, SocketData, State, StateChange, Tap, Viewing, Visit, Wish,
 };
 
 /// Le chemin que `convert.rs` attend, ici comme dans l'hôte.
@@ -81,9 +81,21 @@ pub mod home {
     pub use crate::bindings::genkano::extension::home::{Coordinates, Refusal, devices, place, send, states};
 }
 
-/// Le compte en ligne que la fiche demande, relié par un administrateur.
+/// Le compte en ligne que la fiche demande, relié par un administrateur. Avec `own`,
+/// l'extension mène la connexion : elle commence par
+/// [`Event::Linking`](crate::Event::Linking), et chaque étape se dit avec
+/// [`step`](account::step).
 pub mod account {
-    pub use crate::bindings::genkano::extension::account::{Standing, state};
+    pub use crate::bindings::genkano::extension::account::{Stage, Standing, expired, state, step};
+}
+
+/// Des octets vers un serveur d'Internet, limités aux adresses `tls://` de la fiche. La
+/// suite arrive dans [`Event::SocketOpened`](crate::Event::SocketOpened),
+/// [`Event::SocketData`](crate::Event::SocketData) et
+/// [`Event::SocketClosed`](crate::Event::SocketClosed). Le MQTT d'un service est dans
+/// `genkano_link::mqtt`.
+pub mod sockets {
+    pub use crate::bindings::genkano::extension::sockets::{Identity, Refusal, close, open, send};
 }
 
 /// Le réseau, limité aux adresses de la fiche. Les réponses arrivent dans
@@ -141,6 +153,13 @@ pub mod peers {
 /// [`opened`](tunnel::opened) ou [`failed`](tunnel::failed).
 pub mod tunnel {
     pub use crate::bindings::genkano::extension::tunnel::{Failure, Route, failed, opened};
+}
+
+/// Les caméras montrées en direct, avec la permission `live`. Chaque demande arrive
+/// dans [`Event::Watched`](crate::Event::Watched), et attend [`opened`](live::opened)
+/// ou [`failed`](live::failed).
+pub mod live {
+    pub use crate::bindings::genkano::extension::live::{IceServer, Meeting, Refusal, failed, offer, opened};
 }
 
 /// Les automatisations de la maison, avec la permission `automation`. Les

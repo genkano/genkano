@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use reqwest::{Client, Url};
+use reqwest::Url;
 use rustls::ClientConfig;
 use rustls_pki_types::ServerName;
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -21,10 +21,8 @@ use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::{Error, Message};
 use tokio_tungstenite::{WebSocketStream, client_async_with_config};
 
-use crate::LinkedAccount;
 use crate::network::{MAX_RESPONSE, Prepared, TIMEOUT, addresses};
 use crate::runtime::bindings::genkano::extension::types;
-use crate::tuya::Live;
 
 /// Les connexions ouvertes à la fois.
 const MAX_OPEN: usize = 2;
@@ -35,14 +33,6 @@ const SILENCE: Duration = Duration::from_secs(70);
 /// Messages en attente pour un service, et de tous pour l'extension.
 const OUTGOING: usize = 32;
 const INCOMING: usize = 64;
-
-/// Comment ouvrir une connexion.
-pub(crate) enum Asked {
-    /// Une WebSocket, avec les en-têtes de l'extension.
-    Socket(Prepared),
-    /// Les messages d'un compte Tuya, dont l'hôte demande lui-même l'accès.
-    Tuya { account: LinkedAccount, client: Client, prepared: Prepared },
-}
 
 /// Ce qui arrive d'une connexion.
 #[derive(Debug, PartialEq, Eq)]
@@ -92,30 +82,14 @@ impl Streams {
     }
 
     /// Ouvre une connexion sous ce numéro. Rend faux s'il y en a déjà trop.
-    pub(crate) fn open(&mut self, number: u32, asked: Asked) -> bool {
+    pub(crate) fn open(&mut self, number: u32, asked: Prepared) -> bool {
         if self.open.len() >= MAX_OPEN {
             return false;
         }
         let (outgoing, received) = mpsc::channel(OUTGOING);
         let (tls, events) = (Arc::clone(&self.tls), self.events.clone());
         let task = tokio::spawn(async move {
-            let reason = match asked {
-                Asked::Socket(prepared) => listen(number, tls, prepared, &events, received).await,
-                Asked::Tuya { account, client, prepared } => match Live::open(&account, client, tls, prepared).await {
-                    Ok(live) => {
-                        let heard = async |heard| events.send((number, heard)).await.is_ok();
-                        if heard(Heard::Opened).await {
-                            live.listen(|body| heard(Heard::Message(body)), received).await
-                        } else {
-                            "arrêt".into()
-                        }
-                    }
-                    Err(reason) => {
-                        tracing::warn!(reason, "Tuya n'ouvre pas l'accès à ses messages");
-                        reason
-                    }
-                },
-            };
+            let reason = listen(number, tls, asked, &events, received).await;
             tracing::debug!(reason, "connexion d'une extension fermée");
             let _ = events.send((number, Heard::Closed)).await;
         });
@@ -149,7 +123,7 @@ impl Streams {
     }
 }
 
-trait Wire: AsyncRead + AsyncWrite + Send + Unpin {}
+pub(crate) trait Wire: AsyncRead + AsyncWrite + Send + Unpin {}
 impl<T: AsyncRead + AsyncWrite + Send + Unpin> Wire for T {}
 
 /// Joint le serveur, sans qu'un nom d'Internet puisse mener à la maison.
@@ -166,9 +140,9 @@ async fn reach(tls: Arc<ClientConfig>, url: &Url) -> io::Result<Box<dyn Wire>> {
     Ok(Box::new(TlsConnector::from(tls).connect(name, stream).await?))
 }
 
-type Socket = WebSocketStream<Box<dyn Wire>>;
+pub(crate) type Socket = WebSocketStream<Box<dyn Wire>>;
 
-async fn greet(tls: Arc<ClientConfig>, asked: Prepared) -> Result<Socket, Error> {
+pub(crate) async fn greet(tls: Arc<ClientConfig>, asked: Prepared) -> Result<Socket, Error> {
     let (url, headers) = asked.parts();
     // « http » devient « ws », et « https » devient « wss ».
     let mut request = url.as_str().replacen("http", "ws", 1).into_client_request()?;
@@ -276,14 +250,14 @@ mod tests {
             }
         });
         let mut streams = Streams::new(tls(public_roots()).unwrap());
-        assert!(streams.open(1, Asked::Socket(asked(url.clone()))));
+        assert!(streams.open(1, asked(url.clone())));
         assert_eq!(streams.send(1, "trop tôt".into()), None);
         assert_eq!(status(&streams.next().await), (1, Some(101)));
         assert_eq!(streams.send(1, "bonjour".into()), Some(true));
         assert_eq!(streams.next().await.response.unwrap().body, b"bonjour");
 
-        assert!(streams.open(2, Asked::Socket(asked(url.clone()))));
-        assert!(!streams.open(3, Asked::Socket(asked(url))));
+        assert!(streams.open(2, asked(url.clone())));
+        assert!(!streams.open(3, asked(url)));
         assert_eq!(status(&streams.next().await), (2, Some(101)));
         // Une connexion fermée par l'extension ne dit plus rien.
         streams.send(2, "perdu".into());

@@ -73,8 +73,15 @@ pub enum Step {
 pub enum Action {
     /// Envoie une demande sous ce numéro.
     Fetch(u64, Request),
-    /// Ouvre une connexion chiffrée vers ce serveur et ce port.
-    Open(String, u16),
+    /// Ouvre une connexion chiffrée vers un serveur.
+    Open {
+        /// Son nom.
+        host: String,
+        /// Son port.
+        port: u16,
+        /// Une autorité de plus que les publiques, en DER. Seul un essai en donne une.
+        authority: Option<Vec<u8>>,
+    },
     /// Envoie ces octets sur la connexion.
     Send(Vec<u8>),
     /// Ferme la connexion.
@@ -145,6 +152,9 @@ struct Access {
     #[serde(default)]
     expire_time: u64,
     topic: Topics,
+    /// L'autorité d'un service simulé, en base 64.
+    #[cfg(feature = "simulated")]
+    authority: String,
 }
 
 #[derive(Deserialize)]
@@ -215,6 +225,10 @@ impl Answer {
 
 /// Le serveur d'une région, s'il est bien à Tuya.
 fn door(url: &str) -> Option<String> {
+    #[cfg(feature = "simulated")]
+    if url.contains("://127.0.0.1") {
+        return Some(url.to_owned());
+    }
     let host = url.strip_prefix("https://")?.trim_end_matches('/');
     let ours = DOMAINS.iter().any(|domain| host.strip_suffix(domain).is_some_and(|start| start.ends_with('.')));
     (ours && is_plain(host, "-.")).then(|| format!("https://{host}"))
@@ -468,7 +482,11 @@ impl Account {
             out.push(Action::House(Output::Warning("Tuya donne un serveur de messages inconnu".into())));
             return false;
         }
-        out.push(Action::Open(host.to_owned(), port));
+        #[cfg(feature = "simulated")]
+        let authority = base64::Engine::decode(&base64::prelude::BASE64_STANDARD, &access.authority).ok();
+        #[cfg(not(feature = "simulated"))]
+        let authority = None;
+        out.push(Action::Open { host: host.to_owned(), port, authority });
         let time = access.expire_time.saturating_mul(1000).saturating_sub(MARGIN_MS);
         self.stream = Some(Stream {
             access,
@@ -769,7 +787,7 @@ mod tests {
         };
         let answer = sealed(&account, live.unwrap(), &access("ssl://m1.tuyaus.com:8883"));
         let actions = account.answered(live.unwrap(), answer, 10_000);
-        assert!(actions.contains(&Action::Open("m1.tuyaus.com".into(), 8883)));
+        assert!(actions.contains(&Action::Open { host: "m1.tuyaus.com".into(), port: 8883, authority: None }));
         let hello = Hello { client: "c", user: "n", password: Some("p"), alive_s: ALIVE_S };
         let (mut talk, hello) = Talk::new(&hello, 0);
         assert_eq!(account.opened(10_000), [Action::Send(hello)]);

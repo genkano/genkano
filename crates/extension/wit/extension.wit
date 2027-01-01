@@ -329,6 +329,33 @@ interface types {
         secret: string,
     }
 
+    /// Une personne veut voir une caméra.
+    record viewing {
+        /// À répéter dans la réponse.
+        id: u64,
+        device: string,
+    }
+
+    /// Ce qu'une personne a écrit dans un champ de la fiche.
+    record entry {
+        id: string,
+        value: string,
+    }
+
+    /// Un administrateur relie le compte que la fiche demande avec `own`.
+    record sign-in {
+        /// À rendre avec chaque `step`.
+        id: u64,
+        /// Ils peuvent porter un mot de passe : ne jamais les écrire dans le journal.
+        fields: list<entry>,
+    }
+
+    record socket-data {
+        socket: u32,
+        /// Un bout de ce que le serveur envoie, coupé n'importe où.
+        data: list<u8>,
+    }
+
     variant event {
         state-changed(state-change),
         /// Un appui sur le bouton d'un appareil visible.
@@ -364,7 +391,17 @@ interface types {
         visited(visit),
         /// Une nouvelle pour le moteur d'automatisations, en JSON.
         automation(string),
+        linking(sign-in),
+        /// La personne a renoncé, ou n'attend plus. Le compte d'avant reste.
+        linking-stopped(u64),
+        socket-opened(u32),
+        socket-data(socket-data),
+        /// La connexion n'a pas pu s'ouvrir, ou s'est coupée. Elle ne se rouvre
+        /// pas d'elle-même.
+        socket-closed(u32),
         exposing(exposure),
+        /// Attend `live.opened` ou `live.failed`.
+        watched(viewing),
     }
 }
 
@@ -613,6 +650,40 @@ interface tunnel {
     /// Le tunnel existe et le nom y mène.
     opened: func(exposure: u64, route: route);
     failed: func(exposure: u64, reason: failure);
+}
+
+/// Les caméras que l'extension montre en direct, avec la permission `live`. Elle dit
+/// seulement où rencontrer la caméra : Genkano y porte l'offre du navigateur et
+/// rapporte la réponse. L'image va ensuite de la caméra au navigateur par WebRTC, sans
+/// passer par l'extension ni par Genkano, et n'est gardée nulle part.
+interface live {
+    /// Un serveur STUN ou TURN, qui aide deux machines à se joindre.
+    record ice-server {
+        url: string,
+        /// Vide sans nom ni mot de passe.
+        username: string,
+        credential: string,
+    }
+
+    record meeting {
+        /// Une connexion « wss » au format d'Amazon Kinesis Video Streams, déjà
+        /// signée, chez une adresse de la permission.
+        url: string,
+        servers: list<ice-server>,
+    }
+
+    enum refusal {
+        /// La permission n'a pas été acceptée.
+        not-allowed,
+        /// Trop d'appareils.
+        too-many,
+    }
+
+    /// Ceux de ses appareils qui sont des caméras. Un appareil inconnu est ignoré.
+    offer: func(cameras: list<string>) -> result<_, refusal>;
+    opened: func(viewing: u64, meeting: meeting);
+    /// La raison est montrée à la personne, en français.
+    failed: func(viewing: u64, reason: string);
 }
 
 /// Les automatisations de la maison, avec la permission `automation`. Genkano
@@ -990,9 +1061,44 @@ interface network {
     close: func(connection: u32);
 }
 
-/// Le compte en ligne que la fiche demande avec `account`. Un administrateur le
-/// relie dans son navigateur. Genkano garde les jetons, et l'extension redémarre à
-/// chaque changement.
+/// Des octets vers un serveur d'Internet, pour un service qui parle autre chose que
+/// HTTP. Genkano chiffre toujours la connexion (TLS) et vérifie le serveur.
+interface sockets {
+    /// Ce que l'extension montre au serveur qui demande à la reconnaître.
+    record identity {
+        /// Le certificat puis ceux qui le signent, en DER.
+        certificates: list<list<u8>>,
+        /// Sa clé, en DER.
+        key: list<u8>,
+    }
+
+    enum refusal {
+        /// Ce serveur n'est pas dans les permissions acceptées, sous la forme
+        /// `tls://nom:port`.
+        not-allowed,
+        /// Un certificat ou une clé est illisible, ou la connexion n'est pas ouverte.
+        invalid,
+        /// Trop de connexions ou de messages en une minute, ou un message de plus
+        /// de 64 Ko.
+        too-many,
+    }
+
+    /// Ouvre une connexion et rend son numéro, 2 au plus. `socket-opened` ou
+    /// `socket-closed` suit. `authorities` s'ajoute aux autorités publiques, pour un
+    /// service qui signe lui-même ses serveurs : des certificats en DER.
+    open: func(host: string, port: u16, identity: option<identity>, authorities: list<list<u8>>)
+        -> result<u32, refusal>;
+    send: func(socket: u32, data: list<u8>) -> result<_, refusal>;
+    /// Ferme une connexion. Aucun évènement ne suit.
+    close: func(socket: u32);
+}
+
+/// Le compte en ligne que la fiche demande avec `account`. L'extension redémarre
+/// chaque fois qu'un administrateur le relie ou l'oublie.
+///
+/// Genkano garde les jetons, sauf avec `own` : l'extension mène alors la connexion
+/// elle-même, et garde ce qu'il faut avec `save`. Genkano efface cette mémoire quand
+/// le compte est oublié.
 interface account {
     enum standing {
         /// Personne n'a encore relié de compte.
@@ -1002,7 +1108,22 @@ interface account {
         expired,
     }
 
+    variant stage {
+        /// Un code QR à balayer, qui porte ce texte.
+        scan(string),
+        /// Le compte est relié. À dire après `save`.
+        done,
+        /// Pourquoi il ne l'est pas, à montrer à la personne.
+        failed(string),
+    }
+
     state: func() -> standing;
+    /// La suite de `linking`. La première est attendue en moins de 30 secondes, la
+    /// dernière en moins de 15 minutes. Sans `own`, elle ne fait rien.
+    step: func(sign-in: u64, stage: stage);
+    /// Le service ne veut plus du compte : une personne doit le relier. Sans `own`,
+    /// elle ne fait rien.
+    expired: func();
 }
 
 interface host {
@@ -1035,12 +1156,14 @@ world extension {
     import history;
     import home;
     import host;
+    import live;
     import matter;
     import mqtt;
     import network;
     import peers;
     import provider;
     import screens;
+    import sockets;
     import tunnel;
 
     /// Prépare l'extension. Une erreur la relance plus tard.

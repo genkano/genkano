@@ -17,6 +17,11 @@ pub fn built(folder: &str, name: &str) -> Vec<u8> {
     std::fs::read(compiled(folder, &[]).join(format!("{name}.wasm"))).unwrap()
 }
 
+/// Compile une extension qui accepte un service simulé sur cette machine.
+pub fn built_simulated(folder: &str, name: &str) -> Vec<u8> {
+    std::fs::read(compiled(folder, &["--features", "simulated"]).join(format!("{name}.wasm"))).unwrap()
+}
+
 /// Compile un dossier d'extensions et rend celui de leurs programmes.
 fn compiled(folder: &str, packages: &[&str]) -> PathBuf {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

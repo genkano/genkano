@@ -21,6 +21,9 @@ use crate::runtime::bindings::genkano::extension::{network, types};
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(10);
 /// Une extension du magasin fait quelques centaines de kilooctets, parfois sur un réseau lent.
 const DOWNLOAD: Duration = Duration::from_secs(60);
+/// Devant un nom, tous ses sous-domaines.
+const ANY: char = '*';
+const SOCKET: &str = "tls://";
 const MAX_HOPS: usize = 3;
 const MAX_URL: usize = 4 * 1024;
 const MAX_HEADERS: usize = 30;
@@ -35,14 +38,17 @@ const RESERVED: [&str; 9] =
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum InvalidAddress {
     /// Ce n'est pas un serveur web.
-    #[error("une adresse s'écrit « https://nom » ou « https://nom:port », sans chemin")]
+    #[error(
+        "une adresse s'écrit « https://nom », « https://nom:port » ou « tls://nom:port », sans chemin ; « *. » devant un domaine complet désigne ses sous-domaines"
+    )]
     Form,
     /// Les demandes passeraient en clair sur Internet.
     #[error("une adresse d'Internet commence par https ; http est réservé au réseau de la maison")]
     Plain,
 }
 
-/// Un serveur qu'une extension peut joindre : protocole, nom et port.
+/// Un serveur qu'une extension peut joindre : protocole, nom et port. Une étoile devant
+/// le nom désigne tous les sous-domaines.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct Address(String);
@@ -51,6 +57,28 @@ impl Address {
     /// Le serveur d'une adresse complète.
     fn of(url: &Url) -> Option<Self> {
         matches!(url.scheme(), "http" | "https").then(|| Self(url.origin().ascii_serialization()))
+    }
+
+    /// Le serveur qui parle autre chose que HTTP, toujours chiffré.
+    pub(crate) fn socket(host: &str, port: u16) -> Option<Self> {
+        format!("{SOCKET}{host}:{port}").try_into().ok().filter(Self::is_one)
+    }
+
+    /// Un seul serveur web, et non un domaine ou un autre protocole.
+    pub(crate) fn is_one_site(&self) -> bool {
+        self.is_one() && !self.0.starts_with(SOCKET)
+    }
+
+    fn is_one(&self) -> bool {
+        !self.0.contains(ANY)
+    }
+
+    /// L'accord donné à cette adresse vaut pour l'autre, qui n'a jamais d'étoile.
+    pub(crate) fn permits(&self, asked: &Self) -> bool {
+        let Some((scheme, domain)) = self.0.split_once(ANY) else { return self == asked };
+        // Le domaine commence par son point : « evilexample.com » n'en est pas un morceau.
+        let name = asked.0.strip_prefix(scheme).and_then(|rest| rest.strip_suffix(domain));
+        name.is_some_and(|name| !name.is_empty())
     }
 
     /// Le texte de l'adresse.
@@ -84,13 +112,33 @@ impl TryFrom<String> for Address {
     type Error = InvalidAddress;
 
     fn try_from(text: String) -> Result<Self, InvalidAddress> {
+        // Les deux formes de plus se vérifient comme un site, puis se récrivent.
+        if let Some((scheme, rest)) = text.split_once("://")
+            && let Some(domain) = rest.strip_prefix(ANY).and_then(|rest| rest.strip_prefix('.'))
+        {
+            let Self(one) = format!("{scheme}://{domain}").try_into()?;
+            let (scheme, domain) = one.split_once("://").ok_or(InvalidAddress::Form)?;
+            let name = domain.split(':').next().unwrap_or_default();
+            // « *.com » ouvrirait presque tout Internet, et une adresse IP n'a pas de sous-domaine.
+            if name.contains(ANY) || !name.contains('.') || name.parse::<IpAddr>().is_ok() || local(name) {
+                return Err(InvalidAddress::Form);
+            }
+            return Ok(Self(format!("{scheme}://{ANY}.{domain}")));
+        }
+        if let Some(rest) = text.strip_prefix(SOCKET) {
+            let port = rest.trim_end_matches('/').rsplit_once(':').and_then(|(_, port)| port.parse::<u16>().ok());
+            let port = port.filter(|port| *port > 0).ok_or(InvalidAddress::Form)?;
+            let Self(site) = format!("https://{rest}").try_into()?;
+            let host = site.trim_start_matches("https://").trim_end_matches(&format!(":{port}")).to_owned();
+            return Ok(Self(format!("{SOCKET}{host}:{port}")));
+        }
         let url = Url::parse(&text).map_err(|_| InvalidAddress::Form)?;
         let bare = url.path() == "/" && url.query().is_none() && url.fragment().is_none();
         if !bare || !url.username().is_empty() || url.password().is_some() {
             return Err(InvalidAddress::Form);
         }
         let host = url.host_str().ok_or(InvalidAddress::Form)?;
-        // « * » ne remplace rien : autant le refuser que de le laisser croire.
+        // Une étoile ailleurs ne remplace rien : autant la refuser que de le laisser croire.
         if !host.chars().all(|c| c.is_ascii_alphanumeric() || "-._[]:".contains(c)) {
             return Err(InvalidAddress::Form);
         }
@@ -308,28 +356,6 @@ impl TryFrom<network::Request> for Prepared {
 }
 
 impl Prepared {
-    /// Une demande de l'hôte lui-même.
-    pub(crate) fn whole(method: Method, url: Url, headers: HeaderMap, body: Vec<u8>) -> Option<Self> {
-        let address = Address::of(&url)?;
-        let mut request = reqwest::Request::new(method, url);
-        *request.headers_mut() = headers;
-        if !body.is_empty() {
-            *request.body_mut() = Some(body.into());
-        }
-        Some(Self { address, request })
-    }
-
-    /// La méthode, l'adresse complète et le contenu.
-    pub(crate) fn take(self) -> (Method, Url, Vec<u8>) {
-        let body = self.request.body().and_then(|body| body.as_bytes()).unwrap_or_default().to_vec();
-        (self.request.method().clone(), self.request.url().clone(), body)
-    }
-
-    /// La même demande, pour un second essai.
-    pub(crate) fn again(&self) -> Option<Self> {
-        Some(Self { address: self.address.clone(), request: self.request.try_clone()? })
-    }
-
     /// L'adresse complète et les en-têtes.
     pub(crate) fn parts(self) -> (Url, HeaderMap) {
         (self.request.url().clone(), self.request.headers().clone())
@@ -378,8 +404,10 @@ impl Prepared {
 }
 
 fn failure(error: reqwest::Error) -> types::RequestFailure {
-    tracing::debug!(%error, "demande d'une extension échouée");
-    if error.is_timeout() { types::RequestFailure::TooSlow } else { types::RequestFailure::Unreachable }
+    let slow = error.is_timeout();
+    // Une adresse peut porter un jeton.
+    tracing::debug!(error = %error.without_url(), "demande d'une extension échouée");
+    if slow { types::RequestFailure::TooSlow } else { types::RequestFailure::Unreachable }
 }
 
 #[cfg(test)]
@@ -439,6 +467,55 @@ mod tests {
         }
         for text in ["http://api.example.com", "http://8.8.8.8", "http://local.example.com"] {
             assert_eq!(address(text), Err(InvalidAddress::Plain), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_star_names_the_subdomains_of_a_whole_domain() {
+        let permits = |one: &str, asked: &Address| address(one).unwrap().permits(asked);
+        let site = |text: &str| address(text).unwrap();
+        for (one, asked) in [
+            ("https://*.Example.com", "https://api.example.com"),
+            ("https://*.example.com", "https://a.b.example.com"),
+            ("https://*.example.com:8443", "https://a.example.com:8443"),
+            ("https://example.com", "https://example.com"),
+        ] {
+            assert!(permits(one, &site(asked)), "{one} {asked}");
+        }
+        for (one, asked) in [
+            ("https://*.example.com", "https://example.com"),
+            ("https://*.example.com", "https://evilexample.com"),
+            ("https://*.example.com", "https://a.example.com.evil.net"),
+            ("https://*.example.com", "https://a.example.com:8443"),
+            ("https://example.com", "https://a.example.com"),
+            ("https://*.example.com", "tls://a.example.com:443"),
+        ] {
+            assert!(!permits(one, &site(asked)), "{one} {asked}");
+        }
+        let broker = |host| Address::socket(host, 8883).unwrap();
+        assert!(permits("tls://*.example.com:8883", &broker("m1.Example.com")));
+        assert!(permits("tls://m1.example.com:443", &Address::socket("m1.example.com", 443).unwrap()));
+        assert!(!permits("tls://*.example.com:8884", &broker("m1.example.com")));
+        for host in ["*.example.com", "a/b", "moi@a.example.com", "", "a:1"] {
+            assert_eq!(Address::socket(host, 8883), None, "{host}");
+        }
+        for text in [
+            "https://*.com",
+            "https://*",
+            "https://*.*.example.com",
+            "https://a.*.example.com",
+            "https://*example.com",
+            "https://*.1.2.3.4",
+            "https://*.maison.local",
+            "tls://a.example.com",
+            "tls://a.example.com:0",
+            "tls://a.example.com:8883/b",
+            "ftp://*.example.com",
+        ] {
+            assert_eq!(address(text), Err(InvalidAddress::Form), "{text}");
+        }
+        for text in ["https://*.example.com", "tls://*.example.com:8883", "tls://a.example.com:443"] {
+            assert_eq!(address(text).unwrap().as_str(), text);
         }
     }
 

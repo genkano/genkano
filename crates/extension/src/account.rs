@@ -21,8 +21,8 @@ use tokio::time::Instant;
 
 use crate::cards::clean;
 use crate::form::Form;
+use crate::linking::Questions;
 use crate::network::{client, public_roots};
-use crate::tuya::{Invitation, Program, RenewError, Session};
 use crate::{Address, InvalidManifest};
 
 const MAX_SERVICE: usize = 30;
@@ -63,10 +63,10 @@ pub(crate) enum Way {
         /// Les champs et les demandes qui les utilisent.
         form: Box<Form>,
     },
-    /// Un code QR à balayer avec l'application Smart Life ou Tuya Smart.
-    Tuya {
-        /// Le programme que Tuya reconnaît.
-        tuya: Program,
+    /// L'extension se connecte elle-même, et garde elle-même sa session.
+    Own {
+        /// Ce que la personne doit écrire d'abord.
+        own: Questions,
     },
 }
 
@@ -97,7 +97,8 @@ struct RawAccount {
     #[serde(default)]
     form: Option<Form>,
     #[serde(default)]
-    tuya: Option<Program>,
+    own: Option<Questions>,
+    #[serde(default)]
     api: BTreeSet<Address>,
     #[serde(default)]
     stream: Option<Address>,
@@ -107,25 +108,23 @@ impl TryFrom<RawAccount> for Account {
     type Error = InvalidManifest;
 
     fn try_from(raw: RawAccount) -> Result<Self, InvalidManifest> {
-        let RawAccount { service, authorize, token, client, scope, redirect, form, tuya, api, stream } = raw;
-        let way = match (authorize, token, client, scope, redirect, form, tuya) {
+        let RawAccount { service, authorize, token, client, scope, redirect, form, own, api, stream } = raw;
+        let way = match (authorize, token, client, scope, redirect, form, own) {
             (Some(authorize), Some(token), Some(client), Some(scope), Some(redirect), None, None) => {
                 Way::Page(SignInPage { authorize, token, client, scope, redirect }.checked()?)
             }
             (None, None, None, None, None, Some(form), None) => Way::Form { form: Box::new(form) },
-            // Un seul serveur donne le code QR, et l'hôte connaît les autres.
-            (None, None, None, None, None, None, Some(tuya))
-                if tuya.is_valid() && api.len() == 1 && stream.is_none() =>
-            {
-                Way::Tuya { tuya }
-            }
+            (None, None, None, None, None, None, Some(own)) => Way::Own { own },
             _ => return Err(InvalidManifest::Account),
         };
         let service = clean(&service);
         let named = (1..=MAX_SERVICE).contains(&service.chars().count());
         // « https://com » ouvrirait presque tout Internet.
         let narrow = stream.as_ref().is_none_or(|stream| stream.as_str().contains('.'));
-        if !named || !narrow || api.is_empty() {
+        // Genkano n'a aucun jeton à envoyer pour un compte que l'extension mène.
+        let sent = if matches!(way, Way::Own { .. }) { api.is_empty() && stream.is_none() } else { !api.is_empty() };
+        let exact = api.iter().chain(&stream).all(Address::is_one_site);
+        if !named || !narrow || !sent || !exact {
             return Err(InvalidManifest::Account);
         }
         Ok(Self { service, way, api, stream })
@@ -172,7 +171,7 @@ impl Account {
         match &self.way {
             Way::Page(page) => format!("{} {}", page.token, page.client),
             Way::Form { form } => form.issuer().to_owned(),
-            Way::Tuya { tuya } => format!("tuya {}", tuya.client()),
+            Way::Own { .. } => "own".into(),
         }
     }
 
@@ -199,19 +198,20 @@ impl Account {
         matches!(self.way, Way::Form { .. })
     }
 
-    /// Ce compte se relie avec un code QR, et l'hôte chiffre ses demandes.
-    pub fn is_scanned(&self) -> bool {
-        matches!(self.way, Way::Tuya { .. })
+    /// L'extension relie ce compte elle-même.
+    pub fn is_own(&self) -> bool {
+        matches!(self.way, Way::Own { .. })
     }
 
-    /// Demande le code QR que la personne balaiera, avec le code que montre son
-    /// application.
-    pub async fn invite(&self, user: &str) -> Result<Invitation, LinkError> {
-        let (Way::Tuya { tuya }, Some(door)) = (&self.way, self.api.first()) else {
-            return Err(LinkError::Unreadable);
-        };
-        let client = client(public_roots()).map_err(|_| LinkError::Unreachable)?;
-        tuya.begin(client, door, user).await
+    /// Ce que la personne a écrit remplit les champs que l'extension attend.
+    pub fn is_answered_by(&self, written: &BTreeMap<String, String>) -> bool {
+        matches!(&self.way, Way::Own { own } if own.answered_by(written))
+    }
+
+    /// L'accord donné à cette fiche vaut pour l'autre : elle demande le même compte. Les
+    /// textes montrés à la personne peuvent changer.
+    pub(crate) fn is_granted_by(&self, other: &Self) -> bool {
+        self == other || (self.is_own() && other.is_own() && self.service == other.service)
     }
 
     /// Relie le compte avec ce que la personne a écrit, oublié ensuite.
@@ -244,9 +244,6 @@ pub enum LinkError {
     /// Le service refuse ce que la personne a écrit.
     #[error("Le service refuse ces informations. Vérifie-les une par une, puis recommence.")]
     Denied,
-    /// Le service ne connaît pas le code que montre l'application.
-    #[error("Ce code n'est pas reconnu. Recopie celui que montre l'application, ou demandes-y un nouveau code.")]
-    UserCode,
     /// Le compte demande un second facteur.
     #[error("Ce compte demande aussi un code de vérification, que Genkano ne sait pas encore donner à ce service.")]
     CodeNeeded,
@@ -495,8 +492,6 @@ struct Held {
     refresh: Option<String>,
     /// Le service a demandé d'attendre jusque-là.
     paused: Option<Instant>,
-    /// Le service a refusé la session, avant sa fin.
-    stale: bool,
 }
 
 /// Le jeton n'a pas pu être obtenu.
@@ -540,34 +535,27 @@ impl LinkedAccount {
                 Ok(())
             }
             Way::Form { form } => form.sign(access, request).ok_or(NoToken),
-            // La demande entière se chiffre : voir `send_sealed`.
-            Way::Tuya { .. } => Err(NoToken),
+            Way::Own { .. } => Err(NoToken),
         }
+    }
+
+    /// L'extension mène ce compte, et dit que le service n'en veut plus.
+    pub(crate) fn give_up(&self) {
+        if !self.0.account.is_own() || self.0.expired.send_replace(true) {
+            return;
+        }
+        let inner = Arc::clone(&self.0);
+        tokio::spawn(async move {
+            if let Some(old) = inner.held.lock().await.refresh.take() {
+                inner.keeper.keep(old, None).await;
+            }
+        });
     }
 
     /// Cette réponse dit que le jeton ne vaut plus.
     pub(crate) fn rejects(&self, status: u16, body: &[u8]) -> bool {
         let refused = status == StatusCode::UNAUTHORIZED.as_u16();
         refused || matches!(&self.0.account.way, Way::Form { form } if form.rejects(body))
-    }
-
-    /// Ce qui chiffre les demandes d'un compte Tuya, renouvelé s'il est presque fini.
-    pub(crate) async fn session(&self) -> Result<Session, NoToken> {
-        let inner = Arc::clone(&self.0);
-        tokio::spawn(async move { inner.session().await }).await.unwrap_or(Err(NoToken))
-    }
-
-    /// Le service a refusé cette session : la prochaine sera neuve.
-    pub(crate) async fn session_refused(&self, session: &Session) {
-        let mut held = self.0.held.lock().await;
-        if held.refresh == session.written() {
-            held.stale = true;
-        }
-    }
-
-    /// L'hôte chiffre les demandes de ce compte.
-    pub(crate) fn is_sealed(&self) -> bool {
-        self.0.account.is_scanned()
     }
 
     /// Le service a refusé ce jeton : le prochain sera neuf.
@@ -584,7 +572,7 @@ impl Inner {
         let SignInPage { token, client, scope, redirect, .. } = match &self.account.way {
             Way::Page(page) => page,
             Way::Form { form } => return form.renew(&self.client, old).await,
-            Way::Tuya { .. } => return Err(AskError::Unreachable),
+            Way::Own { .. } => return Err(AskError::Unreachable),
         };
         let form = [
             ("grant_type", "refresh_token"),
@@ -622,34 +610,12 @@ impl Inner {
                 held.paused = Some(Instant::now() + time);
                 Err(NoToken)
             }
-            Err(AskError::Refused) => Err(self.give_up(&mut held, old).await),
-        }
-    }
-
-    /// Le service ne veut plus de ce compte.
-    async fn give_up(&self, held: &mut Held, old: String) -> NoToken {
-        self.keeper.keep(old, None).await;
-        *held = Held::default();
-        self.expired.send_replace(true);
-        NoToken
-    }
-
-    async fn session(&self) -> Result<Session, NoToken> {
-        let mut held = self.held.lock().await;
-        let old = held.refresh.clone().ok_or(NoToken)?;
-        let Some(session) = Session::read(&old) else { return Err(self.give_up(&mut held, old).await) };
-        if session.is_fresh() && !held.stale {
-            return Ok(session);
-        }
-        match session.renewed(self.client.clone()).await {
-            Ok(session) => {
-                let new = session.written().ok_or(NoToken)?;
-                self.keeper.keep(old, Some(new.clone())).await;
-                *held = Held { refresh: Some(new), ..Held::default() };
-                Ok(session)
+            Err(AskError::Refused) => {
+                self.keeper.keep(old, None).await;
+                *held = Held::default();
+                self.expired.send_replace(true);
+                Err(NoToken)
             }
-            Err(RenewError::Unreachable) => Err(NoToken),
-            Err(RenewError::Refused) => Err(self.give_up(&mut held, old).await),
         }
     }
 }
@@ -684,6 +650,19 @@ mod tests {
             serde_json::from_value::<Account>(written)
         };
         assert!(with("service", "Hilo".into()).is_ok());
+        let own = |extra: serde_json::Value| {
+            let mut written = serde_json::json!({"service": "Essai", "own": {"scan": "Balaie-le."}});
+            written.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            serde_json::from_value::<Account>(written)
+        };
+        let known = own(serde_json::json!({})).unwrap();
+        assert!(known.is_own() && known.is_answered_by(&BTreeMap::new()));
+        // D'autres textes gardent l'accord donné, mais pas un autre service.
+        assert!(own(serde_json::json!({"own": {}})).unwrap().is_granted_by(&known));
+        assert!(!own(serde_json::json!({"service": "Autre"})).unwrap().is_granted_by(&known));
+        assert!(!own(serde_json::json!({})).unwrap().is_granted_by(&account("https://id.example.com")));
+        assert!(own(serde_json::json!({"api": ["https://api.example.com"]})).is_err());
+        assert!(own(serde_json::json!({"client": "moi"})).is_err());
         for (name, wrong) in [
             ("service", ""),
             ("service", "Un nom de service beaucoup trop long"),
@@ -694,6 +673,8 @@ mod tests {
             ("scope", "a\nb"),
             ("redirect", "com.exemple://retour"),
             ("stream", "https://localhost"),
+            ("stream", "https://*.example.com"),
+            ("stream", "tls://live.example.com:443"),
             ("inconnu", "a"),
         ] {
             assert!(with(name, wrong.into()).is_err(), "{name} {wrong}");

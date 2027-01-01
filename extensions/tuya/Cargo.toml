@@ -14,5 +14,9 @@ genkano-tuya.workspace = true
 genkano-kit = { workspace = true, features = ["model"] }
 genkano-model.workspace = true
 
+[features]
+# Accepte un service simulé sur cette machine. Seul un essai la demande.
+simulated = ["genkano-tuya/simulated"]
+
 [lints]
 workspace = true

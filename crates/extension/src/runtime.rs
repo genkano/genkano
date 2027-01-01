@@ -15,6 +15,8 @@ use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 use crate::catalog::fingerprint;
 use crate::esphome::{Connection as EsphomeConnection, MAX_SENT};
 use crate::kept::{self, Kept};
+use crate::linking::{SignIn, SignIns};
+use crate::live::{Meeting, Viewing, Viewings, WatchError};
 use crate::manifest::Local;
 use crate::matter::Connection as MatterConnection;
 use crate::mqtt::{Connection, Filter};
@@ -23,12 +25,13 @@ use crate::peers::{Connection as PeersConnection, Hardware, Way};
 use crate::provider::Provider;
 use crate::screens::{Visit, Visits};
 use crate::signature::{self, Author};
-use crate::stream::{Asked, Streams};
+use crate::sockets::{self, Sockets};
+use crate::stream::Streams;
 use crate::tunnel::{Exposing, Exposings};
-use crate::{Account, Card, CardId, Grant, LinkedAccount, Manifest};
+use crate::{Account, Address, Card, CardId, Grant, LinkedAccount, Manifest};
 use bindings::genkano::extension::{
-    account, automation, cards, clock, esphome, history, home, host, matter, mqtt, network, peers, provider, screens,
-    tunnel, types,
+    account, automation, cards, clock, esphome, history, home, host, live, matter, mqtt, network, peers, provider,
+    screens, sockets as socket, tunnel, types,
 };
 
 pub(crate) mod bindings {
@@ -287,6 +290,11 @@ impl Runtime {
         Ok(Self { engine, linker: Arc::new(linker), pulse, client, tls, kept })
     }
 
+    /// De quoi chiffrer une connexion ouverte pour une extension.
+    pub(crate) fn tls(&self) -> Arc<rustls::ClientConfig> {
+        Arc::clone(&self.tls)
+    }
+
     /// Vérifie et compile une extension. Le travail peut prendre plusieurs
     /// secondes sur une petite machine : il se fait à côté du serveur.
     pub async fn load(&self, program: Vec<u8>) -> Result<Program, LoadError> {
@@ -351,6 +359,9 @@ impl Runtime {
             published: Budget::new(MAX_PUBLISHED),
             visits: Visits::default(),
             exposings: Exposings::default(),
+            viewings: Viewings::default(),
+            sign_ins: SignIns::default(),
+            sockets: Sockets::new(),
             told: Budget::new(MAX_TOLD),
         };
         let mut store = Store::new(&self.engine, guest);
@@ -400,7 +411,7 @@ impl Instance {
     /// Attend la réponse d'une demande au réseau, ou une nouvelle d'un appareil
     /// local. Peut être abandonné sans rien perdre.
     pub(crate) async fn heard(&mut self) -> Option<types::Event> {
-        let Guest { waiting, streams, connections, .. } = self.store.data_mut();
+        let Guest { waiting, streams, sockets, connections, .. } = self.store.data_mut();
         let peers = async {
             match &mut connections.peers {
                 Some(peers) => peers.next().await,
@@ -410,6 +421,7 @@ impl Instance {
         tokio::select! {
             Some(answer) = waiting.join_next() => answer.ok().map(types::Event::Answered),
             answer = streams.next() => Some(types::Event::Answered(answer)),
+            event = sockets.next() => Some(event),
             event = peers => Some(event),
         }
     }
@@ -458,6 +470,26 @@ impl Instance {
     pub(crate) async fn exposing(&mut self, exposing: Exposing) -> Result<(), Failure> {
         let exposure = self.store.data_mut().exposings.open(exposing);
         self.handle(types::Event::Exposing(exposure)).await
+    }
+
+    /// Transmet la demande d'une personne qui veut voir une caméra.
+    pub(crate) async fn watched(&mut self, viewing: Viewing) -> Result<(), Failure> {
+        let viewing = self.store.data_mut().viewings.open(viewing);
+        self.handle(types::Event::Watched(viewing)).await
+    }
+
+    /// Fait relier le compte. Chaque étape part d'elle-même vers la personne.
+    pub(crate) async fn signing_in(&mut self, asked: SignIn) -> Result<(), Failure> {
+        let asked = self.store.data_mut().sign_ins.open(asked);
+        self.handle(types::Event::Linking(asked)).await
+    }
+
+    /// Plus personne n'attend que le compte soit relié.
+    pub(crate) async fn sign_in_stopped(&mut self, id: u64) -> Result<(), Failure> {
+        if self.store.data_mut().sign_ins.stop(id) {
+            self.handle(types::Event::LinkingStopped(id)).await?;
+        }
+        Ok(())
     }
 
     /// Transmet une nouvelle au moteur d'automatisations. La première contient
@@ -533,6 +565,9 @@ pub(crate) struct Guest {
     published: Budget,
     visits: Visits,
     exposings: Exposings,
+    viewings: Viewings,
+    sign_ins: SignIns,
+    sockets: Sockets,
     told: Budget,
 }
 
@@ -591,7 +626,7 @@ impl network::Host for Guest {
     fn fetch(&mut self, request: network::Request) -> Result<u32, network::Refusal> {
         let prepared = Prepared::try_from(request)?;
         let permissions = &self.grant.permissions;
-        if !permissions.network().contains(&prepared.address) && !self.streams_to(&prepared) {
+        if !permissions.reaches(&prepared.address) && !self.streams_to(&prepared) {
             return Err(network::Refusal::NotAllowed);
         }
         let owned = permissions.account().is_some_and(|account| account.api().contains(&prepared.address));
@@ -603,7 +638,6 @@ impl network::Host for Guest {
         let (request, client) = (self.asked, self.client.clone());
         self.waiting.spawn(async move {
             let response = match account {
-                Some(account) if account.is_sealed() => account.send_sealed(client, prepared).await,
                 Some(account) => prepared.send_as(client, account).await,
                 None => prepared.send(client).await,
             };
@@ -615,17 +649,11 @@ impl network::Host for Guest {
     fn connect(&mut self, url: String, headers: Vec<types::Header>) -> Result<u32, network::Refusal> {
         let request = network::Request { method: network::Method::Get, url, headers, body: Vec::new() };
         let prepared = Prepared::try_from(request)?;
-        let owned = self.grant.permissions.account().is_some_and(|account| account.api().contains(&prepared.address));
-        let asked = if self.streams_to(&prepared) {
-            Asked::Socket(prepared)
-        } else {
-            // Un compte chiffré par l'hôte donne lui-même l'accès à ses messages.
-            let account = self.account().filter(|account| owned && account.is_sealed());
-            let account = account.ok_or(network::Refusal::NotAllowed)?.clone();
-            Asked::Tuya { account, client: self.client.clone(), prepared }
-        };
+        if !self.streams_to(&prepared) {
+            return Err(network::Refusal::NotAllowed);
+        }
         let number = self.asked.wrapping_add(1);
-        if !self.requests.spend() || !self.streams.open(number, asked) {
+        if !self.requests.spend() || !self.streams.open(number, prepared) {
             return Err(network::Refusal::TooMany);
         }
         self.asked = number;
@@ -658,6 +686,51 @@ impl account::Host for Guest {
             Some(account) if account.is_expired() => account::Standing::Expired,
             Some(_) => account::Standing::Linked,
         }
+    }
+
+    fn step(&mut self, sign_in: u64, step: account::Stage) {
+        self.sign_ins.step(sign_in, step.into());
+    }
+
+    fn expired(&mut self) {
+        if let Some(account) = &self.connections.account {
+            account.give_up();
+        }
+    }
+}
+
+impl socket::Host for Guest {
+    fn open(
+        &mut self,
+        host: String,
+        port: u16,
+        identity: Option<socket::Identity>,
+        authorities: Vec<Vec<u8>>,
+    ) -> Result<u32, socket::Refusal> {
+        let server = Address::socket(&host, port).ok_or(socket::Refusal::NotAllowed)?;
+        if !self.grant.permissions.reaches(&server) {
+            return Err(socket::Refusal::NotAllowed);
+        }
+        let config = sockets::config(identity, authorities).ok_or(socket::Refusal::Invalid)?;
+        if !self.published.spend() {
+            return Err(socket::Refusal::TooMany);
+        }
+        self.sockets.open(host, port, config).ok_or(socket::Refusal::TooMany)
+    }
+
+    fn send(&mut self, socket: u32, data: Vec<u8>) -> Result<(), socket::Refusal> {
+        if data.len() > MAX_PAYLOAD || !self.published.spend() {
+            return Err(socket::Refusal::TooMany);
+        }
+        match self.sockets.send(socket, data) {
+            Some(true) => Ok(()),
+            Some(false) => Err(socket::Refusal::TooMany),
+            None => Err(socket::Refusal::Invalid),
+        }
+    }
+
+    fn close(&mut self, socket: u32) {
+        self.sockets.close(socket);
     }
 }
 
@@ -832,6 +905,27 @@ impl tunnel::Host for Guest {
 
     fn failed(&mut self, exposure: u64, reason: tunnel::Failure) {
         self.exposings.answer(exposure, Err(reason.into()));
+    }
+}
+
+impl live::Host for Guest {
+    fn offer(&mut self, cameras: Vec<String>) -> Result<(), live::Refusal> {
+        if self.grant.permissions.live().is_empty() || !self.grant.permissions.provide() {
+            return Err(live::Refusal::NotAllowed);
+        }
+        self.provider.show(&cameras)
+    }
+
+    fn opened(&mut self, viewing: u64, meeting: live::Meeting) {
+        let meeting = Meeting::new(meeting, self.grant.permissions.live());
+        if let Err(WatchError::Refused(reason)) = &meeting {
+            tracing::warn!(extension = %self.label, reason, "image d'une caméra refusée");
+        }
+        self.viewings.answer(viewing, meeting);
+    }
+
+    fn failed(&mut self, viewing: u64, reason: String) {
+        self.viewings.answer(viewing, Err(WatchError::Refused(shortened(&reason))));
     }
 }
 

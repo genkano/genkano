@@ -1,5 +1,6 @@
 //! L'interface web et sa connexion en direct, version 1.
 
+use std::collections::BTreeMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::Path;
 use std::sync::Arc;
@@ -28,6 +29,7 @@ use crate::accounts::{Account, AccountError, Accounts, NewAccount, Place, Role, 
 use crate::automations::ChangeRefused;
 use crate::backups::{BackupError, BackupId, Backups, Kind};
 use crate::boards::{Asker, BoardRefused};
+use crate::cameras;
 use crate::esphome::BoardRefused as EsphomeRefused;
 use crate::extensions::ExtensionRefused;
 use crate::history::{Period, now_s, recorded};
@@ -47,9 +49,9 @@ const OLD_COOKIE: &str = "rusty_home_session";
 const COOKIE_AGE: u32 = 400 * 24 * 60 * 60;
 /// Une commande tient largement dans cette taille.
 const MAX_REQUEST: usize = 4 * 1024;
-const PING: Duration = Duration::from_secs(10);
+pub(crate) const PING: Duration = Duration::from_secs(10);
 /// Sans aucun message pendant ce temps, l'interface est partie.
-const SILENCE: Duration = Duration::from_secs(50);
+pub(crate) const SILENCE: Duration = Duration::from_secs(50);
 const SEND: Duration = Duration::from_secs(10);
 
 /// Une commande venue de l'interface.
@@ -156,6 +158,7 @@ pub fn outside_router(api: Api, interface: &Path) -> Router {
 fn served(api: Api, interface: &Path, from: Recognize) -> Router {
     let routes = Router::new()
         .route("/live", get(live))
+        .route("/devices/{id}/live", get(watch_camera))
         .route("/plan", put(save_plan))
         .route("/history", get(history))
         .route("/network", put(open_network))
@@ -178,6 +181,7 @@ fn served(api: Api, interface: &Path, from: Recognize) -> Router {
         .route("/extensions", get(list_extensions).post(install_extension))
         .route("/extensions/{id}", put(choose_extension).delete(remove_extension))
         .route("/extensions/{id}/account", post(begin_account).put(finish_account).delete(unlink_account))
+        .route("/extensions/{id}/account/linking", delete(cancel_account))
         .route("/extensions/{id}/peers", post(add_peer))
         .route("/extensions/{id}/peers/found", get(find_peers))
         .route("/extensions/{id}/peers/{peer}", delete(remove_peer))
@@ -368,13 +372,10 @@ impl From<AccountRefused> for Refused {
             | AccountRefused::NoPage => StatusCode::NOT_FOUND,
             AccountRefused::Link(LinkError::Unreachable | LinkError::Refused) => StatusCode::BAD_GATEWAY,
             AccountRefused::Link(
-                LinkError::Unreadable
-                | LinkError::Stale
-                | LinkError::Denied
-                | LinkError::CodeNeeded
-                | LinkError::UserCode,
+                LinkError::Unreadable | LinkError::Stale | LinkError::Denied | LinkError::CodeNeeded,
             ) => StatusCode::UNPROCESSABLE_ENTITY,
             AccountRefused::Link(LinkError::TooMany) => StatusCode::TOO_MANY_REQUESTS,
+            AccountRefused::Incomplete | AccountRefused::Service(_) => StatusCode::UNPROCESSABLE_ENTITY,
             AccountRefused::NoRandom => StatusCode::INTERNAL_SERVER_ERROR,
             AccountRefused::Store(_) => {
                 tracing::error!(?error, "compte en ligne non enregistré");
@@ -516,13 +517,21 @@ fn refusal(error: RequestError) -> Refused {
 }
 
 /// Qui fait la demande.
-enum Visitor {
+pub(crate) enum Visitor {
     /// La maison simulée n'a pas de compte.
     Anyone,
     Known(Arc<Accounts>, Token, Account),
 }
 
 impl Visitor {
+    /// Annonce que des sessions ont pu se fermer.
+    pub(crate) fn revocations(&self) -> Option<watch::Receiver<()>> {
+        match self {
+            Self::Anyone => None,
+            Self::Known(accounts, ..) => Some(accounts.revocations()),
+        }
+    }
+
     fn admin(self) -> Result<Self, Refused> {
         match self {
             Self::Known(.., Account { role: Role::Member, .. }) => {
@@ -596,6 +605,20 @@ fn read<T: DeserializeOwned>(body: &[u8]) -> Result<T, Refused> {
 async fn live(State(api): State<Api>, headers: HeaderMap, upgrade: WebSocketUpgrade) -> Result<Response, Refused> {
     let visitor = api.visitor(&headers).await?;
     Ok(upgrade.max_message_size(MAX_REQUEST).on_upgrade(move |socket| serve(api.hub, visitor, socket)))
+}
+
+async fn watch_camera(
+    State(api): State<Api>,
+    UrlPath(device): UrlPath<DeviceId>,
+    headers: HeaderMap,
+    upgrade: WebSocketUpgrade,
+) -> Result<Response, Refused> {
+    let visitor = api.visitor(&headers).await?;
+    if !api.hub.world().is_camera(&device) {
+        return Err(Refused(StatusCode::NOT_FOUND, "Cet appareil n'est pas une caméra.".into()));
+    }
+    let upgrade = upgrade.max_message_size(cameras::MAX_SIGNAL);
+    Ok(upgrade.on_upgrade(move |socket| cameras::show(api.hub, visitor, device, socket)))
 }
 
 async fn save_plan(State(api): State<Api>, headers: HeaderMap, body: Bytes) -> Result<StatusCode, Refused> {
@@ -928,26 +951,43 @@ async fn begin_account(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, Refused> {
+    #[derive(Deserialize)]
+    struct Written {
+        fields: BTreeMap<String, String>,
+    }
     api.visitor(&headers).await?.admin()?;
-    // Le détail d'une erreur de lecture pourrait reprendre un bout du code.
-    let asked = if body.is_empty() { Ok(None) } else { serde_json::from_slice(&body) };
-    let asked = asked.map_err(|_| unreadable())?;
-    Ok(match api.hub.begin_account(&extension(id)?, asked).await? {
-        Begun::Scan { text } => json(&Scan { way: "scan", drawing: Squares::of(&text)? }),
-        begun @ Begun::Page { .. } => json(&begun),
+    let fields = if body.is_empty() { BTreeMap::new() } else { secret::<Written>(&body)?.fields };
+    Ok(match api.hub.begin_account(&extension(id)?, fields).await? {
+        Begun::Page(url) => json(&LinkNext::Page { url }),
+        Begun::Scan(text) => json(&LinkNext::Scan(Squares::of(&text)?)),
+        Begun::Linked => StatusCode::NO_CONTENT.into_response(),
     })
 }
 
-/// Un code QR que la personne balaie avec l'application du service.
+/// Ce que la personne doit faire ensuite pour relier un compte.
 #[derive(Serialize)]
-struct Scan {
-    way: &'static str,
-    #[serde(flatten)]
-    drawing: Squares,
+#[serde(tag = "way", rename_all = "snake_case")]
+enum LinkNext {
+    /// Se connecter sur cette page.
+    Page { url: String },
+    /// Balayer ce code QR avec l'application du service.
+    Scan(Squares),
 }
 
-fn unreadable() -> Refused {
-    Refused(StatusCode::UNPROCESSABLE_ENTITY, "Demande illisible.".into())
+/// Lit une demande qui porte un secret : le détail d'une erreur pourrait en reprendre un
+/// bout.
+fn secret<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T, Refused> {
+    serde_json::from_slice(body).map_err(|_| Refused(StatusCode::UNPROCESSABLE_ENTITY, "Demande illisible.".into()))
+}
+
+async fn cancel_account(
+    State(api): State<Api>,
+    UrlPath(id): UrlPath<String>,
+    headers: HeaderMap,
+) -> Result<StatusCode, Refused> {
+    api.visitor(&headers).await?.admin()?;
+    api.hub.cancel_account(&extension(id)?);
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn finish_account(
@@ -957,10 +997,8 @@ async fn finish_account(
     body: Bytes,
 ) -> Result<StatusCode, Refused> {
     api.visitor(&headers).await?.admin()?;
-    // Le détail d'une erreur de lecture pourrait reprendre un bout du code.
-    let finished: Finished = serde_json::from_slice(&body).map_err(|_| unreadable())?;
-    let linked = api.hub.finish_account(&extension(id)?, finished).await?;
-    // Le code QR attend encore d'être balayé.
+    let linked = api.hub.finish_account(&extension(id)?, secret::<Finished>(&body)?).await?;
+    // La personne n'a pas encore fini dans l'application du service.
     Ok(if linked { StatusCode::NO_CONTENT } else { StatusCode::ACCEPTED })
 }
 
@@ -1536,10 +1574,7 @@ fn same_origin(uri: &Uri, headers: &HeaderMap) -> bool {
 }
 
 async fn serve(hub: Arc<Hub>, visitor: Visitor, mut socket: WebSocket) {
-    let mut revocations = match &visitor {
-        Visitor::Anyone => None,
-        Visitor::Known(accounts, ..) => Some(accounts.revocations()),
-    };
+    let mut revocations = visitor.revocations();
     // La session a pu se fermer pendant l'ouverture de cette connexion.
     if !still_open(&visitor).await {
         return;
@@ -1601,7 +1636,7 @@ async fn serve(hub: Arc<Hub>, visitor: Visitor, mut socket: WebSocket) {
 }
 
 /// Attend qu'une session ait pu se fermer.
-async fn revoked(revocations: &mut Option<watch::Receiver<()>>) {
+pub(crate) async fn revoked(revocations: &mut Option<watch::Receiver<()>>) {
     if let Some(receiver) = revocations
         && receiver.changed().await.is_ok()
     {
@@ -1610,14 +1645,14 @@ async fn revoked(revocations: &mut Option<watch::Receiver<()>>) {
     std::future::pending().await
 }
 
-async fn still_open(visitor: &Visitor) -> bool {
+pub(crate) async fn still_open(visitor: &Visitor) -> bool {
     match visitor {
         Visitor::Anyone => true,
         Visitor::Known(accounts, token, _) => matches!(accounts.session(token).await, Ok(Some(_))),
     }
 }
 
-async fn send(socket: &mut WebSocket, message: Message) -> Result<(), ()> {
+pub(crate) async fn send(socket: &mut WebSocket, message: Message) -> Result<(), ()> {
     match timeout(SEND, socket.send(message)).await {
         Ok(Ok(())) => Ok(()),
         _ => Err(()),
