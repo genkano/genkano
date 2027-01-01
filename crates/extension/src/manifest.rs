@@ -54,7 +54,7 @@ pub enum InvalidManifest {
     Local,
     /// Un compte en ligne se relierait mal, ou son jeton partirait ailleurs.
     #[error(
-        "un compte a un service, une application, un accès, trois adresses complètes, et un jeton envoyé à des adresses que la fiche demande"
+        "un compte a un service, une façon complète de s'y connecter, et un jeton envoyé à des adresses que la fiche demande"
     )]
     Account,
     /// Un capteur ne se commande pas.
@@ -324,7 +324,8 @@ fn controllable(capability: Capability) -> bool {
         | C::HeatingMode
         | C::Lock
         | C::Playing
-        | C::Volume => true,
+        | C::Volume
+        | C::Vacuum => true,
         C::Heating
         | C::LockJammed
         | C::Temperature

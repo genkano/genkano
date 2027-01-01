@@ -212,8 +212,19 @@ const PHRASES: Record<string, string> = {
 		'The service refused the connection. Start over.',
 	'Le service ne répond pas. Vérifie la connexion à Internet, ou réessaie plus tard.':
 		'The service is not responding. Check the Internet connection, or try again later.',
-	'un compte a un service, une application, un accès, trois adresses complètes, et un jeton envoyé à des adresses que la fiche demande':
-		'an account has a service, an application, a scope, three full addresses, and a token sent to addresses the manifest asks for',
+	"un compte a un service, une façon complète de s'y connecter, et un jeton envoyé à des adresses que la fiche demande":
+		'an account has a service, a complete way to sign in to it, and a token sent to addresses the manifest asks for',
+	'Ce compte se relie sans page de connexion.': 'This account connects without a sign-in page.',
+	'Le service refuse ces informations. Vérifie-les une par une, puis recommence.':
+		'The service refuses this information. Check each item, then try again.',
+	'Ce compte demande aussi un code de vérification, que Genkano ne sait pas encore donner à ce service.':
+		'This account also asks for a verification code, which Genkano cannot give this service yet.',
+	"Le service a reçu trop d'essais. Attends une quinzaine de minutes, puis recommence.":
+		'The service received too many attempts. Wait about fifteen minutes, then try again.',
+	Courriel: 'Email',
+	'Mot de passe': 'Password',
+	'Numéro de la clé (Key ID)': 'Key ID',
+	'Clé (API Key)': 'API key',
 	'Hilo ne répond pas': 'Hilo is not responding',
 	"cet appareil n'est plus dans le compte Hilo": 'this device is no longer in the Hilo account',
 	'cette consigne est hors des bornes': 'this setpoint is out of range',

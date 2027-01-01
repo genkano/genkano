@@ -1,11 +1,14 @@
 use std::collections::BTreeMap;
 
-use genkano_model::{Capability, Command, CommandId, CommandRecord, CommandStatus, DeviceId, Event, EventKind, State};
+use genkano_model::{
+    Capability, Command, CommandId, CommandRecord, CommandStatus, DeviceId, Event, EventKind, State, Vacuum,
+};
 
 /// Délai de confirmation habituel.
 const CONFIRM_MS: u64 = 10_000;
-/// Un volet confirme à la fin de sa course.
-const COVER_CONFIRM_MS: u64 = 120_000;
+/// Un volet confirme à la fin de sa course, et un aspirateur se prépare parfois
+/// avant de partir.
+const SLOW_CONFIRM_MS: u64 = 120_000;
 /// Un volet s'arrête rarement au pour cent près.
 const COVER_TOLERANCE: u8 = 2;
 /// Un appareil range le volume dans ses propres crans.
@@ -44,7 +47,8 @@ impl Commands {
                 let old = self.0.extract_if(.., |_, pending| same(pending)).collect();
                 events.extend(fail(old, "une commande plus récente l'a remplacée", now_ms));
                 events.extend(advance(&mut record, CommandStatus::Sent, now_ms));
-                let delay = if capability == Capability::CoverPosition { COVER_CONFIRM_MS } else { CONFIRM_MS };
+                let slow = matches!(capability, Capability::CoverPosition | Capability::Vacuum);
+                let delay = if slow { SLOW_CONFIRM_MS } else { CONFIRM_MS };
                 self.0.insert(id, Pending { record, expected, deadline_ms: now_ms.saturating_add(delay) });
             }
         }
@@ -104,13 +108,15 @@ fn matches(expected: State, reported: State) -> bool {
         }
         // Un appareil arrondit la couleur à sa façon.
         (State::Color(expected), State::Color(reported)) => expected.is_near(reported),
+        // Il a obéi dès qu'il prend le chemin de sa base, même s'il en est loin.
+        (State::Vacuum(Vacuum::Docked), State::Vacuum(Vacuum::Returning)) => true,
         _ => expected == reported,
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use genkano_model::Percent;
+    use genkano_model::{Percent, VacuumOrder};
 
     use super::*;
 
@@ -148,5 +154,15 @@ mod tests {
         let near = |value| State::CoverPosition(Percent::new(value).unwrap());
         assert!(commands.reported(&cover, near(47), 1).is_empty());
         assert_eq!(commands.reported(&cover, near(48), 1).len(), 1);
+    }
+
+    #[test]
+    fn a_vacuum_on_its_way_home_has_obeyed() {
+        let vacuum = DeviceId::new("aspirateur").unwrap();
+        let mut commands = Commands::default();
+        let home = Command::SetVacuum(VacuumOrder::Dock);
+        commands.start(CommandId(1), vacuum.clone(), home, Ok(home.target_state()), 0);
+        assert!(commands.reported(&vacuum, State::Vacuum(Vacuum::Paused), 1).is_empty());
+        assert_eq!(commands.reported(&vacuum, State::Vacuum(Vacuum::Returning), 1).len(), 1);
     }
 }

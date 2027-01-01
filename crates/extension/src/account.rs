@@ -11,8 +11,8 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use getrandom::SysRng;
 use getrandom::rand_core::TryRng;
-use reqwest::header::{HeaderValue, InvalidHeaderValue};
-use reqwest::{Client, StatusCode, Url};
+use reqwest::header::{AUTHORIZATION, HeaderValue, RETRY_AFTER};
+use reqwest::{Client, RequestBuilder, StatusCode, Url};
 use ring::digest::{SHA256, digest};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -20,6 +20,7 @@ use tokio::sync::{Mutex, watch};
 use tokio::time::Instant;
 
 use crate::cards::clean;
+use crate::form::Form;
 use crate::network::{client, public_roots};
 use crate::{Address, InvalidManifest};
 
@@ -33,32 +34,62 @@ const MAX_PASTED: usize = 16 * 1024;
 const MARGIN: Duration = Duration::from_secs(60);
 /// Sans durée annoncée, le jeton resservira quelques minutes.
 const SHORTEST: Duration = Duration::from_secs(5 * 60);
+/// Après trop de demandes, si le service ne dit pas combien de temps attendre.
+const PAUSE: Duration = Duration::from_secs(15 * 60);
+const LONGEST_PAUSE: Duration = Duration::from_secs(6 * 60 * 60);
 
-/// Un compte en ligne qu'une extension demande : où s'y connecter (OAuth 2.0), et
-/// les seules adresses qui reçoivent son jeton.
+/// Un compte en ligne qu'une extension demande : comment s'y connecter, et les seules
+/// adresses qui reçoivent son jeton.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "RawAccount")]
 pub struct Account {
     service: String,
+    #[serde(flatten)]
+    way: Way,
+    api: BTreeSet<Address>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stream: Option<Address>,
+}
+
+/// Comment un compte se relie.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
+pub(crate) enum Way {
+    /// La page du service, dans le navigateur de la personne.
+    Page(SignInPage),
+    /// Ce que la personne écrit dans Genkano.
+    Form {
+        /// Les champs et les demandes qui les utilisent.
+        form: Box<Form>,
+    },
+}
+
+/// Une connexion OAuth 2.0.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct SignInPage {
     authorize: String,
     token: String,
     client: String,
     scope: String,
     redirect: String,
-    api: BTreeSet<Address>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    stream: Option<Address>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawAccount {
     service: String,
-    authorize: String,
-    token: String,
-    client: String,
-    scope: String,
-    redirect: String,
+    #[serde(default)]
+    authorize: Option<String>,
+    #[serde(default)]
+    token: Option<String>,
+    #[serde(default)]
+    client: Option<String>,
+    #[serde(default)]
+    scope: Option<String>,
+    #[serde(default)]
+    redirect: Option<String>,
+    #[serde(default)]
+    form: Option<Form>,
     api: BTreeSet<Address>,
     #[serde(default)]
     stream: Option<Address>,
@@ -68,24 +99,37 @@ impl TryFrom<RawAccount> for Account {
     type Error = InvalidManifest;
 
     fn try_from(raw: RawAccount) -> Result<Self, InvalidManifest> {
-        let RawAccount { service, authorize, token, client, scope, redirect, api, stream } = raw;
+        let RawAccount { service, authorize, token, client, scope, redirect, form, api, stream } = raw;
+        let way = match (authorize, token, client, scope, redirect, form) {
+            (Some(authorize), Some(token), Some(client), Some(scope), Some(redirect), None) => {
+                Way::Page(SignInPage { authorize, token, client, scope, redirect }.checked()?)
+            }
+            (None, None, None, None, None, Some(form)) => Way::Form { form: Box::new(form) },
+            _ => return Err(InvalidManifest::Account),
+        };
         let service = clean(&service);
         let named = (1..=MAX_SERVICE).contains(&service.chars().count());
-        let written = [&client, &scope]
-            .into_iter()
-            .all(|text| (1..=MAX_TEXT).contains(&text.len()) && text.chars().all(|c| c.is_ascii_graphic() || c == ' '));
-        let pages = [&authorize, &token, &redirect].into_iter().all(|url| page(url).is_some());
         // « https://com » ouvrirait presque tout Internet.
         let narrow = stream.as_ref().is_none_or(|stream| stream.as_str().contains('.'));
-        if !named || !written || !pages || !narrow || api.is_empty() {
+        if !named || !narrow || api.is_empty() {
             return Err(InvalidManifest::Account);
         }
-        Ok(Self { service, authorize, token, client, scope, redirect, api, stream })
+        Ok(Self { service, way, api, stream })
+    }
+}
+
+impl SignInPage {
+    fn checked(self) -> Result<Self, InvalidManifest> {
+        let written = [&self.client, &self.scope]
+            .into_iter()
+            .all(|text| (1..=MAX_TEXT).contains(&text.len()) && text.chars().all(|c| c.is_ascii_graphic() || c == ' '));
+        let pages = [&self.authorize, &self.token, &self.redirect].into_iter().all(|url| page(url).is_some());
+        if written && pages { Ok(self) } else { Err(InvalidManifest::Account) }
     }
 }
 
 /// Une adresse complète, aussi sûre que celles de la fiche.
-fn page(text: &str) -> Option<Url> {
+pub(crate) fn page(text: &str) -> Option<Url> {
     let url = Url::parse(text).ok().filter(|url| text.len() <= MAX_TEXT && url.fragment().is_none())?;
     let bare = url.username().is_empty() && url.password().is_none();
     Address::try_from(url.origin().ascii_serialization()).ok().filter(|_| bare).map(|_| url)
@@ -111,23 +155,40 @@ impl Account {
     /// Ce qui reconnaît un compte : un jeton donné à un service ne part jamais
     /// vers un autre, même si la fiche change.
     pub fn issuer(&self) -> String {
-        format!("{} {}", self.token, self.client)
+        match &self.way {
+            Way::Page(page) => format!("{} {}", page.token, page.client),
+            Way::Form { form } => form.issuer().to_owned(),
+        }
     }
 
-    /// Commence une connexion. Rend `None` si le système ne donne pas de hasard.
+    /// Commence une connexion par la page du service. Rend `None` si le compte se relie
+    /// autrement, ou si le système ne donne pas de hasard.
     pub fn begin(&self) -> Option<Linking> {
+        let Way::Page(page) = &self.way else { return None };
         let (state, verifier) = (random()?, random()?);
         let challenge = URL_SAFE_NO_PAD.encode(digest(&SHA256, verifier.as_bytes()));
-        let mut url = Url::parse(&self.authorize).ok()?;
+        let mut url = Url::parse(&page.authorize).ok()?;
         url.query_pairs_mut()
-            .append_pair("client_id", &self.client)
+            .append_pair("client_id", &page.client)
             .append_pair("response_type", "code")
-            .append_pair("redirect_uri", &self.redirect)
-            .append_pair("scope", &self.scope)
+            .append_pair("redirect_uri", &page.redirect)
+            .append_pair("scope", &page.scope)
             .append_pair("state", &state)
             .append_pair("code_challenge", &challenge)
             .append_pair("code_challenge_method", "S256");
-        Some(Linking { account: self.clone(), url: url.into(), state, verifier })
+        Some(Linking { account: self.clone(), page: page.clone(), url: url.into(), state, verifier })
+    }
+
+    /// Ce compte se relie avec ce que la personne écrit dans Genkano.
+    pub fn is_form(&self) -> bool {
+        matches!(self.way, Way::Form { .. })
+    }
+
+    /// Relie le compte avec ce que la personne a écrit, oublié ensuite.
+    pub async fn sign_in(&self, written: &BTreeMap<String, String>) -> Result<Tokens, LinkError> {
+        let Way::Form { form } = &self.way else { return Err(LinkError::Unreadable) };
+        let client = client(public_roots()).map_err(|_| LinkError::Unreachable)?;
+        form.sign_in(&client, written).await
     }
 }
 
@@ -150,6 +211,15 @@ pub enum LinkError {
     /// La personne ou le service a refusé.
     #[error("Le service a refusé la connexion. Recommence du début.")]
     Refused,
+    /// Le service refuse ce que la personne a écrit.
+    #[error("Le service refuse ces informations. Vérifie-les une par une, puis recommence.")]
+    Denied,
+    /// Le compte demande un second facteur.
+    #[error("Ce compte demande aussi un code de vérification, que Genkano ne sait pas encore donner à ce service.")]
+    CodeNeeded,
+    /// Trop d'essais.
+    #[error("Le service a reçu trop d'essais. Attends une quinzaine de minutes, puis recommence.")]
+    TooMany,
     /// Le service ne répond pas.
     #[error("Le service ne répond pas. Vérifie la connexion à Internet, ou réessaie plus tard.")]
     Unreachable,
@@ -158,6 +228,7 @@ pub enum LinkError {
 /// Une connexion commencée, que la personne finit dans son navigateur.
 pub struct Linking {
     account: Account,
+    page: SignInPage,
     url: String,
     state: String,
     verifier: String,
@@ -183,7 +254,7 @@ impl Linking {
     /// Finit la connexion avec l'adresse de la dernière page.
     pub async fn finish(&self, address: &str) -> Result<Tokens, LinkError> {
         let code = self.code(address)?;
-        let Account { token, client: id, redirect, .. } = &self.account;
+        let SignInPage { token, client: id, redirect, .. } = &self.page;
         let form = [
             ("grant_type", "authorization_code"),
             ("client_id", id),
@@ -194,6 +265,7 @@ impl Linking {
         let client = client(public_roots()).map_err(|_| LinkError::Unreachable)?;
         let tokens = ask(&client, token, &form).await.map_err(|failure| match failure {
             AskError::Refused => LinkError::Refused,
+            AskError::TooMany(_) => LinkError::TooMany,
             AskError::Unreachable => LinkError::Unreachable,
         })?;
         // Sans jeton durable, la maison perdrait le compte dans l'heure.
@@ -223,10 +295,33 @@ impl Linking {
     }
 }
 
+/// Un jeton de courte durée, tel que le service l'a donné. Il ne s'écrit jamais dans le
+/// journal.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct Access(String);
+
+impl fmt::Debug for Access {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Access(…)")
+    }
+}
+
+impl Access {
+    /// Refuse ce qui couperait un en-tête ou un texte JSON en deux.
+    pub(crate) fn new(text: &str) -> Option<Self> {
+        let whole = !text.is_empty() && text.chars().all(|c| c.is_ascii_graphic() && !"\"\\{}".contains(c));
+        whole.then(|| Self(text.to_owned()))
+    }
+
+    pub(crate) fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 /// Les jetons d'un compte. Ils ne s'écrivent jamais dans le journal.
 #[derive(Clone)]
 pub struct Tokens {
-    access: HeaderValue,
+    access: Access,
     until: Instant,
     refresh: Option<String>,
 }
@@ -238,6 +333,11 @@ impl fmt::Debug for Tokens {
 }
 
 impl Tokens {
+    pub(crate) fn new(access: &str, refresh: Option<&str>, time: Duration) -> Option<Self> {
+        let refresh = refresh.map(str::to_owned);
+        Some(Self { access: Access::new(access)?, until: Instant::now() + time, refresh })
+    }
+
     /// Le jeton durable, à garder sur le disque de la maison.
     pub fn refresh(&self) -> Option<&str> {
         self.refresh.as_deref()
@@ -254,23 +354,47 @@ struct Given {
     refresh_token: Option<String>,
 }
 
-impl TryFrom<Given> for Tokens {
-    type Error = InvalidHeaderValue;
-
-    fn try_from(Given { access_token, expires_in, refresh_token }: Given) -> Result<Self, InvalidHeaderValue> {
-        let mut access = HeaderValue::try_from(format!("Bearer {access_token}"))?;
-        access.set_sensitive(true);
+impl Given {
+    fn tokens(self) -> Option<Tokens> {
+        let Self { access_token, expires_in, refresh_token } = self;
         let seconds = expires_in.as_u64().or_else(|| expires_in.as_str()?.parse().ok());
         let time = seconds.map_or(SHORTEST, |seconds| Duration::from_secs(seconds.min(24 * 60 * 60)));
-        Ok(Self { access, until: Instant::now() + time, refresh: refresh_token })
+        Tokens::new(&access_token, refresh_token.as_deref(), time)
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum AskError {
+pub(crate) enum AskError {
     /// Le service ne veut plus de ce compte.
     Refused,
+    /// Trop de demandes : rien ne sert de recommencer avant ce temps.
+    TooMany(Duration),
     Unreachable,
+}
+
+/// Envoie une demande de connexion et lit sa réponse. Ni l'une ni l'autre ne s'écrivent
+/// dans le journal.
+pub(crate) async fn exchange(request: RequestBuilder) -> Result<(StatusCode, Vec<u8>), AskError> {
+    let unreachable = |error: reqwest::Error| {
+        tracing::debug!(error = %error.without_url(), "service d'un compte injoignable");
+        AskError::Unreachable
+    };
+    let mut response = request.send().await.map_err(unreachable)?;
+    let status = response.status();
+    if status == StatusCode::TOO_MANY_REQUESTS {
+        let asked = response.headers().get(RETRY_AFTER).and_then(|time| time.to_str().ok()?.parse().ok());
+        let time = asked.map_or(PAUSE, Duration::from_secs).clamp(MARGIN, LONGEST_PAUSE);
+        tracing::warn!(?time, "le service d'un compte demande d'attendre");
+        return Err(AskError::TooMany(time));
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(unreachable)? {
+        if body.len() + chunk.len() > MAX_ANSWER {
+            return Err(AskError::Unreachable);
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok((status, body))
 }
 
 /// Demande des jetons. Ni la demande ni la réponse ne s'écrivent dans le journal.
@@ -280,19 +404,7 @@ async fn ask(client: &Client, url: &str, form: &[(&str, &str)]) -> Result<Tokens
         format!("{body}{and}{name}={}", encoded(value))
     });
     let request = client.post(url).header("content-type", "application/x-www-form-urlencoded").body(body);
-    let unreachable = |error: reqwest::Error| {
-        tracing::debug!(error = %error.without_url(), "service d'un compte injoignable");
-        AskError::Unreachable
-    };
-    let mut response = request.send().await.map_err(unreachable)?;
-    let status = response.status();
-    let mut body = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(unreachable)? {
-        if body.len() + chunk.len() > MAX_ANSWER {
-            return Err(AskError::Unreachable);
-        }
-        body.extend_from_slice(&chunk);
-    }
+    let (status, body) = exchange(request).await?;
     // Une panne du service n'est pas un refus : le compte reste relié.
     if matches!(status, StatusCode::BAD_REQUEST | StatusCode::UNAUTHORIZED) {
         #[derive(Deserialize)]
@@ -308,7 +420,7 @@ async fn ask(client: &Client, url: &str, form: &[(&str, &str)]) -> Result<Tokens
         return Err(AskError::Unreachable);
     }
     let given: Given = serde_json::from_slice(&body).map_err(|_| AskError::Unreachable)?;
-    given.try_into().map_err(|_| AskError::Unreachable)
+    given.tokens().ok_or(AskError::Unreachable)
 }
 
 /// Un texte écrit dans un formulaire.
@@ -346,8 +458,10 @@ struct Inner {
 
 #[derive(Default)]
 struct Held {
-    access: Option<(HeaderValue, Instant)>,
+    access: Option<(Access, Instant)>,
     refresh: Option<String>,
+    /// Le service a demandé d'attendre jusque-là.
+    paused: Option<Instant>,
 }
 
 /// Le jeton n'a pas pu être obtenu.
@@ -359,7 +473,7 @@ impl LinkedAccount {
     /// à relier de nouveau.
     pub fn known(account: Account, refresh: Option<String>, keeper: Arc<dyn Keeper>) -> Option<Self> {
         let expired = watch::Sender::new(refresh.is_none());
-        let held = Mutex::new(Held { access: None, refresh });
+        let held = Mutex::new(Held { refresh, ..Held::default() });
         let client = client(public_roots()).ok()?;
         Some(Self(Arc::new(Inner { account, client, keeper, held, expired })))
     }
@@ -375,14 +489,33 @@ impl LinkedAccount {
     }
 
     /// Le jeton à ajouter à une demande, renouvelé s'il est presque fini.
-    pub(crate) async fn access(&self) -> Result<HeaderValue, NoToken> {
+    pub(crate) async fn access(&self) -> Result<Access, NoToken> {
         // Une tâche à part : abandonner la demande n'abandonne pas le nouveau jeton.
         let inner = Arc::clone(&self.0);
         tokio::spawn(async move { inner.access().await }).await.unwrap_or(Err(NoToken))
     }
 
+    /// Met le jeton dans une demande, à la place prévue par le service.
+    pub(crate) fn sign(&self, access: &Access, request: &mut reqwest::Request) -> Result<(), NoToken> {
+        match &self.0.account.way {
+            Way::Page(_) => {
+                let mut value = HeaderValue::try_from(format!("Bearer {}", access.as_str())).map_err(|_| NoToken)?;
+                value.set_sensitive(true);
+                request.headers_mut().insert(AUTHORIZATION, value);
+                Ok(())
+            }
+            Way::Form { form } => form.sign(access, request).ok_or(NoToken),
+        }
+    }
+
+    /// Cette réponse dit que le jeton ne vaut plus.
+    pub(crate) fn rejects(&self, status: u16, body: &[u8]) -> bool {
+        let refused = status == StatusCode::UNAUTHORIZED.as_u16();
+        refused || matches!(&self.0.account.way, Way::Form { form } if form.rejects(body))
+    }
+
     /// Le service a refusé ce jeton : le prochain sera neuf.
-    pub(crate) async fn refused(&self, access: &HeaderValue) {
+    pub(crate) async fn refused(&self, access: &Access) {
         let mut held = self.0.held.lock().await;
         if held.access.as_ref().is_some_and(|(known, _)| known == access) {
             held.access = None;
@@ -391,23 +524,33 @@ impl LinkedAccount {
 }
 
 impl Inner {
-    async fn access(&self) -> Result<HeaderValue, NoToken> {
+    async fn renewed(&self, old: &str) -> Result<Tokens, AskError> {
+        let SignInPage { token, client, scope, redirect, .. } = match &self.account.way {
+            Way::Page(page) => page,
+            Way::Form { form } => return form.renew(&self.client, old).await,
+        };
+        let form = [
+            ("grant_type", "refresh_token"),
+            ("client_id", client),
+            ("refresh_token", old),
+            ("scope", scope),
+            ("redirect_uri", redirect),
+        ];
+        ask(&self.client, token, &form).await
+    }
+
+    async fn access(&self) -> Result<Access, NoToken> {
         let mut held = self.held.lock().await;
         if let Some((access, until)) = &held.access
             && *until > Instant::now() + MARGIN
         {
             return Ok(access.clone());
         }
+        if held.paused.is_some_and(|until| until > Instant::now()) {
+            return Err(NoToken);
+        }
         let old = held.refresh.clone().ok_or(NoToken)?;
-        let Account { token, client, scope, redirect, .. } = &self.account;
-        let form = [
-            ("grant_type", "refresh_token"),
-            ("client_id", client),
-            ("refresh_token", &old),
-            ("scope", scope),
-            ("redirect_uri", redirect),
-        ];
-        match ask(&self.client, token, &form).await {
+        match self.renewed(&old).await {
             Ok(Tokens { access, until, refresh }) => {
                 if let Some(new) = refresh.filter(|new| *new != old) {
                     self.keeper.keep(old, Some(new.clone())).await;
@@ -418,6 +561,10 @@ impl Inner {
                 Ok(access)
             }
             Err(AskError::Unreachable) => Err(NoToken),
+            Err(AskError::TooMany(time)) => {
+                held.paused = Some(Instant::now() + time);
+                Err(NoToken)
+            }
             Err(AskError::Refused) => {
                 self.keeper.keep(old, None).await;
                 *held = Held::default();
@@ -542,7 +689,7 @@ mod tests {
         let linking = account(&server).begin().unwrap();
         let page = format!("https://retour.example/fin?code=le+code&state={}", linking.state);
         let tokens = linking.finish(&page).await.unwrap();
-        assert_eq!((tokens.refresh(), &tokens.access), (Some("long"), &HeaderValue::from_static("Bearer un")));
+        assert_eq!((tokens.refresh(), &tokens.access), (Some("long"), &Access("un".into())));
         let form = heard.recv().await.unwrap();
         assert!(form.contains("code=le%20code&redirect_uri=https%3A%2F%2Fretour.example%2Ffin&code_verifier="));
         assert_eq!(linking.finish(&page).await.unwrap_err(), LinkError::Refused);
@@ -563,22 +710,22 @@ mod tests {
         let disk = Arc::new(Disk::default());
         let linked = LinkedAccount::known(account(&server), Some("a".into()), Arc::new(Arc::clone(&disk))).unwrap();
         let (one, two) = tokio::join!(linked.access(), linked.access());
-        assert_eq!((one.unwrap(), two.unwrap()), ("Bearer un".parse().unwrap(), "Bearer un".parse().unwrap()));
+        assert_eq!((one.unwrap(), two.unwrap()), (Access("un".into()), Access("un".into())));
         assert!(heard.recv().await.unwrap().contains("refresh_token=a&scope=openid%20tout"));
 
         // Un autre jeton refusé ne remplace pas celui-ci.
-        linked.refused(&HeaderValue::from_static("Bearer vieux")).await;
-        assert_eq!(linked.access().await.unwrap(), "Bearer un");
-        linked.refused(&HeaderValue::from_static("Bearer un")).await;
+        linked.refused(&Access("vieux".into())).await;
+        assert_eq!(linked.access().await.unwrap(), Access("un".into()));
+        linked.refused(&Access("un".into())).await;
         // Une panne ne perd pas le compte.
         assert_eq!(linked.access().await, Err(NoToken));
         assert!(!linked.is_expired());
-        assert_eq!(linked.access().await.unwrap(), "Bearer deux");
+        assert_eq!(linked.access().await.unwrap(), Access("deux".into()));
         // Trop court pour resservir.
-        assert_eq!(linked.access().await.unwrap(), "Bearer trois");
+        assert_eq!(linked.access().await.unwrap(), Access("trois".into()));
         assert_eq!(*disk.0.lock().unwrap(), [("a".into(), Some("b".into()))]);
 
-        linked.refused(&HeaderValue::from_static("Bearer trois")).await;
+        linked.refused(&Access("trois".into())).await;
         assert_eq!(linked.access().await, Err(NoToken));
         assert!(linked.is_expired());
         assert_eq!(disk.0.lock().unwrap().last(), Some(&("b".into(), None)));

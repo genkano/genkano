@@ -1,6 +1,6 @@
 import { t } from './i18n';
 import { said } from './i18n/phrases';
-import type { Capability, Device, Extension, Permissions } from './model';
+import type { Capability, Device, Extension, OnlineAccount, Permissions } from './model';
 
 /** Ce que contient chaque capacité, pour la personne qui l'accorde. */
 const SEEN: Record<Capability, string> = {
@@ -55,6 +55,10 @@ export interface Rights {
 	title: string;
 	rights: Right[];
 }
+
+/** Où la personne donne de quoi relier un compte. */
+const signInOf = (account: OnlineAccount) =>
+	account.form ? account.form.login.url : account.authorize;
 
 /** Les permissions demandées, en clair, sans les groupes vides. */
 export function rightsOf({
@@ -198,7 +202,7 @@ export function rightsOf({
 							key: 'account',
 							text: t('ton compte {service}, relié sur {site}', {
 								service: permissions.account.service,
-								site: new URL(permissions.account.authorize).hostname
+								site: new URL(signInOf(permissions.account)).hostname
 							}),
 							// Un accord donné par une version plus ancienne n'en dit rien.
 							fresh:

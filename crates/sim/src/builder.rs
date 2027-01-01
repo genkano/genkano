@@ -4,7 +4,7 @@ use std::num::NonZeroU16;
 
 use genkano_model::{
     Capability, Celsius, Color, Device, DeviceId, Floor, FloorId, HeatingMode, Home, Hue, Lux, Mired, OutOfRange,
-    Percent, Placement, Position, Rect, Room, RoomId, State, Thermostat, Watts,
+    Percent, Placement, Position, Rect, Room, RoomId, State, Thermostat, Vacuum, Watts,
 };
 
 use crate::rng::Rng;
@@ -73,12 +73,13 @@ const DEVICES: [Furnishing; 10] = {
 };
 
 /// Les appareils d'une seule pièce : la pièce, puis l'appareil.
-const EXTRAS: [(&str, Furnishing); 4] = {
+const EXTRAS: [(&str, Furnishing); 5] = {
     use Capability::*;
     [
         ("entree", ("serrure", "Serrure", 2, 50, &[Lock, LockJammed, Battery])),
         ("palier", ("fumee", "Détecteur de fumée", 50, 50, &[Smoke, CarbonMonoxide, Battery])),
         ("salle-de-bain", ("fuite", "Détecteur de fuite", 60, 80, &[WaterLeak, Battery])),
+        ("cuisine", ("aspirateur", "Aspirateur", 90, 90, &[Vacuum, Battery])),
         ("salon", ("telecommande", "Télécommande", 60, 70, &[Battery])),
     ]
 };
@@ -152,6 +153,7 @@ pub(crate) fn initial_state(capability: Capability, rng: &mut Rng) -> Result<Sta
         Capability::Lock => State::Lock(true),
         Capability::Playing => State::Playing(false),
         Capability::Volume => State::Volume(Percent::try_from(rng.between(10, 50))?),
+        Capability::Vacuum => State::Vacuum(Vacuum::Docked),
         // Corrigé dès que la consigne et la température sont connues.
         Capability::Heating => State::Heating(false),
         Capability::LockJammed => State::LockJammed(false),

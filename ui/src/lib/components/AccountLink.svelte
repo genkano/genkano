@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { ask, request } from '#lib/api.ts';
 	import { t } from '#lib/i18n/index.ts';
+	import { said } from '#lib/i18n/phrases.ts';
 	import type { AccountState, OnlineAccount } from '#lib/model.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
@@ -23,11 +24,18 @@
 	/** La page où se connecter, préparée pour cette fois. */
 	let page = $state<string>();
 	let address = $state('');
+	/** Ce que la personne écrit, effacé dès que c'est envoyé. */
+	let written = $state<Record<string, string>>();
 	let forgetting = $state(false);
 	let busy = $state(false);
 	let problem = $state<string | null>(null);
 
 	async function begin() {
+		if (account.form) {
+			problem = null;
+			written = Object.fromEntries(account.form.fields.map(({ id }) => [id, '']));
+			return;
+		}
 		busy = true;
 		const begun = await ask<{ url: string }>(path, null);
 		busy = false;
@@ -42,6 +50,14 @@
 		address = '';
 		if (refused) return refused;
 		page = undefined;
+		await onchange();
+		return null;
+	}
+
+	async function signIn() {
+		const refused = await request('PUT', path, { fields: written });
+		if (refused) return refused;
+		written = undefined;
 		await onchange();
 		return null;
 	}
@@ -66,7 +82,36 @@
 		{/if}
 	</p>
 
-	{#if page}
+	{#if written && account.form}
+		<!-- Des mots de passe et des clés : un agent IA ne les voit pas. -->
+		<div data-agent-hidden>
+			{#if account.form.help}
+				<p>
+					<a href={account.form.help} target="_blank" rel="noreferrer">
+						{t('Obtenir une clé chez {service}', { service })}
+					</a>
+				</p>
+			{/if}
+			<Form action={t('Relier le compte')} onsubmit={signIn}>
+				{#each account.form.fields as { id, label, secret } (id)}
+					<Field
+						label={said(label)}
+						type={secret ? 'password' : 'text'}
+						autocomplete="off"
+						autocapitalize="none"
+						spellcheck="false"
+						bind:value={written[id]}
+					/>
+				{/each}
+				<p>
+					{t(
+						'Tout part chez {service}, et rien n’est gardé ici : Genkano ne garde que l’accès au compte.',
+						{ service }
+					)}
+				</p>
+			</Form>
+		</div>
+	{:else if page && !account.form}
 		<!-- L'adresse porte un code : un agent IA ne la voit pas. -->
 		<div data-agent-hidden>
 			<ol>
@@ -101,8 +146,8 @@
 	{#if problem}<p role="alert">{problem}</p>{/if}
 
 	<div class="buttons">
-		{#if page}
-			<Button variant="outlined" onclick={() => (page = undefined)}>
+		{#if page || written}
+			<Button variant="outlined" onclick={() => (page = written = undefined)}>
 				{t('Annuler la connexion')}
 			</Button>
 		{:else if forgetting}

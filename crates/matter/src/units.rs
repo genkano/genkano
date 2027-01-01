@@ -8,7 +8,7 @@ use std::num::NonZeroU16;
 
 use genkano_model::{
     Capability, Celsius, Color, Command, Device, DeviceId, HeatingMode, Hue, Lux, Mired, Percent, State, Thermostat,
-    Watts,
+    Vacuum, VacuumOrder, Watts,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -23,6 +23,8 @@ const POWER_SOURCE: u32 = 47;
 const BRIDGED: u32 = 57;
 const BOOLEAN: u32 = 69;
 const SMOKE_CO: u32 = 92;
+const RUN_MODE: u32 = 84;
+const VACUUM_STATE: u32 = 97;
 const ELECTRICAL_POWER: u32 = 144;
 const DOOR_LOCK: u32 = 257;
 const COVER: u32 = 258;
@@ -35,6 +37,8 @@ const OCCUPANCY: u32 = 1030;
 
 /// L'attribut qui liste les fonctions facultatives d'un groupe.
 const FEATURES: u32 = 65532;
+/// L'attribut qui liste les commandes acceptées par un groupe.
+const COMMANDS: u32 = 65529;
 
 const BRIDGED_NODE: u64 = 19;
 const CONTACT_SENSOR: u64 = 21;
@@ -42,6 +46,28 @@ const SPEAKER: u64 = 34;
 const WATER_LEAK_DETECTOR: u64 = 67;
 /// Lampes et prises à intensité réglable. Ailleurs, le niveau peut être un volume.
 const DIMMABLE: [u64; 5] = [257, 267, 268, 269, 272];
+
+/// Ce qu'un mode d'aspirateur veut dire.
+const IDLE: u64 = 0x4000;
+const CLEANING: u64 = 0x4001;
+
+/// Ce que fait un aspirateur.
+const STOPPED: i64 = 0;
+const RUNNING: i64 = 1;
+const PAUSED: i64 = 2;
+const ERROR: i64 = 3;
+const SEEKING_CHARGER: i64 = 64;
+const CHARGING: i64 = 65;
+const DOCKED: i64 = 66;
+const EMPTYING_BIN: i64 = 67;
+const CLEANING_MOP: i64 = 68;
+const FILLING_TANK: i64 = 69;
+const UPDATING_MAPS: i64 = 70;
+
+/// Ses commandes, et leurs numéros.
+const PAUSE: u64 = 0;
+const RESUME: u64 = 3;
+const GO_HOME: u64 = 128;
 
 const HEATING: u64 = 1;
 const AUTO: u64 = 1 << 5;
@@ -66,7 +92,7 @@ pub(crate) struct Described {
 
 /// Les groupes de fonctions lus ici. Un appareil en a bien d'autres, inutiles à
 /// garder en mémoire.
-const KNOWN: [u32; 18] = [
+const KNOWN: [u32; 20] = [
     ON_OFF,
     LEVEL,
     DESCRIPTOR,
@@ -76,6 +102,8 @@ const KNOWN: [u32; 18] = [
     SWITCH,
     BOOLEAN,
     SMOKE_CO,
+    RUN_MODE,
+    VACUUM_STATE,
     ELECTRICAL_POWER,
     DOOR_LOCK,
     COVER,
@@ -131,6 +159,25 @@ impl Attributes {
 
     pub fn features(&self, endpoint: u16, cluster: u32) -> u64 {
         self.get(endpoint, cluster, FEATURES).and_then(Value::as_u64).unwrap_or_default()
+    }
+
+    /// Ce groupe accepte cette commande.
+    fn can(&self, endpoint: u16, cluster: u32, command: u64) -> bool {
+        let accepted = self.get(endpoint, cluster, COMMANDS).and_then(Value::as_array);
+        accepted.is_some_and(|accepted| accepted.iter().any(|one| one.as_u64() == Some(command)))
+    }
+
+    /// Le premier mode de l'aspirateur qui a ce sens. Chaque marque les numérote à sa façon.
+    fn run_mode(&self, endpoint: u16, meaning: u64) -> Option<&Value> {
+        let modes = self.get(endpoint, RUN_MODE, 0)?.as_array()?;
+        modes.iter().find(|mode| means(mode, meaning))?.get("1")
+    }
+
+    /// Il fait le ménage, même arrêté un moment à sa base.
+    fn is_cleaning(&self, endpoint: u16) -> bool {
+        let current = self.get(endpoint, RUN_MODE, 1);
+        let modes = self.get(endpoint, RUN_MODE, 0).and_then(Value::as_array);
+        modes.into_iter().flatten().any(|mode| mode.get("1") == current && means(mode, CLEANING))
     }
 
     /// L'attribut existe, même si sa valeur n'est pas encore connue.
@@ -204,6 +251,11 @@ impl Attributes {
     fn battery_level(&self, endpoint: u16) -> Option<Percent> {
         percent(self.number(endpoint, POWER_SOURCE, 12)? as f64 / 2.0)
     }
+}
+
+fn means(mode: &Value, meaning: u64) -> bool {
+    let tags = mode.get("2").and_then(Value::as_array);
+    tags.into_iter().flatten().any(|tag| tag.get("1").and_then(Value::as_u64) == Some(meaning))
 }
 
 /// Un changement de cet attribut peut changer les appareils eux-mêmes : leur
@@ -338,6 +390,7 @@ fn capabilities(endpoint: u16, attributes: &Attributes) -> BTreeMap<Capability, 
         (C::Heating, THERMOSTAT, heats && has(THERMOSTAT, 41)),
         (C::Lock, DOOR_LOCK, has(DOOR_LOCK, 0)),
         (C::LockJammed, DOOR_LOCK, has(DOOR_LOCK, 0)),
+        (C::Vacuum, VACUUM_STATE, has(VACUUM_STATE, 4) && has(RUN_MODE, 0)),
         (C::Temperature, THERMOSTAT, has(THERMOSTAT, 0)),
         // Un capteur dédié passe avant celui du thermostat.
         (C::Temperature, TEMPERATURE, has(TEMPERATURE, 0)),
@@ -366,6 +419,7 @@ fn is_command(capability: Capability) -> bool {
             | Capability::TargetTemperature
             | Capability::HeatingMode
             | Capability::Lock
+            | Capability::Vacuum
     )
 }
 
@@ -448,6 +502,25 @@ impl Unit {
                 // Matter exige un délai court pour une serrure : un ordre rejoué plus tard est refusé.
                 timed: true,
             },
+            Command::SetVacuum(order) => {
+                let can = |command| attributes.can(endpoint, cluster, command);
+                let order_mode = |meaning| {
+                    let mode = attributes.run_mode(endpoint, meaning)?;
+                    let payload = json!({"newMode": mode});
+                    Some(Action::Invoke { endpoint, cluster: RUN_MODE, command: "ChangeToMode", payload, timed: false })
+                };
+                match order {
+                    // Choisir de nouveau le même mode ne fait pas repartir un aspirateur en pause.
+                    VacuumOrder::Clean if attributes.number(endpoint, cluster, 4) == Some(PAUSED) && can(RESUME) => {
+                        invoke("Resume", json!({}))
+                    }
+                    VacuumOrder::Clean => order_mode(CLEANING)?,
+                    VacuumOrder::Pause if can(PAUSE) => invoke("Pause", json!({})),
+                    VacuumOrder::Pause => return None,
+                    VacuumOrder::Dock if can(GO_HOME) => invoke("GoHome", json!({})),
+                    VacuumOrder::Dock => order_mode(IDLE)?,
+                }
+            }
             Command::SetPlaying(_) | Command::SetVolume(_) => return None,
         };
         Some((action, command.target_state()))
@@ -487,6 +560,16 @@ fn state(capability: Capability, (endpoint, cluster): (u16, u32), attributes: &A
             _ => return None,
         }),
         Capability::LockJammed => State::LockJammed(number(0)? == 0),
+        Capability::Vacuum => State::Vacuum(match number(4)? {
+            RUNNING | UPDATING_MAPS => Vacuum::Cleaning,
+            STOPPED | PAUSED => Vacuum::Paused,
+            ERROR => Vacuum::Stuck,
+            SEEKING_CHARGER => Vacuum::Returning,
+            // Laver la serpillière en cours de route fait partie du ménage.
+            EMPTYING_BIN | CLEANING_MOP | FILLING_TANK if attributes.is_cleaning(endpoint) => Vacuum::Cleaning,
+            CHARGING | DOCKED | EMPTYING_BIN | CLEANING_MOP | FILLING_TANK => Vacuum::Docked,
+            _ => return None,
+        }),
         Capability::Temperature => State::Temperature(celsius(number(0)?)?),
         Capability::Humidity => State::Humidity(percent(number(0)? as f64 / 100.0)?),
         Capability::Occupancy => State::Occupancy(number(0)? & 1 != 0),
@@ -539,7 +622,7 @@ fn celsius(hundredths: i64) -> Option<Celsius> {
 mod tests {
     use super::*;
 
-    /// Une lampe et un pont, tels que matterjs-server 1.6.2 les décrit. Les
+    /// Une lampe, un pont et un aspirateur, tels que matterjs-server 1.6.2 les décrit. Les
     /// attributs sans usage ici ont été retirés.
     const NODES: &str = include_str!("../tests/nodes.json");
 
@@ -560,7 +643,7 @@ mod tests {
     fn a_bridge_gives_its_own_devices() {
         let home = home();
         let names: Vec<_> = home.iter().flat_map(|(_, units)| units).map(|unit| unit.device.name.as_str()).collect();
-        assert_eq!(names, ["Lampe", "Radiateur", "Volet", "Serrure", "Capteur", "Télécommande"]);
+        assert_eq!(names, ["Lampe", "Radiateur", "Volet", "Serrure", "Capteur", "Télécommande", "Aspirateur"]);
         let (attributes, units) = &home[1];
         use Capability as C;
         assert_eq!(
@@ -584,6 +667,49 @@ mod tests {
         let mut worn = attributes.clone();
         worn.set((5, POWER_SOURCE, 14), 1.into());
         assert_eq!(worn.battery(), (None, true));
+    }
+
+    #[test]
+    fn a_vacuum_is_read_and_controlled() {
+        let (attributes, units) = &home()[2];
+        let vacuum = &units[0];
+        let battery = State::Battery(Percent::new(95).unwrap());
+        assert_eq!(vacuum.states(attributes), [State::Vacuum(Vacuum::Docked), battery]);
+
+        let after = |changes: &[(Path, Value)]| {
+            let mut attributes = attributes.clone();
+            changes.iter().for_each(|(path, value)| attributes.set(*path, value.clone()));
+            attributes
+        };
+        let doing = |attributes: &Attributes| vacuum.states(attributes)[0];
+        let at = |state: i64| after(&[((1, VACUUM_STATE, 4), state.into())]);
+        for (state, expected) in [
+            (STOPPED, Vacuum::Paused),
+            (RUNNING, Vacuum::Cleaning),
+            (ERROR, Vacuum::Stuck),
+            (SEEKING_CHARGER, Vacuum::Returning),
+            (CHARGING, Vacuum::Docked),
+            (CLEANING_MOP, Vacuum::Docked),
+        ] {
+            assert_eq!(doing(&at(state)), State::Vacuum(expected), "{state}");
+        }
+        // Un état propre à la marque ne dit rien.
+        assert_eq!(vacuum.states(&at(130)), [battery]);
+        let washing = [((1, VACUUM_STATE, 4), CLEANING_MOP.into()), ((1, RUN_MODE, 1), 2.into())];
+        assert_eq!(doing(&after(&washing)), State::Vacuum(Vacuum::Cleaning));
+
+        let send = |order, attributes: &Attributes| match vacuum.prepare(Command::SetVacuum(order), attributes) {
+            Some((Action::Invoke { command, payload, .. }, _)) => (command, payload),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(send(VacuumOrder::Clean, attributes), ("ChangeToMode", json!({"newMode": 2})));
+        assert_eq!(send(VacuumOrder::Clean, &at(PAUSED)), ("Resume", json!({})));
+        assert_eq!(send(VacuumOrder::Pause, &at(RUNNING)), ("Pause", json!({})));
+        assert_eq!(send(VacuumOrder::Dock, &at(RUNNING)), ("GoHome", json!({})));
+        // Ces commandes sont facultatives.
+        let simple = after(&[((1, VACUUM_STATE, COMMANDS), json!([]))]);
+        assert_eq!(send(VacuumOrder::Dock, &simple), ("ChangeToMode", json!({"newMode": 1})));
+        assert!(vacuum.prepare(Command::SetVacuum(VacuumOrder::Pause), &simple).is_none());
     }
 
     #[test]

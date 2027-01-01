@@ -280,10 +280,16 @@ impl Controller {
                 let reason = "l'appareil a refusé la commande ou ne répond pas";
                 vec![Output::Warning(warning), Output::Failed(order, reason.into())]
             }
-            Waiting::Command { device, .. } => {
+            Waiting::Command { order, device } => {
                 // Un appareil déjà dans l'état voulu accepte, mais n'annonce aucun changement.
                 let known = self.states.get(&device).into_iter().flat_map(DeviceStates::iter);
-                known.map(|state| Output::State(device.clone(), state)).collect()
+                let mut out: Vec<_> = known.map(|state| Output::State(device.clone(), state)).collect();
+                // Il peut aussi refuser parce qu'il y est déjà : la commande est alors déjà confirmée.
+                if let Some(reason) = declined(message.result) {
+                    out.push(Output::Warning(format!("commande refusée par l'appareil Matter : {reason}")));
+                    out.push(Output::Failed(order, "l'appareil a refusé la commande".into()));
+                }
+                out
             }
             Waiting::Request { id, adding, .. } => {
                 let mut out = Vec::new();
@@ -478,10 +484,22 @@ fn written(result: Option<&RawValue>) -> bool {
     results.iter().all(|result| result.get("Status").and_then(Value::as_u64).is_none_or(|status| status == 0))
 }
 
+/// Un aspirateur répond à une commande par son propre refus. Ce n'est pas une
+/// erreur du serveur.
+fn declined(result: Option<&RawValue>) -> Option<String> {
+    let result: Value = read(result)?;
+    let mode = result.get("status").and_then(Value::as_u64);
+    let operation = result.pointer("/commandResponseState/errorStateId").and_then(Value::as_u64);
+    let code = mode.or(operation).filter(|&code| code != 0)?;
+    let texts = [result.get("statusText"), result.pointer("/commandResponseState/errorStateLabel")];
+    let text = texts.into_iter().flatten().find_map(Value::as_str).unwrap_or_default();
+    Some(format!("code {code} {text}").trim_end().to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use genkano_link::Code;
-    use genkano_model::{Celsius, Percent};
+    use genkano_model::{Celsius, Percent, Vacuum, VacuumOrder};
 
     use super::*;
 
@@ -505,7 +523,7 @@ mod tests {
         json!({"event": name, "data": data}).to_string()
     }
 
-    /// Un serveur en ligne qui connaît la lampe et le pont. Le prochain message
+    /// Un serveur en ligne qui connaît la lampe, le pont et l'aspirateur. Le prochain message
     /// porte le numéro 2.
     fn ready() -> (Controller, String) {
         let mut controller = Controller::default();
@@ -556,11 +574,11 @@ mod tests {
         let mut controller = Controller::default();
         assert_eq!(sent(&controller.message(HELLO, 0))[0]["command"], "start_listening");
         let out = controller.message(&reply(1, &nodes().into()), 0);
-        assert!(matches!(&out[1], Output::Devices(devices) if devices.len() == 6));
+        assert!(matches!(&out[1], Output::Devices(devices) if devices.len() == 7));
         let nodes = &network(&out).unwrap().nodes;
         assert_eq!((nodes[0].address.as_str(), nodes[0].product.as_deref()), ("1", Some("Rusty Lampe")));
         assert_eq!(nodes[1].devices.len(), 5);
-        assert_eq!(available(&out), [true; 6]);
+        assert_eq!(available(&out), [true; 7]);
         assert!(states(&out).contains(&State::Power(false)));
     }
 
@@ -615,6 +633,31 @@ mod tests {
         assert_eq!((&args["command_name"], &args["timed_request_timeout_ms"]), (&json!("UnlockDoor"), &json!(5000)));
     }
 
+    /// Les réponses viennent du vrai serveur et de l'aspirateur virtuel.
+    #[test]
+    fn a_vacuum_can_decline_an_order() {
+        let (mut controller, _) = ready();
+        let vacuum = controller.devices.as_ref().unwrap()[6].id.clone();
+        let done = json!({"status": 0, "statusText": ""});
+        let out = controller.command(1, &vacuum, Command::SetVacuum(VacuumOrder::Clean));
+        assert_eq!(out[0], Output::Sent(1, State::Vacuum(Vacuum::Cleaning)));
+        assert_eq!(sent(&out)[0]["args"]["payload"], json!({"newMode": 2}));
+        assert!(!failed(&controller.message(&reply(2, &done), 1), 1));
+        let out = controller.message(&event("attribute_updated", &json!([3, "1/97/4", 1])), 2);
+        assert_eq!(states(&out), [State::Vacuum(Vacuum::Cleaning)]);
+
+        for (order, answer) in [
+            (2, json!({"status": 1, "statusText": "Unsupported mode: 9"})),
+            (3, json!({"commandResponseState": {"errorStateID": 3, "errorStateId": 3}})),
+        ] {
+            controller.command(order, &vacuum, Command::SetVacuum(VacuumOrder::Clean));
+            let out = controller.message(&reply(order + 1, &answer), 3);
+            // S'il y est déjà, sa valeur confirme la commande avant le refus.
+            assert!(states(&out).contains(&State::Vacuum(Vacuum::Cleaning)));
+            assert!(failed(&out, order));
+        }
+    }
+
     #[test]
     fn a_press_counts_once() {
         let (mut controller, _) = ready();
@@ -639,14 +682,14 @@ mod tests {
         controller.request(9, Request::Remove { address: "1".into(), force: false }, 0);
         let out = controller.disconnected();
         assert_eq!(out[0], Output::Online(false));
-        assert_eq!(available(&out), [false; 6]);
+        assert_eq!(available(&out), [false; 7]);
         assert_eq!(out.last(), Some(&Output::Answer(9, Err(RequestError::Offline))));
         assert!(controller.disconnected().is_empty());
 
         controller.message(HELLO, 3);
         let out = controller.message(&reply(3, &nodes().into()), 3);
-        assert_eq!(available(&out), [true; 6]);
-        assert_eq!(out.len(), 7);
+        assert_eq!(available(&out), [true; 7]);
+        assert_eq!(out.len(), 8);
     }
 
     #[test]
@@ -667,12 +710,12 @@ mod tests {
         assert!(matches!(&out[0], Output::Devices(devices) if devices[0].name == "Lustre"));
 
         let out = controller.message(&event("node_removed", &json!(1)), 8);
-        assert!(matches!(&out[0], Output::Devices(devices) if devices.len() == 5));
-        assert_eq!(network(&out).unwrap().nodes.len(), 1);
-
-        lamp["node_id"] = 3.into();
-        let out = controller.message(&event("node_added", &lamp), 9);
         assert!(matches!(&out[0], Output::Devices(devices) if devices.len() == 6));
+        assert_eq!(network(&out).unwrap().nodes.len(), 2);
+
+        lamp["node_id"] = 4.into();
+        let out = controller.message(&event("node_added", &lamp), 9);
+        assert!(matches!(&out[0], Output::Devices(devices) if devices.len() == 7));
     }
 
     #[test]
@@ -712,7 +755,7 @@ mod tests {
             let out = controller.message(text, 1);
             assert!(out.iter().all(|output| matches!(output, Output::Warning(_))), "{text}");
         }
-        assert_eq!(controller.nodes.len(), 2);
+        assert_eq!(controller.nodes.len(), 3);
         let old = HELLO.replace("\"min_supported_schema_version\":11", "\"min_supported_schema_version\":12");
         assert!(matches!(&Controller::default().message(&old, 0)[..], [Output::Warning(_)]));
     }
