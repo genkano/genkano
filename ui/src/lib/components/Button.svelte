@@ -77,7 +77,12 @@
 		animation: waiting var(--waiting) var(--ease) infinite alternate;
 	}
 
-	:global(.button[data-disabled]) {
+	/* Le rond qui tourne suffit à montrer l'attente. */
+	:global(.button:has(.spinner)) {
+		animation: none;
+	}
+
+	:global(.button[data-disabled]:not(:has(.spinner))) {
 		opacity: 0.5;
 		cursor: default;
 	}

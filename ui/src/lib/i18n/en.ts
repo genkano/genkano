@@ -431,6 +431,12 @@ export const en = {
 	'{count} extensions ont une nouvelle version.': '{count} extensions have a new version.',
 	'Mettre à jour toutes les extensions depuis le magasin.': 'Update all extensions from the store.',
 	'Tout mettre à jour': 'Update all',
+	'Mise à jour de {name}, {step} sur {count}.': 'Updating {name}, {step} of {count}.',
+	'Mise à jour de {name}': 'Updating {name}',
+	'Mise à jour': 'Updating',
+	'Installation de {name}': 'Installing {name}',
+	Installation: 'Installing',
+	'En attente': 'Waiting',
 	Magasin: 'Store',
 	'Une fois installée, elle ne fait rien avant que tu acceptes ce qu’elle demande.':
 		'Once installed, it does nothing until you accept what it asks for.',

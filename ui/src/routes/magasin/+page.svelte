@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { several, t } from '#lib/i18n/index.ts';
-	import { request } from '#lib/api.ts';
 	import Button from '#lib/components/Button.svelte';
 	import Choice from '#lib/components/Choice.svelte';
 	import Field from '#lib/components/Field.svelte';
@@ -9,6 +8,8 @@
 	import Notices from '#lib/components/Notices.svelte';
 	import OfferDetails from '#lib/components/OfferDetails.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
+	import Spinner from '#lib/components/Spinner.svelte';
+	import UpdateAll from '#lib/components/UpdateAll.svelte';
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import type { Offer } from '#lib/model.ts';
 	import { find, offerText, onShelf, type Shelf } from '#lib/store.ts';
@@ -19,9 +20,6 @@
 	const { admin } = $derived(connection);
 
 	let unread = $state(false);
-	/** L'extension en cours d'installation. */
-	let busy = $state<string>();
-	let problem = $state<{ id: string; text: string }>();
 
 	/** Le mot de la fiche. Les détails disent ce qu'il veut dire. */
 	const BADGES: Record<NonNullable<Offer['badge']>, string | null> = {
@@ -61,15 +59,10 @@
 	}
 
 	async function install({ id, installed }: Offer) {
-		if (busy) return;
-		busy = id;
-		problem = undefined;
-		const refusal = await request('POST', `store/${id}`);
-		await versions.loadOffers().catch(() => {});
-		busy = undefined;
-		if (refusal) problem = { id, text: refusal };
+		await versions.install([id]);
+		const here = location.pathname.startsWith('/magasin');
 		// Son accord se donne là, en tête de liste.
-		else if (installed === null) await goto('/extensions/');
+		if (installed === null && here && !versions.problems[id]) await goto('/extensions/');
 	}
 </script>
 
@@ -100,6 +93,7 @@
 		{#if versions.offers?.length === 0}
 			<p>{t('Le magasin est vide pour cette version de Genkano.')}</p>
 		{:else if versions.offers}
+			<UpdateAll />
 			<search>
 				<Field
 					type="search"
@@ -164,17 +158,19 @@
 								<div class="action">{@render action(offer)}</div>
 							</div>
 							<p class="description">{offerText(offer, offer.description)}</p>
-							{#if problem?.id === offer.id}<p role="alert">{problem.text}</p>{/if}
+							{#if versions.problems[offer.id]}
+								<p role="alert">{versions.problems[offer.id]}</p>
+							{/if}
 						</article>
 					</li>
 				{/each}
 			</ul>
 		{:else if !unread}
-			<p>{t('Lecture du magasin')}</p>
+			<p role="status"><Spinner /> {t('Lecture du magasin')}</p>
 		{/if}
 		{#if shown}
 			<OfferDetails offer={shown} bind:open>
-				{#if problem?.id === shown.id}<p role="alert">{problem.text}</p>{/if}
+				{#if versions.problems[shown.id]}<p role="alert">{versions.problems[shown.id]}</p>{/if}
 				{@render action(shown)}
 			</OfferDetails>
 		{/if}
@@ -183,15 +179,22 @@
 
 {#snippet action(offer: Offer)}
 	{const name = $derived(offerText(offer, offer.name))}
-	{#if offer.newer}
+	{const stage = $derived(versions.stageOf(offer.id))}
+	{#if stage === 'waiting'}
+		<span>{t('En attente')}</span>
+	{:else if stage === 'done'}
+		<strong>{t('Installée')}</strong>
+	{:else if offer.newer}
 		<Button
-			aria-label={t('Mettre à jour {name}', { name })}
+			aria-label={stage
+				? t('Mise à jour de {name}', { name })
+				: t('Mettre à jour {name}', { name })}
 			confirm={t('Mettre à jour l’extension {name} depuis le magasin.', { name })}
-			aria-busy={busy === offer.id}
-			disabled={busy !== undefined}
+			aria-busy={stage === 'running'}
+			disabled={versions.work !== undefined}
 			onclick={() => install(offer)}
 		>
-			{t('Mettre à jour')}
+			{#if stage}<Spinner />{t('Mise à jour')}{:else}{t('Mettre à jour')}{/if}
 		</Button>
 	{:else if offer.installed !== null}
 		<strong>{t('Installée')}</strong>
@@ -199,16 +202,16 @@
 		<span>{t('Livrée avec Genkano')}</span>
 	{:else}
 		<Button
-			aria-label={t('Installer {name}', { name })}
+			aria-label={stage ? t('Installation de {name}', { name }) : t('Installer {name}', { name })}
 			confirm={t(
 				'Installer l’extension {name} depuis le magasin. Elle attendra encore un accord avant de démarrer.',
 				{ name }
 			)}
-			aria-busy={busy === offer.id}
-			disabled={busy !== undefined}
+			aria-busy={stage === 'running'}
+			disabled={versions.work !== undefined}
 			onclick={() => install(offer)}
 		>
-			{t('Installer')}
+			{#if stage}<Spinner />{t('Installation')}{:else}{t('Installer')}{/if}
 		</Button>
 	{/if}
 {/snippet}
