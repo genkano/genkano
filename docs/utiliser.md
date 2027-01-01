@@ -27,6 +27,20 @@ Dans « Appareils » :
 
 Cet écran signale aussi un appareil muet, une pile faible ou une liaison fragile.
 
+### Choisir les appareils affichés
+
+Un compte en ligne apporte parfois des appareils dont on ne se sert pas. « Choisir les appareils affichés », en haut de « Appareils », donne un interrupteur à chacun, pièce par pièce, et « Tout masquer » s'occupe d'une pièce entière. Le choix vaut pour toute la maison, et seul un administrateur le change.
+
+Un appareil masqué n'est plus sur l'accueil, dans sa pièce, sur le plan ni sur la tablette murale, et « Tout éteindre » n'y touche pas. Il reste relié :
+
+- Les automatisations et les scènes s'en servent toujours, et l'éditeur le propose encore.
+- Un détecteur de fumée, de monoxyde de carbone ou de fuite donne toujours l'alerte.
+- Les écrans Énergie et Historique le comptent toujours.
+- La carte d'un tableau qui le montre déjà reste en place.
+- S'il est relié un par un, « Appareils » le garde dans sa liste, avec la mention « Masqué », pour suivre sa pile ou le retirer.
+
+Pour un appareil qui dit beaucoup de choses, « Informations » donne aussi un interrupteur à chacune : température, humidité, pile, clarté, consommation, couleur, dernier appui ou réglage d'une extension. Une information masquée quitte ses cartes, sa pièce et les courbes de la pièce, avec le réglage qui va avec. Sa commande principale, comme l'interrupteur d'une lampe ou la consigne d'un chauffage, reste toujours. Les automatisations lisent encore l'information, une pile faible est toujours signalée dans « Appareils », et une courbe déjà posée sur un tableau y reste.
+
 ### Un écran ESPHome qui commande la maison
 
 Un écran ou un bouton ESPHome fait pour Home Assistant marche aussi ici, sans changer son programme, s'il passe par l'API d'ESPHome (`homeassistant.action`, `platform: homeassistant`). Il demande des noms, comme `light.salon` ou `switch.bureau`. Genkano les montre sous l'appareil, dans « Appareils » : choisir pour chacun la lampe ou la prise à montrer et à commander.
@@ -94,11 +108,16 @@ L'extension **eufy** du magasin apporte l'aspirateur robot X10 Pro Omni d'un com
 
 Pour la relier, dans « Extensions » : accepter l'extension, puis écrire le courriel et le mot de passe du compte de l'application eufy Clean. Le mot de passe sert une fois et n'est pas gardé. Un compte ouvert avec Google ou Apple n'a pas de mot de passe et ne se relie pas ainsi.
 
+L'aspirateur apparaît dans « Appareils », avec ses boutons, et dans sa pièce une fois placé sur le plan.
+
+Dans ses réglages, choisir des pièces puis appuyer sur « Nettoyer les pièces choisies ». Ce sont celles de la carte de l'application, et le choix s'efface quand le nettoyage commence. « Pièce actuelle » dit où l'aspirateur se trouve, après sa première sortie. « Eau propre » dit ce qui reste dans le réservoir de la base. « Eau sale » n'apparaît que si la base la mesure.
+
 À savoir :
 
 - eufy ne publie pas de connexion pour les maisons connectées. L'extension parle comme son application : eufy peut la changer ou la fermer sans prévenir, et le compte sera peut-être à relier de temps en temps.
+- La carte « Liaison avec eufy », dans « Extensions », dit si l'aspirateur répond, et ce qui bloque.
 - D'autres aspirateurs récents d'eufy parlent la même langue et apparaissent aussi, sans avoir été essayés. Les plus anciens ne sont pas pris en charge.
-- Le choix des pièces, la serpillière et la puissance restent dans l'application.
+- La serpillière, la puissance et le découpage des pièces restent dans l'application.
 - La carte « Liaison avec eufy », dans « Extensions », dit ce qui bloque.
 
 ### Hilo

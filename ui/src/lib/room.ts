@@ -1,5 +1,6 @@
 import { t } from './i18n';
 import type { IconName } from './components/Icon.svelte';
+import { pressOf, statesOf } from './details';
 import { amount, describe, lastPress } from './format';
 import { isOn, numberOf, switchOf, vacuumOf, type LiveHome } from './live';
 import type { Capability, Control, Device, State } from './model';
@@ -73,13 +74,20 @@ function silentText(device: Device): string {
 	return device.controls ? t('Réglages') : t('Aucune valeur reçue');
 }
 
+/** L'appareil a dit quelque chose, mais rien de ce qui se montre. */
+const isPared = (live: LiveHome, device: Device) =>
+	!!device.concealed?.length &&
+	((live.states[device.id] ?? []).length > 0 || !!live.actions[device.id]);
+
 /** Les valeurs d'un appareil en une ligne. */
 export function valuesOf(live: LiveHome, device: Device): string {
 	if (live.unavailable.includes(device.id)) return t('Injoignable');
-	const press = live.actions[device.id];
-	const values = (live.states[device.id] ?? []).filter((state) => !isQuiet(state)).map(describe);
+	const press = pressOf(live, device);
+	const values = statesOf(live, device)
+		.filter((state) => !isQuiet(state))
+		.map(describe);
 	const text = [...(press ? [lastPress(press)] : []), ...values].join(', ');
-	return bound(text) || silentText(device);
+	return bound(text) || (isPared(live, device) ? '' : silentText(device));
 }
 
 /** Ce qu'un appareil montre au premier regard. */
@@ -108,14 +116,14 @@ export function glanceOf(live: LiveHome, device: Device): Glance {
 	if (live.unavailable.includes(device.id)) {
 		return { available: false, status: t('Injoignable'), details: [] };
 	}
-	const states = (live.states[device.id] ?? []).filter((state) => !isQuiet(state));
+	const states = statesOf(live, device).filter((state) => !isQuiet(state));
 	const first = (wanted: Capability[]) =>
 		wanted.map((one) => states.find(({ capability }) => capability === one)).find(Boolean);
 	const dimmed = device.capabilities.includes('brightness');
 	const on = isOn(live, device.id);
 	const main = first(dimmed ? ['brightness'] : MEASURED);
 	const doing = first(DOING);
-	const press = live.actions[device.id];
+	const press = pressOf(live, device);
 	const target = first(['target_temperature']);
 	const rest = states.filter((state) => state !== main && state !== doing && state !== target);
 	const shown = main && (!dimmed || on) ? main : undefined;
@@ -125,7 +133,7 @@ export function glanceOf(live: LiveHome, device: Device): Glance {
 		value: shown && bound(short(shown)),
 		status: doing
 			? describe(doing)
-			: states.length > 0 || (device.controls && !device.camera)
+			: states.length > 0 || isPared(live, device) || (device.controls && !device.camera)
 				? undefined
 				: silentText(device),
 		target: target && bound(describe(target)),
@@ -167,9 +175,11 @@ export function bound(text: string): string {
 export function climateOf(live: LiveHome, devices: Device[]): string[] {
 	const measures = devices
 		.filter(({ id }) => !live.unavailable.includes(id))
-		.map(({ id }) => ({
-			temperature: numberOf(live, id, 'temperature'),
-			humidity: numberOf(live, id, 'humidity')
+		.map(({ id, concealed }) => ({
+			temperature: concealed?.includes('temperature')
+				? undefined
+				: numberOf(live, id, 'temperature'),
+			humidity: concealed?.includes('humidity') ? undefined : numberOf(live, id, 'humidity')
 		}));
 	// Un radiateur mesure sa propre chaleur : il ne sert qu'à défaut d'un capteur.
 	const best =

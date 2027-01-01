@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::account::pem;
+use crate::controller::Touch;
 use crate::{Account, Broker, Call, Controller, Link, Login, Lost, Output, Reply, Request, Step};
 
 const ALIVE_S: u16 = 60;
@@ -15,6 +16,10 @@ const FIRST_RETRY_MS: u64 = 5_000;
 const LONGEST_RETRY_MS: u64 = 5 * 60_000;
 /// Après tant d'échecs de suite, le certificat du compte est peut-être périmé.
 const FAILURES: u32 = 4;
+
+const UNREACHED: &str = "la connexion en direct d'eufy ne s'ouvre pas (réseau ou certificat)";
+const REFUSED: &str = "la connexion en direct d'eufy refuse ce compte";
+const CUT: &str = "la connexion en direct d'eufy a été coupée";
 
 /// Ce que l'extension doit faire, dans cet ordre.
 #[derive(Debug, PartialEq)]
@@ -269,7 +274,7 @@ impl Driver {
         let Stream::Open { client, talk } = &mut self.stream else { return out };
         let client = client.clone();
         let Ok(all) = talk.received(bytes, now_ms) else {
-            self.hang(now_ms, &mut out);
+            self.hang(CUT, now_ms, &mut out);
             return out;
         };
         for heard in all {
@@ -279,7 +284,7 @@ impl Driver {
                     self.with(&mut out, |controller| controller.connected(client.clone(), now_ms));
                 }
                 Heard::Refused => {
-                    self.hang(now_ms, &mut out);
+                    self.hang(REFUSED, now_ms, &mut out);
                     return out;
                 }
                 Heard::Message { topic, payload } => {
@@ -295,20 +300,21 @@ impl Driver {
     /// La connexion est coupée, ou n'a pas pu s'ouvrir.
     pub fn closed(&mut self, now_ms: u64) -> Vec<Action> {
         let mut out = Vec::new();
-        self.cut(now_ms, &mut out);
+        let reason = if matches!(self.stream, Stream::Open { .. }) { CUT } else { UNREACHED };
+        self.cut(reason, now_ms, &mut out);
         out
     }
 
-    fn hang(&mut self, now_ms: u64, out: &mut Vec<Action>) {
+    fn hang(&mut self, reason: &'static str, now_ms: u64, out: &mut Vec<Action>) {
         out.push(Action::Close);
-        self.cut(now_ms, out);
+        self.cut(reason, now_ms, out);
     }
 
-    fn cut(&mut self, now_ms: u64, out: &mut Vec<Action>) {
+    fn cut(&mut self, reason: &'static str, now_ms: u64, out: &mut Vec<Action>) {
         let wait = (FIRST_RETRY_MS << self.failures.min(10)).min(LONGEST_RETRY_MS);
         self.stream = Stream::Closed { retry_ms: now_ms.saturating_add(wait) };
         self.failures = self.failures.saturating_add(1);
-        self.with(out, Controller::disconnected);
+        self.with(out, |controller| controller.disconnected(reason));
         if self.failures.is_multiple_of(FAILURES) {
             self.renew(out);
         }
@@ -318,6 +324,13 @@ impl Driver {
     pub fn command(&mut self, order: u64, device: &DeviceId, command: Command, now_ms: u64) -> Vec<Action> {
         let mut out = Vec::new();
         self.with(&mut out, |controller| controller.command(order, device, command, now_ms));
+        out
+    }
+
+    /// La personne touche un réglage.
+    pub fn adjust(&mut self, request: u64, device: &DeviceId, touch: Touch, now_ms: u64) -> Vec<Action> {
+        let mut out = Vec::new();
+        self.with(&mut out, |controller| controller.adjust(request, device, touch, now_ms));
         out
     }
 
@@ -331,11 +344,11 @@ impl Driver {
                     self.stream = Stream::Opening;
                     out.push(Action::Open(door));
                 }
-                None => self.cut(now_ms, &mut out),
+                None => self.cut(UNREACHED, now_ms, &mut out),
             },
             Stream::Open { talk, .. } => match talk.timer(now_ms) {
                 Ok(bytes) => out.extend(bytes.map(Action::Send)),
-                Err(_) => self.hang(now_ms, &mut out),
+                Err(_) => self.hang(CUT, now_ms, &mut out),
             },
             _ => {}
         }
@@ -408,11 +421,9 @@ mod tests {
         assert_eq!((door.host.as_str(), door.port, door.certificates.len()), ("aiot-mqtt-us.anker.com", 8883, 2));
         driver.answered(fetched(&out), reply(&list()), 1);
         let out = open(&mut driver, 2);
-        // Un abonnement, puis une question.
-        assert!(
-            matches!(&out[..], [Action::Send(follow), Action::Send(ask)] if follow[0] == 0x82 && ask[0] == 0x32),
-            "{out:?}"
-        );
+        // Ses réponses et sa carte, puis une question et la demande de la carte.
+        let first = |action: &Action| if let Action::Send(bytes) = action { bytes[0] } else { 0 };
+        assert_eq!(out.iter().map(first).collect::<Vec<_>>(), [0x82, 0x82, 0x32, 0x32, 0x32]);
 
         let told = json!({"payload": {"data": {"153": status(3, None)}}}).to_string();
         let topic = "cmd/eufy_home/T2351/AAA/res";
@@ -428,7 +439,8 @@ mod tests {
 
         // Le silence du courtier ferme la connexion, puis elle se rouvre.
         let out = driver.timer(120_000);
-        assert_eq!(out[..2], [Action::Close, Action::House(Output::Available(id, false))]);
+        let lost = [Output::Warning(CUT.into()), Output::Available(id, false)].map(Action::House);
+        assert_eq!((&out[0], &out[1..3]), (&Action::Close, &lost[..]));
         assert_eq!(driver.wake_ms(), Some(125_000));
         assert!(matches!(&driver.timer(125_000)[..], [Action::Open(_)]));
     }
@@ -438,8 +450,9 @@ mod tests {
         let mut driver = Driver::new(&linked());
         driver.start(1);
         let mut now_ms = 1;
-        for _ in 1..FAILURES {
-            assert!(driver.closed(now_ms).is_empty());
+        for failure in 1..FAILURES {
+            // Dit une seule fois dans le journal.
+            assert_eq!(driver.closed(now_ms).len(), usize::from(failure == 1));
             now_ms = driver.wake_ms().unwrap();
             driver.timer(now_ms);
         }
