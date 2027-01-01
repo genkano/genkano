@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use axum::extract::ws::Utf8Bytes;
 use genkano_automation::{Automation, AutomationId, Known, News, Origin, Pending, Place, Scene, SceneId, Surroundings};
 use genkano_extension::{ExtensionId, Translations};
-use genkano_link::{Network, Node, Panels, Progress, Reading, Update, settable};
+use genkano_link::{Maps, Mark, Network, Node, Panels, Progress, Reading, Update, settable};
 use genkano_model::{
     Command, CommandId, CommandStatus, Device, DeviceId, DeviceStates, Event, EventKind, Home, Plan, State, Theme,
 };
@@ -37,6 +37,7 @@ pub(crate) enum Source {
 /// Un message pour l'interface.
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
+#[expect(clippy::large_enum_variant, reason = "un message ne vit que le temps d'être écrit")]
 enum Message<'a> {
     /// Tout l'état, à la connexion et quand la liste des appareils change.
     Snapshot {
@@ -55,6 +56,8 @@ enum Message<'a> {
         cameras: &'a BTreeSet<DeviceId>,
         /// Les réglages décrits par les extensions, et leur valeur.
         controls: &'a Panels,
+        /// Les plans dessinés par les extensions, par appareil.
+        maps: &'a Maps,
         /// Le dernier appui sur les boutons de chaque appareil.
         actions: &'a BTreeMap<DeviceId, LastAction>,
         /// Absent si la maison n'utilise pas Zigbee.
@@ -108,6 +111,15 @@ enum Message<'a> {
         device: &'a DeviceId,
         control: &'a str,
         value: Option<&'a Reading>,
+    },
+    /// Tous les plans dessinés par les extensions.
+    Maps {
+        maps: &'a Maps,
+    },
+    /// Les repères d'un de ces plans ont bougé.
+    Marks {
+        device: &'a DeviceId,
+        marks: &'a [Mark],
     },
     Offline {
         offline: &'a BTreeSet<Source>,
@@ -247,6 +259,7 @@ pub(crate) struct World {
     unseen: Unseen,
     cameras: BTreeSet<DeviceId>,
     controls: Panels,
+    maps: Maps,
     actions: BTreeMap<DeviceId, LastAction>,
     /// D'où vient chaque appareil. Vide pour une maison simulée.
     sources: BTreeMap<DeviceId, Source>,
@@ -335,6 +348,7 @@ impl Hub {
             unseen: Unseen::default(),
             cameras: BTreeSet::new(),
             controls: Panels::new(),
+            maps: Maps::new(),
             actions: BTreeMap::new(),
             sources: BTreeMap::new(),
             network: None,
@@ -374,6 +388,7 @@ impl Hub {
             unseen: Unseen::default(),
             cameras: BTreeSet::new(),
             controls: Panels::new(),
+            maps: Maps::new(),
             actions: BTreeMap::new(),
             sources: BTreeMap::new(),
             network: zigbee.then(Default::default),
@@ -592,6 +607,28 @@ impl Hub {
                     return;
                 }
                 encode(&Message::Reading { device: &device, control: &control, value: value.as_ref() })
+            }
+            Update::Maps(maps) => {
+                let World { maps: all, sources, .. } = &mut *world;
+                let own = |device: &DeviceId| sources.get(device) == Some(source);
+                let before = all.clone();
+                all.retain(|device, _| !own(device));
+                all.extend(maps.into_iter().filter(|(device, _)| own(device)));
+                if *all == before {
+                    return;
+                }
+                encode(&Message::Maps { maps: all })
+            }
+            Update::Marks { device, marks } => {
+                let World { maps, sources, .. } = &mut *world;
+                if sources.get(&device) != Some(source) {
+                    return;
+                }
+                let Some(map) = maps.get_mut(&device) else { return };
+                if !map.place(marks) {
+                    return;
+                }
+                encode(&Message::Marks { device: &device, marks: map.marks() })
             }
             Update::Network(network) => match source {
                 Source::Zigbee => {
@@ -838,6 +875,7 @@ impl World {
             unseen: &self.unseen,
             cameras: &self.cameras,
             controls: &self.controls,
+            maps: &self.maps,
             actions: &self.actions,
             network: self.network.as_ref().map(NetworkView::from),
             matter: self.matter.as_ref().map(MatterView::from),
@@ -873,6 +911,7 @@ impl World {
         self.unavailable.retain(|id| self.home.device(id).is_some());
         self.cameras.retain(|id| self.home.device(id).is_some());
         self.controls.retain(|id, _| self.home.device(id).is_some());
+        self.maps.retain(|id, _| self.home.device(id).is_some());
         self.actions.retain(|id, _| self.home.device(id).is_some());
     }
 }
@@ -939,6 +978,37 @@ mod tests {
 
     fn json(message: &Utf8Bytes) -> Value {
         serde_json::from_str(message).unwrap()
+    }
+
+    #[tokio::test]
+    async fn drawn_maps_belong_to_their_source() {
+        use genkano_link::{Map, Point, Sign, Zone};
+
+        let (hub, _commands) = hub();
+        let source = Source::Extension("essai".to_owned().try_into().unwrap());
+        hub.apply(&source, Update::Devices(vec![lamp("essai:a", "Robot")]));
+        let (_, mut messages) = hub.subscribe();
+        let outline = vec![[(0, 0), (4, 0), (4, 4)].map(|(x, y)| Point { x, y }).to_vec()];
+        let map = Map::new(4, 4, vec![Zone { name: "Cuisine".into(), outline, control: None }]).unwrap();
+        let id = |text: &str| DeviceId::new(text).unwrap();
+        let maps = Maps::from([(id("essai:a"), map.clone()), (id("b"), map)]);
+        hub.apply(&source, Update::Maps(maps.clone()));
+        let told = json(&messages.try_recv().unwrap());
+        assert_eq!((&told["type"], told["maps"].as_object().unwrap().len()), (&json!("maps"), 1));
+        hub.apply(&source, Update::Maps(maps));
+
+        let mark = Mark { sign: Sign::Device, at: Point { x: 1, y: 2 }, heading: None };
+        let marks = || Update::Marks { device: id("essai:a"), marks: vec![mark] };
+        hub.apply(&Source::Zigbee, marks());
+        hub.apply(&source, marks());
+        hub.apply(&source, marks());
+        let wanted = json!([{"sign": "device", "at": [1, 2]}]);
+        assert_eq!(json(&messages.try_recv().unwrap()), json!({"type": "marks", "device": "essai:a", "marks": wanted}));
+        assert!(messages.try_recv().is_err());
+        assert_eq!(json(&hub.subscribe().0)["maps"]["essai:a"]["marks"], wanted);
+
+        hub.apply(&source, Update::Devices(Vec::new()));
+        assert_eq!(json(&hub.subscribe().0)["maps"], json!({}));
     }
 
     #[tokio::test]

@@ -1,0 +1,1365 @@
+/// Ce qu'une extension de Genkano peut voir et demander.
+///
+/// Elle ne fait que grandir : on y ajoute des fonctions, des interfaces et des cas,
+/// sans rien retirer ni renommer, et un champ ajouté à un `record` est un `option`.
+/// Une extension compilée pour une version plus ancienne continue ainsi de marcher.
+package genkano:extension@0.13.0;
+
+interface types {
+    /// Ce qu'un appareil sait faire ou mesurer.
+    enum capability {
+        power,
+        brightness,
+        color-temperature,
+        color,
+        cover-position,
+        target-temperature,
+        heating-mode,
+        lock,
+        /// Lancer la lecture et la mettre en pause.
+        playing,
+        volume,
+        /// Lancer un aspirateur, le mettre en pause et le renvoyer à sa base.
+        vacuum,
+        heating,
+        lock-jammed,
+        temperature,
+        humidity,
+        occupancy,
+        contact,
+        smoke,
+        carbon-monoxide,
+        water-leak,
+        illuminance,
+        consumption,
+        battery,
+    }
+
+    enum heating {
+        off,
+        /// Suit le programme de l'appareil.
+        auto,
+        /// Suit la consigne.
+        heat,
+    }
+
+    /// Ce que fait un aspirateur.
+    enum vacuum {
+        docked,
+        cleaning,
+        /// À l'arrêt, loin de sa base.
+        paused,
+        returning,
+        /// Attend de l'aide.
+        stuck,
+    }
+
+    enum vacuum-order {
+        /// Commence le ménage, ou le reprend après une pause.
+        clean,
+        pause,
+        dock,
+    }
+
+    /// Une couleur, sans sa luminosité.
+    record color {
+        /// En degrés, de 0 à 359 : 0 est rouge, 120 vert, 240 bleu.
+        hue: u16,
+        /// De 0, blanc, à 100, une couleur pure.
+        saturation: u8,
+    }
+
+    /// La valeur d'une capacité.
+    variant state {
+        power(bool),
+        /// De 0 à 100.
+        brightness(u8),
+        /// En mireds, de 153 (froid) à 500 (chaud).
+        color-temperature(u16),
+        color(color),
+        /// 0 est fermé, 100 est ouvert.
+        cover-position(u8),
+        /// En dixièmes de degré Celsius : 214 vaut 21,4 °C.
+        target-temperature(s16),
+        heating-mode(heating),
+        /// Vrai si la serrure est verrouillée.
+        lock(bool),
+        /// Faux en pause ou à l'arrêt.
+        playing(bool),
+        /// De 0 à 100.
+        volume(u8),
+        vacuum(vacuum),
+        /// Vrai si le radiateur chauffe en ce moment.
+        heating(bool),
+        lock-jammed(bool),
+        /// En dixièmes de degré Celsius.
+        temperature(s16),
+        /// De 0 à 100.
+        humidity(u8),
+        occupancy(bool),
+        /// Vrai si la porte ou la fenêtre est ouverte.
+        contact(bool),
+        smoke(bool),
+        carbon-monoxide(bool),
+        water-leak(bool),
+        /// En lux.
+        illuminance(u32),
+        /// En watts.
+        consumption(u16),
+        /// De 0 à 100.
+        battery(u8),
+    }
+
+    /// Un ordre pour un appareil, dans les mêmes unités que son état.
+    variant command {
+        set-power(bool),
+        set-brightness(u8),
+        set-color-temperature(u16),
+        set-color(color),
+        set-cover-position(u8),
+        set-target-temperature(s16),
+        set-heating-mode(heating),
+        /// Verrouille avec vrai, déverrouille avec faux.
+        set-lock(bool),
+        /// Lance la lecture avec vrai, la met en pause avec faux.
+        set-playing(bool),
+        set-volume(u8),
+        set-vacuum(vacuum-order),
+    }
+
+    /// Deux pièces peuvent porter le même nom, à deux étages.
+    record room {
+        id: string,
+        name: string,
+    }
+
+    record device {
+        id: string,
+        name: string,
+        /// Vide si l'appareil n'est pas placé sur le plan.
+        room: option<room>,
+        /// Seulement celles que l'extension peut lire ou commander.
+        capabilities: list<capability>,
+    }
+
+    record state-change {
+        device: string,
+        state: state,
+    }
+
+    record press {
+        device: string,
+        /// Le geste, tel que le bouton le nomme.
+        action: string,
+    }
+
+    record header {
+        name: string,
+        value: string,
+    }
+
+    /// La réponse d'un serveur, quel que soit son code.
+    record response {
+        status: u16,
+        /// Les noms sont en minuscules.
+        headers: list<header>,
+        body: list<u8>,
+    }
+
+    enum request-failure {
+        /// Le serveur est introuvable, a refusé, ou son certificat n'est pas valable.
+        unreachable,
+        too-slow,
+        /// La réponse dépasse 1 Mo.
+        too-big,
+    }
+
+    record answer {
+        /// Le numéro rendu par `fetch`.
+        request: u32,
+        response: result<response, request-failure>,
+    }
+
+    /// Un appui sur le bouton d'une carte.
+    record tap {
+        card: string,
+        button: string,
+    }
+
+    /// Une commande pour un appareil de l'extension.
+    record order {
+        /// À rendre avec `sent` ou `failed`.
+        id: u64,
+        device: string,
+        command: command,
+    }
+
+    record renaming {
+        address: string,
+        name: string,
+    }
+
+    record removal {
+        address: string,
+        /// L'oublier même s'il ne répond pas.
+        force: bool,
+    }
+
+    /// L'appareil de la maison qu'un appareil physique peut voir et commander
+    /// sous ce nom.
+    record linking {
+        address: string,
+        name: string,
+        /// Vide pour ne plus rien lui donner.
+        device: option<string>,
+    }
+
+    record pairing {
+        address: string,
+        /// Des lettres et des chiffres, sans espace : ne jamais l'écrire dans le journal.
+        /// Absent pour demander à l'appareil d'afficher un nouveau code.
+        code: option<string>,
+    }
+
+    /// Un changement du réseau demandé par un administrateur.
+    variant wish {
+        /// Accueillir de nouveaux appareils, ou ne plus en accueillir.
+        open(bool),
+        /// Ajouter un appareil avec son code d'association, qui l'ouvre à qui
+        /// le connaît : ne jamais l'écrire dans le journal.
+        add(string),
+        rename(renaming),
+        remove(removal),
+        link(linking),
+        /// Le code qu'affiche un appareil qui en attend un (`needs-code`).
+        pair(pairing),
+    }
+
+    record ask {
+        /// À rendre avec `answer`. Il ne resservira jamais.
+        id: u64,
+        wish: wish,
+    }
+
+    /// Un message du courtier MQTT.
+    record message {
+        topic: string,
+        payload: list<u8>,
+        /// Le courtier l'avait gardé : il peut être ancien.
+        retained: bool,
+    }
+
+    /// Un appareil ESPHome est joint, ou perdu.
+    record esphome-link {
+        /// Son adresse matérielle, comme `7c:9e:bd:00:11:22`.
+        board: string,
+        online: bool,
+    }
+
+    /// Un message de l'API native d'ESPHome.
+    record esphome-message {
+        board: string,
+        /// Le numéro du message dans `api.proto`.
+        kind: u32,
+        /// Son contenu, en protobuf.
+        payload: list<u8>,
+    }
+
+    /// Un appareil du réseau de la maison, ajouté pour cette extension par un
+    /// administrateur.
+    record peer {
+        /// Il ne change jamais, même si l'appareil change d'adresse.
+        id: string,
+        name: string,
+    }
+
+    /// Une connexion à un appareil.
+    record peer-line {
+        peer: string,
+        /// 0 désigne le port que l'appareil annonce, si la fiche le demande.
+        port: u16,
+    }
+
+    record peer-opened {
+        line: peer-line,
+        /// Le certificat de l'appareil, en DER. Il prouve que c'est le même
+        /// appareil qu'avant, si l'extension l'a gardé. Vide si l'appareil ne
+        /// le prouve pas.
+        certificate: list<u8>,
+    }
+
+    record peer-data {
+        line: peer-line,
+        /// Un bout de ce que l'appareil envoie, coupé n'importe où.
+        data: list<u8>,
+    }
+
+    /// Un réglage de l'écran, choisi par la personne qui le regarde.
+    record setting {
+        /// Des lettres minuscules, des chiffres et des tirets, sauf `zone`.
+        name: string,
+        /// 1 000 caractères au plus. Vide, il revient au départ.
+        value: string,
+    }
+
+    /// Quelqu'un regarde un écran de l'extension, ou y change un réglage. Rien
+    /// n'est gardé entre deux visites : tout ce qui a été choisi est ici.
+    record visit {
+        /// À rendre avec `answer`, en moins de 10 secondes.
+        id: u64,
+        screen: string,
+        /// Ils viennent de la personne : ils peuvent être vieux ou faux.
+        settings: list<setting>,
+        /// Son fuseau horaire, comme `America/Toronto`.
+        zone: string,
+        /// En secondes depuis l'époque Unix.
+        now-s: s64,
+    }
+
+    /// Un administrateur ouvre la maison sous un nom d'Internet.
+    record exposure {
+        /// À rendre avec `opened` ou `failed`, en moins d'une minute.
+        id: u64,
+        /// Le nom choisi, comme `maison.example.com`.
+        hostname: string,
+        /// Le jeton donné pour cette seule demande. Ni Genkano ni l'extension ne
+        /// le gardent : ne jamais l'écrire dans le journal.
+        token: string,
+        /// Le secret du nouveau tunnel, en base64. Genkano le garde : ne
+        /// jamais l'écrire dans le journal.
+        secret: string,
+    }
+
+    /// Une personne veut voir une caméra.
+    record viewing {
+        /// À répéter dans chaque réponse.
+        id: u64,
+        device: string,
+    }
+
+    /// Ce qu'une personne a écrit dans un champ de la fiche.
+    record entry {
+        id: string,
+        value: string,
+    }
+
+    /// Un administrateur relie le compte que la fiche demande avec `own`.
+    record sign-in {
+        /// À rendre avec chaque `step`.
+        id: u64,
+        /// Ils peuvent porter un mot de passe : ne jamais les écrire dans le journal.
+        fields: list<entry>,
+    }
+
+    /// La valeur d'un réglage décrit par l'extension.
+    variant control-value {
+        on(bool),
+        /// Sans virgule : 215 vaut 21,5 avec une décimale.
+        number(s32),
+        /// Un texte, ou la valeur d'un choix.
+        text(string),
+    }
+
+    /// Une personne change un réglage décrit par l'extension.
+    record adjustment {
+        /// À rendre avec `sent` ou `failed` de `controls`.
+        id: u64,
+        device: string,
+        control: string,
+        /// Vide pour un bouton.
+        value: option<control-value>,
+    }
+
+    record socket-data {
+        socket: u32,
+        /// Un bout de ce que le serveur envoie, coupé n'importe où.
+        data: list<u8>,
+    }
+
+    /// Un chemin possible entre la caméra et le navigateur.
+    record candidate {
+        candidate: string,
+        sdp-mid: option<string>,
+        sdp-line: option<u16>,
+    }
+
+    /// Ce que le navigateur et la caméra se disent pour se joindre (WebRTC).
+    variant signal {
+        /// Le navigateur dit ce qu'il sait recevoir, au format SDP.
+        offer(string),
+        /// La caméra accepte, au format SDP.
+        answer(string),
+        candidate(candidate),
+    }
+
+    record signaling {
+        viewing: u64,
+        signal: signal,
+    }
+
+    /// Ce qu'un appareil Bluetooth dit à tout le voisinage, sous le numéro d'un
+    /// fabricant.
+    record bluetooth-maker {
+        company: u16,
+        data: list<u8>,
+    }
+
+    record bluetooth-opened {
+        peer: string,
+        announced: list<bluetooth-maker>,
+    }
+
+    /// La suite de `read` ou de `write`.
+    record bluetooth-answer {
+        peer: string,
+        /// La valeur lue, ou rien de plus après une écriture. Vide après un échec.
+        value: option<list<u8>>,
+    }
+
+    variant event {
+        state-changed(state-change),
+        /// Un appui sur le bouton d'un appareil visible.
+        pressed(press),
+        /// Le réveil demandé avec `wake-in`.
+        timer,
+        /// La suite d'une demande faite avec `fetch`.
+        answered(answer),
+        tapped(tap),
+        /// Le courtier MQTT est joint, ou perdu. Les sujets sont à suivre de
+        /// nouveau à chaque fois.
+        broker(bool),
+        message(message),
+        /// Le serveur Matter est joint, ou perdu.
+        matter(bool),
+        /// Un message du serveur Matter, en JSON.
+        matter-message(string),
+        /// Tous les appareils ESPHome de la maison, au départ puis à chaque
+        /// ajout ou retrait. Aucun n'est encore joint au départ.
+        esphome-boards(list<string>),
+        esphome(esphome-link),
+        esphome-message(esphome-message),
+        /// Tous les appareils ajoutés pour l'extension, au départ puis à chaque
+        /// changement. Les connexions d'un appareil retiré sont fermées.
+        peers(list<peer>),
+        peer-opened(peer-opened),
+        /// La connexion n'a pas pu s'ouvrir, ou s'est coupée. Elle ne se rouvre
+        /// pas d'elle-même.
+        peer-closed(peer-line),
+        peer-data(peer-data),
+        ordered(order),
+        asked(ask),
+        visited(visit),
+        /// Une nouvelle pour le moteur d'automatisations, en JSON.
+        automation(string),
+        linking(sign-in),
+        /// La personne a renoncé, ou n'attend plus. Le compte d'avant reste.
+        linking-stopped(u64),
+        socket-opened(u32),
+        socket-data(socket-data),
+        /// La connexion n'a pas pu s'ouvrir, ou s'est coupée. Elle ne se rouvre
+        /// pas d'elle-même.
+        socket-closed(u32),
+        exposing(exposure),
+        /// Attend `live.ready` ou `live.failed`.
+        watched(viewing),
+        /// Le navigateur répond, après `live.ready`.
+        signaled(signaling),
+        /// La personne est partie : ce qui a été ouvert pour elle est à fermer.
+        unwatched(u64),
+        adjusted(adjustment),
+        bluetooth-opened(bluetooth-opened),
+        /// L'appareil n'a pas pu être joint, ou la connexion s'est coupée. Elle ne se
+        /// rouvre pas d'elle-même. L'évènement donne l'identifiant de l'appareil.
+        bluetooth-closed(string),
+        bluetooth-answered(bluetooth-answer),
+    }
+}
+
+/// Les appareils que l'extension apporte à la maison. Elle ne peut parler que
+/// des siens. Genkano suit lui-même chaque commande jusqu'à la valeur
+/// attendue, et la fait échouer si l'extension s'arrête.
+interface provider {
+    use types.{capability, heating, press, state, state-change};
+
+    /// Les limites d'un chauffage, en dixièmes de degré Celsius.
+    record thermostat {
+        min: s16,
+        max: s16,
+        /// L'écart entre deux consignes, au moins 1.
+        step: u16,
+        /// Vide sans choix de mode.
+        modes: list<heating>,
+    }
+
+    record offered {
+        /// Ne doit jamais changer : le plan et les automatisations le gardent.
+        id: string,
+        name: string,
+        capabilities: list<capability>,
+        thermostat: option<thermostat>,
+        /// Les gestes de ses boutons.
+        actions: list<string>,
+    }
+
+    record availability {
+        device: string,
+        online: bool,
+    }
+
+    variant report {
+        /// À donner même si la valeur est connue : elle confirme une commande.
+        state(state-change),
+        pressed(press),
+        available(availability),
+    }
+
+    enum progress {
+        joining,
+        /// L'appareil affiche un code. Un administrateur le donne avec `pair`.
+        needs-code,
+        ready,
+        failed,
+        unsupported,
+    }
+
+    record health {
+        silent: bool,
+        /// En millisecondes depuis l'époque Unix.
+        last-heard-ms: option<u64>,
+        battery: option<u8>,
+        weak-battery: bool,
+        weak-link: bool,
+    }
+
+    /// Un nom que l'appareil physique appelle, comme `light.salon` pour un écran
+    /// prévu pour Home Assistant, et l'appareil de la maison qui y répond.
+    record call {
+        name: string,
+        /// Vide tant qu'un administrateur n'a rien choisi.
+        device: option<string>,
+    }
+
+    /// Un appareil physique, qui donne un ou plusieurs appareils.
+    record node {
+        address: string,
+        name: string,
+        /// La marque et le modèle.
+        product: option<string>,
+        progress: progress,
+        devices: list<string>,
+        health: health,
+        /// 200 au plus.
+        calls: list<call>,
+    }
+
+    record network {
+        /// De nouveaux appareils peuvent entrer jusqu'à ce moment, en
+        /// millisecondes depuis l'époque Unix.
+        open-until-ms: option<u64>,
+        /// La présence des appareils est contrôlée.
+        availability: bool,
+        /// Un appareil tout neuf peut être ajouté par Bluetooth.
+        bluetooth: bool,
+        nodes: list<node>,
+    }
+
+    enum refusal {
+        /// L'extension n'a pas le droit d'apporter des appareils.
+        not-allowed,
+        /// Un identifiant sert deux fois ou est vide, un nombre est hors des bornes.
+        invalid,
+        /// Plus de 2 000 appareils, ou un texte de plus de 200 caractères.
+        too-many,
+    }
+
+    /// Pourquoi une demande n'a pas abouti.
+    enum failure {
+        offline,
+        unknown-node,
+        invalid-name,
+        name-taken,
+        invalid-code,
+        /// Aucun appareil de la maison ne porte cet identifiant.
+        unknown-device,
+        refused,
+        no-answer,
+    }
+
+    /// Remplace la liste des appareils. Après un refus, la précédente reste.
+    offer: func(devices: list<offered>) -> result<_, refusal>;
+    /// Dit si les appareils peuvent être joints.
+    reachable: func(online: bool);
+    /// Ce qu'ils annoncent. Une valeur impossible est ignorée.
+    tell: func(reports: list<report>);
+    /// Décrit le réseau. Genkano ne montre que ceux de Zigbee, de Matter,
+    /// d'ESPHome et des extensions qui ont la permission `local`. L'adresse d'un
+    /// appareil est alors l'identifiant de `peer`.
+    describe: func(network: network) -> result<_, refusal>;
+    /// La commande est partie, et l'appareil devrait annoncer cette valeur.
+    sent: func(order: u64, expected: state);
+    /// La commande n'est pas partie, ou l'appareil l'a refusée.
+    failed: func(order: u64, reason: string);
+    answer: func(ask: u64, outcome: result<_, failure>);
+}
+
+/// Les réglages propres aux appareils de l'extension, que Genkano ne connaît pas :
+/// une puissance d'aspiration, un programme, un bouton. L'extension les décrit, et
+/// Genkano les montre sur la fiche de l'appareil. Ce que `capability` sait dire, comme
+/// l'allumage, se dit avec `provider` : les automatisations s'en servent.
+interface controls {
+    use types.{control-value};
+
+    record choice {
+        value: string,
+        label: string,
+        /// Ce qui va se passer, si la personne doit d'abord l'accepter. Seulement pour
+        /// un geste de `actions`.
+        confirm: option<string>,
+    }
+
+    record range {
+        min: s32,
+        /// Un nombre entier de pas après `min`.
+        max: s32,
+        step: u32,
+        /// Les chiffres après la virgule, 3 au plus.
+        decimals: u8,
+        /// Écrite après le nombre, comme « min ».
+        unit: option<string>,
+    }
+
+    variant shape {
+        switch,
+        /// 50 au plus.
+        choice(list<choice>),
+        number(range),
+        button,
+        /// Une information, sans rien à changer.
+        text,
+        /// Un texte à écrire, avec le nombre de caractères permis, 200 au plus.
+        entry(u16),
+        /// Un élément d'une liste et ce qu'on peut en faire, 4 gestes au plus. Sa
+        /// valeur le décrit, et `adjusted` donne le geste choisi.
+        actions(list<choice>),
+    }
+
+    record control {
+        /// Unique dans l'appareil, 60 caractères au plus. Il ne doit pas changer.
+        id: string,
+        /// En français, 60 caractères au plus.
+        name: string,
+        shape: shape,
+        /// Ce qui va se passer, si la personne doit d'abord l'accepter. À écrire pour
+        /// tout ce qui ouvre, efface ou ne se défait pas.
+        confirm: option<string>,
+        /// L'onglet où le montrer, dans une fenêtre à part. Les onglets suivent l'ordre
+        /// des réglages. Sans lui, il reste avec les commandes de l'appareil.
+        group: option<string>,
+    }
+
+    record panel {
+        device: string,
+        /// Dans l'ordre où les montrer, 120 au plus.
+        controls: list<control>,
+    }
+
+    record reading {
+        device: string,
+        control: string,
+        /// Vide si elle n'est pas connue.
+        value: option<control-value>,
+    }
+
+    enum refusal {
+        /// L'extension n'a pas le droit d'apporter des appareils.
+        not-allowed,
+        /// Un réglage est mal décrit, ou un identifiant sert deux fois.
+        invalid,
+        too-many,
+    }
+
+    /// Remplace tous les réglages, à dire après `provider.offer`. Un appareil inconnu
+    /// est ignoré. Après un refus, les précédents restent.
+    offer: func(panels: list<panel>) -> result<_, refusal>;
+    /// Ce que les appareils annoncent. Une valeur impossible est ignorée. À donner
+    /// même si elle est connue : elle confirme un changement.
+    tell: func(readings: list<reading>);
+    /// Le changement est parti, moins de 10 secondes après `adjusted`. Une des valeurs
+    /// de `expected` le confirme, et elle peut différer de celle demandée. Sans aucune,
+    /// l'appareil l'a déjà accepté. Il échoue après `within-s` secondes, 10 par défaut
+    /// et 600 au plus.
+    sent: func(adjustment: u64, expected: list<control-value>, within-s: option<u32>);
+    /// Le changement n'est pas parti, ou l'appareil l'a refusé.
+    failed: func(adjustment: u64, reason: string);
+}
+
+/// Le courtier MQTT de la maison, limité aux sujets acceptés. Genkano garde
+/// la connexion et le mot de passe.
+interface mqtt {
+    enum refusal {
+        /// Ce sujet n'est pas dans les permissions acceptées.
+        not-allowed,
+        /// Le courtier n'est pas joint.
+        offline,
+        /// Le sujet est mal écrit.
+        invalid,
+        /// Trop de messages en une minute, ou un message de plus de 64 Ko.
+        too-many,
+    }
+
+    /// Suit un sujet, où `+` remplace un niveau et `#` tous les suivants. Ses
+    /// messages arrivent dans l'évènement `message`.
+    subscribe: func(filter: string) -> result<_, refusal>;
+    publish: func(topic: string, payload: list<u8>) -> result<_, refusal>;
+}
+
+/// Le serveur Matter de la maison, matterjs-server. Genkano garde la
+/// connexion, et la rétablit.
+interface matter {
+    enum refusal {
+        /// La permission n'a pas été acceptée.
+        not-allowed,
+        /// Le serveur n'est pas joint.
+        offline,
+        /// Trop de messages en une minute, ou un message de plus de 64 Ko.
+        too-many,
+    }
+
+    /// Envoie un message JSON. La réponse arrive dans l'évènement `matter-message`.
+    send: func(message: string) -> result<_, refusal>;
+}
+
+/// Les appareils ESPHome de la maison. Genkano garde leurs adresses et leurs
+/// clés, chiffre la connexion, la rétablit et répond aux messages qui la gardent
+/// ouverte.
+interface esphome {
+    enum refusal {
+        /// La permission n'a pas été acceptée.
+        not-allowed,
+        /// Cet appareil n'est pas joint.
+        offline,
+        /// Trop de messages en une minute, ou un message de plus de 32 Ko.
+        too-many,
+    }
+
+    /// Envoie un message de l'API native. Les réponses arrivent dans
+    /// l'évènement `esphome-message`.
+    send: func(board: string, kind: u32, payload: list<u8>) -> result<_, refusal>;
+}
+
+/// Les appareils du réseau de la maison, avec la permission `local`. Un
+/// administrateur les ajoute un par un. Genkano garde leurs adresses, et ouvre
+/// des connexions vers les seuls ports acceptés, chiffrées (TLS) sauf ceux que la
+/// fiche range dans `clear`, et celui que l'appareil annonce. Il ne vérifie pas qui répond : ces appareils signent
+/// eux-mêmes leur certificat.
+interface peers {
+    use types.{peer-line};
+
+    enum refusal {
+        /// La permission n'a pas été acceptée, ou pas pour ce port.
+        not-allowed,
+        /// Cet appareil n'est pas ou plus ajouté.
+        unknown,
+        /// La connexion n'est pas ouverte.
+        offline,
+        /// Trop de messages en une minute, ou un message de plus de 64 Ko.
+        too-many,
+    }
+
+    /// Ouvre une connexion, et ferme celle qui existait. L'évènement
+    /// `peer-opened` ou `peer-closed` suit.
+    open: func(line: peer-line) -> result<_, refusal>;
+    send: func(line: peer-line, data: list<u8>) -> result<_, refusal>;
+    /// Ferme une connexion. Aucun évènement ne suit.
+    close: func(line: peer-line);
+    /// Réveille un appareil en veille, si la fiche le demande. `hardware` est
+    /// l'adresse matérielle de sa carte réseau, en 6 octets. Rien ne dit s'il a
+    /// entendu.
+    wake: func(peer: string, hardware: list<u8>) -> result<_, refusal>;
+    /// Le certificat que l'extension montre aux appareils, en DER. Genkano garde
+    /// sa clé. Vide si la fiche n'en demande pas.
+    identity: func() -> list<u8>;
+}
+
+/// Les appareils Bluetooth de la maison, avec la permission `bluetooth`. Un
+/// administrateur les ajoute un par un, et l'évènement `peers` en donne la liste.
+/// Genkano les joint par un appareil ESPHome de la maison qui sert de relais, et
+/// seulement s'ils s'annoncent sous un des fabricants de la fiche.
+interface bluetooth {
+    enum refusal {
+        /// La permission n'a pas été acceptée.
+        not-allowed,
+        /// Cet appareil n'est pas ou plus ajouté.
+        unknown,
+        /// La connexion n'est pas ouverte.
+        offline,
+        /// La réponse à la demande d'avant n'est pas encore arrivée.
+        busy,
+        /// Trop de demandes en une minute, ou plus de 512 octets.
+        too-many,
+    }
+
+    /// Joint un appareil, et ferme la connexion qui existait. L'évènement
+    /// `bluetooth-opened` ou `bluetooth-closed` suit, en moins d'une minute.
+    open: func(peer: string) -> result<_, refusal>;
+    /// Ferme une connexion. Aucun évènement ne suit.
+    close: func(peer: string);
+    /// Lit une valeur. `characteristic` est son identifiant complet, comme
+    /// `00002a00-0000-1000-8000-00805f9b34fb`. La réponse arrive dans l'évènement
+    /// `bluetooth-answered`.
+    read: func(peer: string, characteristic: string) -> result<_, refusal>;
+    /// Écrit une valeur. L'évènement `bluetooth-answered` suit.
+    write: func(peer: string, characteristic: string, data: list<u8>) -> result<_, refusal>;
+}
+
+/// L'accès à la maison depuis Internet, avec la permission `tunnel`. L'extension
+/// prépare le tunnel chez Cloudflare. Genkano lance lui-même le programme qui le
+/// tient, ne l'ouvre que sur sa propre interface, et demande un second facteur à
+/// qui passe par là.
+interface tunnel {
+    record route {
+        /// Le compte Cloudflare, 32 chiffres hexadécimaux.
+        account: string,
+        /// Le tunnel, un UUID.
+        tunnel: string,
+    }
+
+    enum failure {
+        /// Le jeton est faux, ou n'a pas tous les droits.
+        denied,
+        /// Le domaine n'est pas dans ce compte.
+        unknown-domain,
+        /// Le nom a plus d'un niveau sous le domaine : il n'aurait pas de certificat.
+        too-deep,
+        /// Ce nom mène déjà ailleurs.
+        name-taken,
+        /// Cloudflare ne répond pas.
+        unreachable,
+        /// Cloudflare a refusé.
+        refused,
+    }
+
+    /// Le tunnel existe et le nom y mène.
+    opened: func(exposure: u64, route: route);
+    failed: func(exposure: u64, reason: failure);
+}
+
+/// Les caméras que l'extension montre en direct, avec la permission `live`. Elle porte
+/// l'offre du navigateur à la caméra et rapporte la réponse, à la façon de son service,
+/// par exemple sur une connexion de `network.connect`. L'image va ensuite de la caméra
+/// au navigateur par WebRTC, sans passer par l'extension ni par Genkano, et n'est
+/// gardée nulle part.
+interface live {
+    use types.{signal};
+
+    /// Un serveur STUN ou TURN, qui aide deux machines à se joindre.
+    record ice-server {
+        url: string,
+        /// Vide sans nom ni mot de passe.
+        username: string,
+        credential: string,
+    }
+
+    enum refusal {
+        /// La permission n'a pas été acceptée.
+        not-allowed,
+        /// Trop d'appareils.
+        too-many,
+    }
+
+    /// Ceux de ses appareils qui sont des caméras. Un appareil inconnu est ignoré.
+    offer: func(cameras: list<string>) -> result<_, refusal>;
+    /// La caméra attend l'offre du navigateur.
+    ready: func(viewing: u64, servers: list<ice-server>);
+    /// Ce que dit la caméra. Une offre est ignorée : seul le navigateur en fait.
+    tell: func(viewing: u64, signal: signal);
+    /// La caméra ne se montrera pas. La raison est lue par la personne, en français.
+    failed: func(viewing: u64, reason: string);
+}
+
+/// Les automatisations de la maison, avec la permission `automation`. Genkano
+/// garde les définitions, les scènes, le lieu, la présence et ce qui est en
+/// cours. L'extension les exécute. Une seule le fait à la fois.
+///
+/// Les messages sont en JSON, décrits par `News` et `Wish` dans
+/// `crates/automation/src/pilot.rs`. Le premier après chaque départ, `home`,
+/// contient toute la maison, et les suivants ce qui change ensuite, sans trou.
+interface automation {
+    enum refusal {
+        /// La permission n'a pas été acceptée.
+        not-allowed,
+        /// Le message est illisible.
+        invalid,
+        /// Trop de messages en une minute, ou un message de plus de 4 Mo.
+        too-many,
+    }
+
+    /// Envoie une commande, garde ce qui est en cours, ou répond à une demande.
+    tell: func(message: string) -> result<_, refusal>;
+    /// Comme `wake-in`, en millisecondes. Sans la permission, il ne fait rien.
+    wake-in-ms: func(milliseconds: u32);
+}
+
+/// Le passé des mesures : température, humidité et consommation. Il demande la
+/// permission `history`, et celle de lire la valeur.
+interface history {
+    use types.{capability};
+
+    record point {
+        /// Le début de la tranche, en secondes depuis l'époque Unix.
+        at-s: s64,
+        /// Dans les mêmes unités que l'état de l'appareil.
+        low: s64,
+        mean: s64,
+        high: s64,
+    }
+
+    record used {
+        device: string,
+        /// Une valeur par durée demandée.
+        joules: list<s64>,
+    }
+
+    enum refusal {
+        /// La permission n'a pas été acceptée, ou l'appareil est caché.
+        not-allowed,
+        /// Cette valeur n'a pas de passé, les dates ne se suivent pas, ou il y
+        /// a plus de 1 000 tranches ou de 60 durées.
+        invalid,
+        /// Le passé n'a pas pu être lu.
+        unavailable,
+    }
+
+    /// Une mesure, par tranches de `step-s` secondes, 300 au moins. Une tranche
+    /// sans mesure est absente. Au-delà d'un mois, il reste une valeur par
+    /// heure, et rien après deux ans.
+    measures: func(device: string, capability: capability, start-s: s64, end-s: s64, step-s: u32)
+        -> result<list<point>, refusal>;
+    /// L'énergie de chaque appareil entre deux dates qui se suivent. Elle est
+    /// rangée par heure. Un appareil retiré garde la sienne.
+    energy: func(edges: list<s64>) -> result<list<used>, refusal>;
+}
+
+/// L'heure de la maison ou d'une personne. Un fuseau inconnu ne donne rien.
+interface clock {
+    record moment {
+        year: s16,
+        month: u8,
+        day: u8,
+        /// De 1, lundi, à 7, dimanche.
+        weekday: u8,
+        hour: u8,
+        minute: u8,
+    }
+
+    local: func(at-s: s64, zone: string) -> option<moment>;
+    /// Le début d'un jour. Un mois ou un jour hors des bornes déborde : le jour
+    /// 0 est le dernier du mois d'avant, et le mois 13 est janvier suivant.
+    day-start: func(year: s16, month: s32, day: s32, zone: string) -> option<s64>;
+}
+
+/// Les écrans annoncés par la fiche. L'extension les décrit, et Genkano les
+/// dessine avec ses composants.
+interface screens {
+    use types.{capability, setting};
+
+    /// La nature d'un nombre, qui choisit son unité.
+    enum unit {
+        /// En dixièmes de degré Celsius.
+        temperature,
+        /// De 0 à 100.
+        humidity,
+        /// En watts.
+        power,
+        /// En joules, montrés en wattheures.
+        energy,
+    }
+
+    record one {
+        value: string,
+        label: string,
+        /// Le titre au-dessus de ses voisins. Seule une liste le montre.
+        group: option<string>,
+    }
+
+    /// Un choix parmi plusieurs. Il change un réglage, puis l'écran est redemandé.
+    record choice {
+        /// Lu à voix haute, et écrit sur une liste sans valeur.
+        label: string,
+        setting: string,
+        value: option<string>,
+        options: list<one>,
+        /// D'autres réglages à changer avec lui.
+        also: list<setting>,
+    }
+
+    /// Un titre entre deux flèches. Une flèche sans réglage est éteinte.
+    record steps {
+        title: string,
+        previous-label: string,
+        previous: option<list<setting>>,
+        next-label: string,
+        next: option<list<setting>>,
+    }
+
+    record removal {
+        label: string,
+        settings: list<setting>,
+    }
+
+    variant control {
+        /// Tous les choix sont visibles, 8 au plus.
+        segments(choice),
+        /// Une liste qui s'ouvre.
+        menu(choice),
+        steps(steps),
+        /// Une croix.
+        remove(removal),
+    }
+
+    /// Un grand nombre et ce qu'il faut en penser.
+    record figure {
+        value: string,
+        detail: string,
+    }
+
+    record bar {
+        /// Lu avec la valeur, comme « De 8 h à 9 h ».
+        name: string,
+        /// Écrit dessous, s'il y a la place.
+        mark: option<string>,
+        value: s64,
+    }
+
+    record bars {
+        label: string,
+        unit: unit,
+        /// 60 au plus, aucune sous zéro.
+        bars: list<bar>,
+    }
+
+    record share {
+        name: string,
+        detail: option<string>,
+        value: s64,
+    }
+
+    /// Du plus grand au plus petit, avec la part de chacun.
+    record ranking {
+        unit: unit,
+        shares: list<share>,
+    }
+
+    record point {
+        at-s: s64,
+        low: s64,
+        mean: s64,
+        high: s64,
+    }
+
+    /// Les courbes de même unité partagent leur échelle et le moment montré.
+    record curve {
+        label: string,
+        unit: unit,
+        start-s: s64,
+        end-s: s64,
+        /// Un écart plus grand entre deux points est montré comme un trou.
+        step-s: u32,
+        /// 1 000 au plus, dans l'ordre.
+        points: list<point>,
+    }
+
+    variant content {
+        text(string),
+        figure(figure),
+        bars(bars),
+        ranking(ranking),
+        curve(curve),
+    }
+
+    record section {
+        title: option<string>,
+        /// Lu à voix haute si le titre manque.
+        label: string,
+        controls: list<control>,
+        contents: list<content>,
+    }
+
+    enum arrangement {
+        /// La première section est large, les autres sont à côté.
+        aside,
+        /// Deux colonnes égales.
+        grid,
+    }
+
+    /// La valeur actuelle de toute la maison, tenue à jour par Genkano.
+    record live-total {
+        label: string,
+        /// Seulement la consommation pour l'instant.
+        capability: capability,
+    }
+
+    record page {
+        /// Une ligne sous le titre.
+        text: option<string>,
+        now: option<live-total>,
+        controls: list<control>,
+        arrangement: arrangement,
+        sections: list<section>,
+        /// Une ligne à la fin.
+        note: option<string>,
+        /// Les réglages à garder tels quels jusqu'à la prochaine demande.
+        settings: list<setting>,
+    }
+
+    enum refusal {
+        /// Un nom de réglage, un choix ou un nombre n'est pas valide.
+        invalid,
+        /// Un nom est vide.
+        empty,
+        /// Un texte dépasse 200 caractères, ou un réglage 1 000.
+        too-long,
+        /// Trop de sections, de contrôles, de choix ou de points.
+        too-many,
+        /// Personne n'attend plus cette réponse.
+        gone,
+    }
+
+    /// Répond à une visite. Après un refus, la personne voit une erreur.
+    answer: func(visit: u64, page: page) -> result<_, refusal>;
+}
+
+/// Ce que l'extension montre à toute la maison. Genkano dessine les cartes,
+/// et écrit toujours le nom de l'extension dessus.
+interface cards {
+    record line {
+        label: string,
+        value: string,
+        /// Mérite un regard.
+        important: bool,
+    }
+
+    record button {
+        /// Des lettres minuscules, des chiffres et des tirets.
+        id: string,
+        label: string,
+    }
+
+    record card {
+        /// Comme celui d'un bouton. Un tableau de bord le garde : il ne doit pas changer.
+        id: string,
+        title: string,
+        lines: list<line>,
+        buttons: list<button>,
+    }
+
+    enum refusal {
+        /// Un identifiant est mal écrit, ou sert deux fois.
+        invalid-id,
+        /// Un titre, un nom de ligne ou un bouton est vide.
+        empty,
+        /// Un titre dépasse 60 caractères, une valeur 100, un autre texte 40.
+        too-long,
+        /// Plus de 6 cartes, ou une carte a plus de 8 lignes ou de 3 boutons.
+        too-many,
+    }
+
+    /// Remplace toutes les cartes de l'extension. Après un refus, les
+    /// précédentes restent. Elles disparaissent quand l'extension s'arrête.
+    show: func(cards: list<card>) -> result<_, refusal>;
+}
+
+/// La maison, limitée à ce qu'un administrateur a accepté.
+interface home {
+    use types.{device, state, command};
+
+    enum refusal {
+        /// L'appareil n'existe pas, ou l'extension n'a pas le droit de le voir.
+        unknown-device,
+        /// L'extension n'a pas le droit de commander cela.
+        not-allowed,
+        /// L'appareil ne sait pas le faire.
+        unsupported,
+        /// La valeur est hors des bornes.
+        invalid-value,
+        /// Trop de commandes en une minute.
+        too-many,
+        /// La maison ne peut pas prendre la commande pour l'instant.
+        busy,
+    }
+
+    /// L'endroit de la maison, à une dizaine de kilomètres près.
+    record coordinates {
+        latitude: f64,
+        longitude: f64,
+    }
+
+    devices: func() -> list<device>;
+    /// Vide si l'endroit n'est pas réglé, ou si l'extension n'a pas le droit de le connaître.
+    place: func() -> option<coordinates>;
+    /// Les dernières valeurs connues, vides pour un appareil que l'extension ne voit pas.
+    states: func(device: string) -> list<state>;
+    /// Demande une commande. Le changement d'état suit s'il a lieu.
+    send: func(device: string, command: command) -> result<_, refusal>;
+}
+
+/// Le réseau, limité aux adresses qu'un administrateur a acceptées.
+interface network {
+    use types.{header};
+
+    enum method {
+        get,
+        post,
+        put,
+        patch,
+        delete,
+    }
+
+    record request {
+        method: method,
+        url: string,
+        headers: list<header>,
+        body: list<u8>,
+    }
+
+    enum refusal {
+        /// Cette adresse n'est pas dans les permissions acceptées.
+        not-allowed,
+        /// L'adresse ou un en-tête est mal écrit ou réservé.
+        invalid,
+        /// Trop de demandes en cours, ou en une minute.
+        too-many,
+        /// La demande dépasse 64 Ko.
+        too-big,
+    }
+
+    /// Commence une demande et rend son numéro. La réponse arrive plus tard,
+    /// dans l'évènement `answered`. Une redirection n'est pas suivie. Genkano ajoute
+    /// le jeton du compte relié aux demandes vers les adresses `api` de la fiche, et
+    /// les refuse (`not-allowed`) sans compte relié.
+    fetch: func(request: request) -> result<u32, refusal>;
+
+    /// Ouvre une connexion qui reste ouverte (WebSocket), vers le serveur `stream` du
+    /// compte, un de ceux de `live`, ou un de leurs sous-domaines, 8 au plus. L'adresse
+    /// commence par `https://`, comme pour `fetch`. Ce qui suit arrive dans `answered`, toujours
+    /// avec ce numéro : le statut 101 quand elle est ouverte, le statut 200 pour
+    /// chaque message, puis un échec quand elle est fermée. Elle ne se rouvre pas
+    /// d'elle-même.
+    connect: func(url: string, headers: list<header>) -> result<u32, refusal>;
+    /// Envoie un message sur une connexion ouverte. `invalid` si elle ne l'est plus.
+    send: func(connection: u32, message: string) -> result<_, refusal>;
+    /// Ferme une connexion. Aucun évènement ne suit.
+    close: func(connection: u32);
+}
+
+/// Des octets vers un serveur d'Internet, pour un service qui parle autre chose que
+/// HTTP. Genkano chiffre toujours la connexion (TLS) et vérifie le serveur.
+interface sockets {
+    /// Ce que l'extension montre au serveur qui demande à la reconnaître.
+    record identity {
+        /// Le certificat puis ceux qui le signent, en DER.
+        certificates: list<list<u8>>,
+        /// Sa clé, en DER.
+        key: list<u8>,
+    }
+
+    enum refusal {
+        /// Ce serveur n'est pas dans les permissions acceptées, sous la forme
+        /// `tls://nom:port`.
+        not-allowed,
+        /// Un certificat ou une clé est illisible, ou la connexion n'est pas ouverte.
+        invalid,
+        /// Trop de connexions ou de messages en une minute, ou un message de plus
+        /// de 64 Ko.
+        too-many,
+    }
+
+    /// Ouvre une connexion et rend son numéro, 2 au plus. `socket-opened` ou
+    /// `socket-closed` suit. `authorities` s'ajoute aux autorités publiques, pour un
+    /// service qui signe lui-même ses serveurs : des certificats en DER.
+    open: func(host: string, port: u16, identity: option<identity>, authorities: list<list<u8>>)
+        -> result<u32, refusal>;
+    send: func(socket: u32, data: list<u8>) -> result<_, refusal>;
+    /// Ferme une connexion. Aucun évènement ne suit.
+    close: func(socket: u32);
+}
+
+/// Le compte en ligne que la fiche demande avec `account`. L'extension redémarre
+/// chaque fois qu'un administrateur le relie ou l'oublie.
+///
+/// Genkano garde les jetons, sauf avec `own` : l'extension mène alors la connexion
+/// elle-même, et garde ce qu'il faut avec `save`. Genkano efface cette mémoire quand
+/// le compte est oublié.
+interface account {
+    enum standing {
+        /// Personne n'a encore relié de compte.
+        missing,
+        linked,
+        /// Le service n'en veut plus : il est à relier de nouveau.
+        expired,
+    }
+
+    variant stage {
+        /// Un code QR à balayer, qui porte ce texte.
+        scan(string),
+        /// Le compte est relié. À dire après `save`.
+        done,
+        /// Pourquoi il ne l'est pas, à montrer à la personne.
+        failed(string),
+    }
+
+    state: func() -> standing;
+    /// La suite de `linking`. La première est attendue en moins de 30 secondes, la
+    /// dernière en moins de 15 minutes. Sans `own`, elle ne fait rien.
+    step: func(sign-in: u64, stage: stage);
+    /// Le service ne veut plus du compte : une personne doit le relier. Sans `own`,
+    /// elle ne fait rien.
+    expired: func();
+}
+
+interface host {
+    enum level {
+        info,
+        warning,
+        error,
+    }
+
+    /// Écrit dans le journal de Genkano. Un long texte est coupé.
+    log: func(level: level, message: string);
+    /// Demande un évènement `timer` dans ce délai. Le dernier demandé remplace le précédent.
+    wake-in: func(seconds: u32);
+    /// Ce que `save` a gardé, vide la première fois.
+    saved: func() -> list<u8>;
+    /// Remplace la mémoire de l'extension, qui survit à ses redémarrages et à
+    /// ses mises à jour. Rend faux au-delà de 64 Ko. Une coupure de courant
+    /// peut perdre les dernières secondes.
+    save: func(data: list<u8>) -> bool;
+}
+
+world extension {
+    use types.{event};
+
+    import account;
+    import automation;
+    import bluetooth;
+    import cards;
+    import clock;
+    import controls;
+    import esphome;
+    import history;
+    import home;
+    import host;
+    import live;
+    import matter;
+    import mqtt;
+    import network;
+    import peers;
+    import provider;
+    import screens;
+    import sockets;
+    import tunnel;
+
+    /// Prépare l'extension. Une erreur la relance plus tard.
+    export start: func() -> result<_, string>;
+    export handle: func(event: event);
+}

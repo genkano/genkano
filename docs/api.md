@@ -53,6 +53,8 @@ Hors de la maison, seule une session ouverte avec un code est reconnue. Une dema
 | `cameras` | Les appareils à voir en direct |
 | `controls` | Les réglages que les extensions décrivent, par appareil : `id`, `name`, `kind` (`switch`, `choice`, `number`, `button` ou `text`), `value`, et parfois `confirm`, ce qu'il faut accepter avant |
 | `reading` | La nouvelle valeur d'un de ces réglages : `device`, `control` et `value` |
+| `maps` | Les plans que les extensions dessinent, par appareil : `width` et `height` en centimètres, `zones` (`name`, `outline`, et parfois `control`, le réglage qui choisit la pièce) et `marks` |
+| `marks` | Les nouveaux repères d'un de ces plans : `device` et `marks`, chacun avec `sign` (`device` ou `base`), `at` et parfois `heading`, en degrés depuis le haut |
 | `network`, `matter`, `esphome`, `linked`, `offline` | L'état des réseaux et des programmes qui relient les appareils |
 | `theme`, `cards`, `screens`, `automated` | L'apparence, les extensions, et si les automatisations sont exécutées |
 | `phrases` | Un nombre qui change avec les traductions apportées par les extensions, à relire avec `GET phrases/{langue}` |

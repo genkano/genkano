@@ -39,6 +39,12 @@ async fn an_extension_brings_settings_genkano_does_not_know() {
         }
     };
 
+    // Elle dessine un plan, et y pose le robot.
+    let drawn = |home: &Value| home["maps"]["robot:1"].clone();
+    let snapshot = wait_for(&mut open(&url, &cookie).await.unwrap(), |message| message["type"] == "snapshot").await;
+    assert_eq!(drawn(&snapshot)["zones"][0]["outline"], json!([[[0, 0], [200, 0], [200, 300], [0, 300]]]));
+    assert_eq!(drawn(&snapshot)["marks"], json!([{"sign": "device", "at": [100, 150], "heading": 90}]));
+
     // Elle apporte aussi ses textes dans d'autres langues.
     let snapshot = wait_for(&mut open(&url, &cookie).await.unwrap(), |message| message["type"] == "snapshot").await;
     assert!(snapshot["phrases"].as_u64().unwrap() > 0);
@@ -47,6 +53,8 @@ async fn an_extension_brings_settings_genkano_does_not_know() {
 
     let asked = json!({"device": "robot:1", "control": "suction", "value": "max"});
     socket.send(Message::text(asked.to_string())).await.unwrap();
+    let moved = wait_for(&mut socket, |message| message["type"] == "marks").await;
+    assert_eq!((&moved["device"], &moved["marks"][0]["at"]), (&json!("robot:1"), &json!([300, 150])));
     let told = wait_for(&mut socket, |message| message["type"] == "reading").await;
     assert_eq!(told, json!({"type": "reading", "device": "robot:1", "control": "suction", "value": "max"}));
     let status = |answer: &Value| answer["event"]["data"]["status"].clone();

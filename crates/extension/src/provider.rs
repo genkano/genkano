@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use genkano_link::{
-    Adjustments, Call, Choice, Closed, Commands, Control, Health, Network, Node, Panels, Range, Reading, Request,
-    RequestError, Shape, Update,
+    Adjustments, Call, Choice, Closed, Commands, Control, Health, Map, Maps, Mark, Network, Node, Panels, Point, Range,
+    Reading, Request, RequestError, Shape, Sign, Update, Zone,
 };
 use genkano_model::{
     Celsius, Command, CommandId, Device, DeviceId, DeviceStates, Event, EventKind, Percent, State, Thermostat,
@@ -17,7 +17,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::time::timeout;
 
 use crate::House;
-use crate::runtime::bindings::genkano::extension::{controls, live, provider, types};
+use crate::runtime::bindings::genkano::extension::{controls, live, maps, provider, types};
 use crate::supervisor::Incoming;
 
 const MAX_DEVICES: usize = 2_000;
@@ -27,6 +27,8 @@ const MAX_CALLS: usize = 200;
 const MAX_TEXT: usize = 200;
 /// Les réglages décrits d'un appareil.
 const MAX_CONTROLS: usize = 120;
+/// Un plan est lourd : chaque écran les reçoit tous.
+const MAX_MAPS: usize = 20;
 /// Plus d'étapes attendues ne serviraient à rien.
 const MAX_EXPECTED: usize = 50;
 /// Le temps laissé à l'extension pour envoyer une commande.
@@ -63,6 +65,7 @@ struct Known {
     /// Les réglages que l'extension décrit, et leurs changements en cours.
     panels: Panels,
     adjustments: Adjustments,
+    maps: Maps,
     asks: BTreeMap<u64, oneshot::Sender<Result<(), RequestError>>>,
     last_ask: u64,
 }
@@ -194,6 +197,7 @@ impl Provider {
         known.states.retain(|id, _| devices.contains_key(id));
         known.available.retain(|id, _| devices.contains_key(id));
         known.panels.retain(|id, _| devices.contains_key(id));
+        known.maps.retain(|id, _| devices.contains_key(id));
         known.devices = devices;
         self.house.update(Update::Devices(known.devices.values().cloned().collect()));
         Ok(())
@@ -280,6 +284,46 @@ impl Provider {
         let mut known = self.known();
         let events = known.adjustments.fail(CommandId(id), reason, now_ms());
         self.announce(Events(events));
+    }
+
+    /// Les plans que l'extension dessine. Un appareil inconnu est ignoré.
+    pub(crate) fn draw(&self, offered: Vec<maps::Plan>) -> Result<(), maps::Refusal> {
+        use maps::Refusal;
+        if offered.len() > MAX_MAPS {
+            return Err(Refusal::TooMany);
+        }
+        let mut drawn = Maps::new();
+        for maps::Plan { device, width, height, zones } in offered {
+            let device = self.id(&device).ok_or(Refusal::Invalid)?;
+            let map = Map::new(width, height, zones.into_iter().map(zone).collect()).map_err(|_| Refusal::Invalid)?;
+            if drawn.insert(device, map).is_some() {
+                return Err(Refusal::Invalid);
+            }
+        }
+        let mut known = self.known();
+        if known.retired {
+            return Ok(());
+        }
+        drawn.retain(|device, _| known.devices.contains_key(device));
+        for (device, map) in &mut drawn {
+            if let Some(before) = known.maps.get(device) {
+                map.place(before.marks().to_vec());
+            }
+        }
+        known.maps = drawn;
+        self.house.update(Update::Maps(known.maps.clone()));
+        Ok(())
+    }
+
+    /// Pose les repères sur le plan d'un appareil.
+    pub(crate) fn place(&self, device: &str, marks: Vec<maps::Mark>) {
+        let Some(device) = self.id(device) else { return };
+        let mut known = self.known();
+        let Some(map) = known.maps.get_mut(&device) else { return };
+        if map.place(marks.into_iter().map(mark).collect()) {
+            let marks = map.marks().to_vec();
+            self.house.update(Update::Marks { device, marks });
+        }
     }
 
     /// Le nom que l'extension donne à l'un de ses appareils.
@@ -402,6 +446,23 @@ impl Provider {
             let _ = asker.send(result.map_err(Into::into));
         }
     }
+}
+
+fn point(maps::Point { x, y }: maps::Point) -> Point {
+    Point { x, y }
+}
+
+fn zone(maps::Zone { name, outline, control }: maps::Zone) -> Zone {
+    let outline = outline.into_iter().map(|ring| ring.into_iter().map(point).collect()).collect();
+    Zone { name, outline, control }
+}
+
+fn mark(maps::Mark { sign, at, heading }: maps::Mark) -> Mark {
+    let sign = match sign {
+        maps::Sign::Device => Sign::Device,
+        maps::Sign::Base => Sign::Base,
+    };
+    Mark { sign, at: point(at), heading }
 }
 
 fn control(offered: controls::Control) -> Result<Control, controls::Refusal> {
@@ -847,6 +908,40 @@ mod tests {
             assert!(provider.arrange(wrong).is_err());
         }
         assert!(house.read().is_empty());
+    }
+
+    #[test]
+    fn a_drawn_map_is_checked_and_keeps_its_marks() {
+        let (house, courier, _events) = trial();
+        let provider = &courier.provider;
+        provider.offer(vec![lamp("a")]).unwrap();
+        house.read();
+        let point = |x, y| maps::Point { x, y };
+        let plan = |device: &str| {
+            let outline = vec![vec![point(0, 0), point(9, 0), point(9, 9)]];
+            let zones = vec![maps::Zone { name: "Cuisine".into(), outline, control: None }];
+            maps::Plan { device: device.into(), width: 10, height: 10, zones }
+        };
+        let mark = |x| maps::Mark { sign: maps::Sign::Device, at: point(x, 5), heading: None };
+
+        assert_eq!(provider.draw(vec![plan("a"), plan("a")]), Err(maps::Refusal::Invalid));
+        assert_eq!(provider.draw(vec![maps::Plan { width: 5, ..plan("a") }]), Err(maps::Refusal::Invalid));
+        assert_eq!(provider.draw(vec![plan("a"); MAX_MAPS + 1]), Err(maps::Refusal::TooMany));
+        provider.place("a", vec![mark(3)]);
+        assert!(house.read().is_empty());
+
+        provider.draw(vec![plan("a"), plan("inconnu")]).unwrap();
+        let drawn = house.read();
+        let [Update::Maps(all)] = &drawn[..] else { panic!("{drawn:?}") };
+        assert_eq!(all.len(), 1);
+        provider.place("a", vec![mark(3), mark(11)]);
+        provider.place("a", vec![mark(3)]);
+        let moved = house.read();
+        assert!(matches!(&moved[..], [Update::Marks { marks, .. }] if marks.len() == 1), "{moved:?}");
+
+        provider.draw(vec![plan("a")]).unwrap();
+        let again = house.read();
+        assert!(matches!(&again[..], [Update::Maps(all)] if all.values().all(|map| map.marks().len() == 1)));
     }
 
     #[tokio::test]

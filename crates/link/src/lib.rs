@@ -7,6 +7,7 @@ mod code;
 mod commands;
 mod controls;
 pub mod local;
+mod maps;
 pub mod mqtt;
 mod network;
 mod node;
@@ -19,6 +20,7 @@ pub use code::{Code, ShownCode};
 pub use commands::Commands;
 pub use controls::{Adjustments, Choice, Control, InvalidControl, Panels, Range, Reading, Shape, Unsettable, settable};
 use genkano_model::{Device, DeviceId, Event};
+pub use maps::{InvalidMap, Map, Maps, Mark, Point, Sign, Zone};
 pub use network::{Network, Request};
 pub use node::{Call, Health, Node, Progress};
 
@@ -41,6 +43,15 @@ pub enum Update {
         control: String,
         /// Absente si elle n'est plus connue.
         value: Option<Reading>,
+    },
+    /// Les plans que l'extension dessine, après chaque liste.
+    Maps(Maps),
+    /// Les repères d'un de ces plans ont bougé.
+    Marks {
+        /// L'appareil du plan.
+        device: DeviceId,
+        /// Tous ses repères.
+        marks: Vec<Mark>,
     },
     /// Le réseau, à la connexion puis à chaque changement.
     Network(Network),

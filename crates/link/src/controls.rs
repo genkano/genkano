@@ -7,8 +7,8 @@ use genkano_model::{CommandId, CommandStatus, DeviceId, Event, EventKind};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-const MAX_ID: usize = 60;
-const MAX_NAME: usize = 60;
+pub(crate) const MAX_ID: usize = 60;
+pub(crate) const MAX_NAME: usize = 60;
 const MAX_TEXT: usize = 200;
 const MAX_UNIT: usize = 12;
 const MAX_CHOICES: usize = 50;
@@ -229,7 +229,7 @@ impl Control {
     }
 }
 
-fn is_text(text: &str, most: usize) -> bool {
+pub(crate) fn is_text(text: &str, most: usize) -> bool {
     !text.trim().is_empty() && text.chars().count() <= most && !text.contains(char::is_control)
 }
 

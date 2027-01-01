@@ -3,7 +3,7 @@
   "name": "Robot",
   "version": "0.1.0",
   "description": "Un aspirateur imaginaire, avec des réglages qu'elle décrit.",
-  "needs": "0.12",
+  "needs": "0.14",
   "permissions": {
     "provide": true
   },

@@ -1,6 +1,7 @@
 //! Un aspirateur imaginaire. Ses réglages ne sont connus que de l'extension.
 
 use genkano_kit::controls::{self, Choice, Control, Panel, Range, Reading, Shape};
+use genkano_kit::maps::{self, Mark, Plan, Point, Sign, Zone};
 use genkano_kit::provider::{self, Availability, Offered, Report};
 use genkano_kit::{Adjustment, ControlValue, Event, Extension, extension};
 
@@ -27,6 +28,7 @@ impl Extension for Robot {
         tell("edges", ControlValue::On(false));
         tell("water", ControlValue::Number(15));
         tell("dust", ControlValue::Text("Presque plein".into()));
+        draw().map_err(|refusal| format!("{refusal:?}"))?;
         Ok(Self)
     }
 
@@ -43,11 +45,30 @@ impl Extension for Robot {
             ("reset", None) => controls::failed(id, "le robot est coincé"),
             (_, Some(value)) => {
                 controls::sent(id, std::slice::from_ref(&value), None);
+                // Il avance à chaque réglage.
+                maps::place(ROBOT, &[seen(300)]);
                 tell(&control, value);
             }
             (_, None) => controls::failed(id, "réglage inconnu"),
         }
     }
+}
+
+/// Deux pièces, dont une se choisit, et le robot dans la première.
+fn draw() -> Result<(), maps::Refusal> {
+    let room = |name: &str, left, control: Option<&str>| {
+        let corners = [(left, 0), (left + 200, 0), (left + 200, 300), (left, 300)];
+        let outline = vec![corners.map(|(x, y)| Point { x, y }).to_vec()];
+        Zone { name: name.into(), outline, control: control.map(Into::into) }
+    };
+    let zones = vec![room("Cuisine", 0, Some("edges")), room("Entrée", 200, None)];
+    maps::offer(&[Plan { device: ROBOT.into(), width: 400, height: 300, zones }])?;
+    maps::place(ROBOT, &[seen(100)]);
+    Ok(())
+}
+
+fn seen(x: u32) -> Mark {
+    Mark { sign: Sign::Device, at: Point { x, y: 150 }, heading: Some(90) }
 }
 
 fn tell(control: &str, value: ControlValue) {

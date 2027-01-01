@@ -30,6 +30,7 @@ function lampHome(): LiveHome {
 		concealed: {},
 		cameras: [],
 		controls: {},
+		maps: {},
 		actions: {},
 		network: null,
 		matter: null,
@@ -168,6 +169,7 @@ describe('état en direct', () => {
 			concealed: {},
 			cameras: [],
 			controls: {},
+			maps: {},
 			network: null,
 			matter: null,
 			esphome: null,
@@ -206,6 +208,17 @@ describe('état en direct', () => {
 		expect(live.home.devices[0].controls).toEqual([{ ...control, value: true }]);
 		apply(live, { type: 'controls', controls: {} });
 		expect(live.home.devices[0].controls).toBeUndefined();
+	});
+	it('dessine le plan d’un appareil et déplace ses repères', () => {
+		const live = emptyHome();
+		live.home.devices = [{ id: 'a', name: 'A', placement: null, capabilities: [] }];
+		const map = { width: 4, height: 4, zones: [], marks: [] };
+		apply(live, { type: 'maps', maps: { a: map } });
+		apply(live, { type: 'marks', device: 'a', marks: [{ sign: 'device', at: [1, 2] }] });
+		apply(live, { type: 'marks', device: 'absent', marks: [] });
+		expect(live.home.devices[0].map?.marks).toEqual([{ sign: 'device', at: [1, 2] }]);
+		apply(live, { type: 'maps', maps: {} });
+		expect(live.home.devices[0].map).toBeUndefined();
 	});
 
 	it('marque les caméras', () => {
