@@ -192,6 +192,21 @@ async fn fake_matter(listener: TcpListener, nodes: Vec<Value>) {
     }
 }
 
+/// Ouvre un nouvel écran quand la maison connaît l'état de ce nombre d'appareils.
+async fn settled(url: &str, cookie: &str, expected: usize) -> Socket {
+    let end = Instant::now() + Duration::from_secs(20);
+    loop {
+        let mut screen = open(url, cookie).await.unwrap();
+        let home = wait_for(&mut screen, |message| message["type"] == "snapshot").await;
+        let known = home["states"].as_object().map_or(0, |states| states.len());
+        if known == expected {
+            return screen;
+        }
+        assert!(Instant::now() < end, "{known} appareils ont un état");
+        sleep(Duration::from_millis(100)).await;
+    }
+}
+
 #[tokio::test]
 #[ignore = "demande la cible wasm32-wasip2"]
 async fn a_large_matter_home_fits_in_the_extension() {
@@ -216,6 +231,10 @@ async fn a_large_matter_home_fits_in_the_extension() {
     println!("600 appareils en {:?}, {:.1} Mo", started.elapsed(), server.memory_mb());
     let devices = home["home"]["devices"].as_array().unwrap();
     let lamp = devices.iter().rfind(|device| device["name"] == "Lampe").unwrap()["id"].as_str().unwrap();
+    // Leurs états suivent d'un coup : un écran en retard reçoit alors la maison entière
+    // à la place des messages perdus, parfois sans la confirmation d'une commande.
+    // Les cent télécommandes n'ont pas d'état.
+    let mut screen = settled(&url, &cookie, 500).await;
     run(&mut screen, lamp, "set_power", json!(true)).await;
 
     // Arrêtée, l'extension emmène ses appareils et son réseau.
