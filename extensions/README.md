@@ -165,6 +165,29 @@ Avec la permission `provide`, une extension relie des appareils que Genkano ne c
 - `provider::tell` annonce une valeur, un geste ou la présence d'un appareil.
 - `Event::Ordered` apporte une commande. Répondre par `provider::sent` avec la valeur attendue, ou par `provider::failed`, dans les 10 secondes. Genkano attend ensuite cette valeur, et fait échouer la commande si elle n'arrive pas ou si l'extension tombe.
 
+### Décrire ses propres réglages
+
+Un appareil a souvent des réglages que Genkano ne connaît pas, comme une puissance d'aspiration ou un programme. L'extension les décrit, Genkano les montre sur la fiche de l'appareil, sans nouvelle version :
+
+```rust
+let choice = |value: &str, label: &str| Choice { value: value.into(), label: label.into() };
+let suction = Control {
+    id: "suction".into(),
+    name: "Aspiration".into(),
+    shape: Shape::Choice(vec![choice("quiet", "Douce"), choice("max", "Forte")]),
+    confirm: None,
+};
+controls::offer(&[Panel { device: "1".into(), controls: vec![suction] }])
+```
+
+- `controls::offer` vient après `provider::offer`, et remplace tous les réglages. Un appareil en a 40 au plus.
+- `Shape` vaut `Switch`, `Choice` (50 choix au plus), `Number` (des bornes, un pas, des décimales et une unité), `Button`, ou `Text` pour une information.
+- `confirm` dit ce qui va se passer. L'écrire pour tout ce qui ouvre, efface ou ne se défait pas : la personne doit alors l'accepter.
+- `controls::tell` annonce une valeur, même déjà connue.
+- `Event::Adjusted` apporte un changement. Répondre dans les 10 secondes par `controls::failed`, ou par `controls::sent` avec les valeurs qui le confirment. Elles peuvent différer de celle demandée, et l'attente peut durer 10 minutes. Sans valeur à attendre, le changement est confirmé aussitôt.
+
+Les automatisations n'utilisent pas ces réglages. L'allumage, la température ou le volume se disent donc avec `provider`. La fiche demande `"needs": "0.12"`. `crates/extension/tests/robot` est un exemple complet.
+
 Avec la permission `mqtt`, l'extension parle au courtier de la maison sans en connaître le mot de passe. `Event::Broker(true)` annonce qu'il est joint : c'est le moment d'appeler `mqtt::subscribe`, à chaque fois. Les messages arrivent dans `Event::Message`.
 
 Avec la permission `matter`, elle parle au serveur Matter en JSON, sans en connaître l'adresse. `Event::Matter(true)` annonce qu'il est joint, ses messages arrivent dans `Event::MatterMessage`, et `matter::send` lui en envoie. Un message reçu fait 8 Mo au plus : lire celui d'une grande maison appareil par appareil, comme `crates/matter`, pour tenir dans les 32 Mo.

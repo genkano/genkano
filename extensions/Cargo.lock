@@ -414,6 +414,7 @@ version = "0.6.0"
 dependencies = [
  "genkano-model",
  "serde",
+ "thiserror",
 ]
 
 [[package]]

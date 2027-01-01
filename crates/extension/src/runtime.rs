@@ -31,8 +31,8 @@ use crate::stream::Streams;
 use crate::tunnel::{Exposing, Exposings};
 use crate::{Account, Address, Card, CardId, Grant, LinkedAccount, Manifest};
 use bindings::genkano::extension::{
-    account, automation, cards, clock, esphome, history, home, host, live, matter, mqtt, network, peers, provider,
-    screens, sockets as socket, tunnel, types,
+    account, automation, cards, clock, controls, esphome, history, home, host, live, matter, mqtt, network, peers,
+    provider, screens, sockets as socket, tunnel, types,
 };
 
 pub(crate) mod bindings {
@@ -823,6 +823,26 @@ impl provider::Host for Guest {
 
     fn answer(&mut self, ask: u64, result: Result<(), provider::Failure>) {
         self.provider.answer(ask, result);
+    }
+}
+
+impl controls::Host for Guest {
+    fn offer(&mut self, panels: Vec<controls::Panel>) -> Result<(), controls::Refusal> {
+        self.provider().map_err(|_| controls::Refusal::NotAllowed)?.arrange(panels)
+    }
+
+    fn tell(&mut self, readings: Vec<controls::Reading>) {
+        if let Ok(provider) = self.provider() {
+            provider.read(readings);
+        }
+    }
+
+    fn sent(&mut self, adjustment: u64, expected: Vec<types::ControlValue>, within_s: Option<u32>) {
+        self.provider.adjusting(adjustment, expected, within_s);
+    }
+
+    fn failed(&mut self, adjustment: u64, reason: String) {
+        self.provider.unadjusted(adjustment, &shortened(&reason));
     }
 }
 

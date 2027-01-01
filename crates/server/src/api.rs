@@ -15,7 +15,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{any, delete, get, post, put};
 use axum::{Extension as Known, Router};
 use genkano_extension::{CardId, ExposureError, ExtensionId, LinkError, MAX_PROGRAM, Settings, at_home};
-use genkano_link::{Code, Request, RequestError};
+use genkano_link::{Code, Reading, Request, RequestError};
 use genkano_model::{Capability, Command, DeviceId, Plan};
 use qrcodegen::{QrCode, QrCodeEcc};
 use serde::de::DeserializeOwned;
@@ -60,6 +60,16 @@ struct DeviceCommand {
     device: DeviceId,
     #[serde(flatten)]
     command: Command,
+}
+
+/// Un réglage décrit par une extension, changé dans l'interface.
+#[derive(Deserialize)]
+struct Adjusted {
+    device: DeviceId,
+    control: String,
+    /// Absente pour un bouton.
+    #[serde(default)]
+    value: Option<Reading>,
 }
 
 /// Un plan dessiné dans l'interface.
@@ -1669,6 +1679,9 @@ pub(crate) async fn send(socket: &mut WebSocket, message: Message) -> Result<(),
 }
 
 async fn handle(hub: &Hub, text: &str) -> Result<(), Utf8Bytes> {
+    if let Ok(Adjusted { device, control, value }) = serde_json::from_str(text) {
+        return hub.adjust(device, control, value).await.map_err(|reason| rejected(&reason));
+    }
     let DeviceCommand { device, command } =
         serde_json::from_str(text).map_err(|error| rejected(&format!("commande illisible : {error}")))?;
     hub.command(device, command, None).await.map_err(|reason| rejected(&reason))

@@ -49,6 +49,8 @@ Hors de la maison, seule une session ouverte avec un code est reconnue. Une dema
 | `event` | Dans `event` : `state_changed`, `action_triggered`, `availability_changed` ou `command_updated`, avec l'appareil et `data` |
 | `snapshot` | Toute la maison de nouveau, quand la liste des appareils ou le plan change, ou après un retard |
 | `cameras` | Les appareils à voir en direct |
+| `controls` | Les réglages que les extensions décrivent, par appareil : `id`, `name`, `kind` (`switch`, `choice`, `number`, `button` ou `text`), `value`, et parfois `confirm`, ce qu'il faut accepter avant |
+| `reading` | La nouvelle valeur d'un de ces réglages : `device`, `control` et `value` |
 | `network`, `matter`, `esphome`, `linked`, `offline` | L'état des réseaux et des programmes qui relient les appareils |
 | `theme`, `cards`, `screens`, `automated` | L'apparence, les extensions, et si les automatisations sont exécutées |
 | `rejected` | Une commande refusée, avec sa raison |
@@ -69,6 +71,12 @@ Une commande s'envoie sur la même connexion :
 | `set_target_temperature` | En dixièmes de degré, entre les limites de l'appareil |
 | `set_heating_mode` | `off`, `auto` ou `heat` |
 | `set_lock` | `true` verrouille |
+
+Un réglage décrit par une extension se change avec son identifiant, sans `command`. Un nombre s'écrit sans virgule, d'après `decimals` : 15 vaut 1,5 avec une décimale. Un bouton n'a pas de valeur :
+
+```json
+{"device": "robot:1", "control": "suction", "value": "max"}
+```
 
 Son avancement revient dans `command_updated` : `requested`, `sent`, puis `confirmed` ou `failed` avec une raison.
 

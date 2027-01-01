@@ -45,9 +45,10 @@ pub mod bindings {
 pub use wit_bindgen;
 
 pub use bindings::genkano::extension::types::{
-    Answer, Ask, Capability, Color, Command, Device, Entry, EsphomeLink, EsphomeMessage, Event, Exposure, Header,
-    Heating, Linking, Message, Order, Pairing, Peer, PeerData, PeerLine, PeerOpened, Press, Removal, Renaming,
-    RequestFailure, Response, Room, Setting, SignIn, SocketData, State, StateChange, Tap, Viewing, Visit, Wish,
+    Adjustment, Answer, Ask, Capability, Color, Command, ControlValue, Device, Entry, EsphomeLink, EsphomeMessage,
+    Event, Exposure, Header, Heating, Linking, Message, Order, Pairing, Peer, PeerData, PeerLine, PeerOpened, Press,
+    Removal, Renaming, RequestFailure, Response, Room, Setting, SignIn, SocketData, State, StateChange, Tap, Viewing,
+    Visit, Wish,
 };
 
 /// Le chemin que `convert.rs` attend, ici comme dans l'hôte.
@@ -117,6 +118,14 @@ pub mod provider {
     pub use crate::bindings::genkano::extension::provider::{
         Availability, Call, Failure, Health, Network, Node, Offered, Progress, Refusal, Report, Thermostat, answer,
         describe, failed, offer, reachable, sent, tell,
+    };
+}
+
+/// Les réglages propres à ses appareils, que l'extension décrit et que Genkano montre.
+/// Un changement arrive dans [`Event::Adjusted`](crate::Event::Adjusted).
+pub mod controls {
+    pub use crate::bindings::genkano::extension::controls::{
+        Choice, Control, Panel, Range, Reading, Refusal, Shape, failed, offer, sent, tell,
     };
 }
 

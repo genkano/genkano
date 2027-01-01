@@ -288,6 +288,8 @@ const PHRASES: Record<string, string> = {
 	'le service donne une adresse de caméra inattendue':
 		'the service gives an unexpected camera address',
 	'trop de caméras sont regardées en même temps': 'too many cameras are being watched at once',
+	"cet appareil n'a pas ce réglage": 'this device does not have this setting',
+	"ce réglage n'accepte pas cette valeur": 'this setting does not accept this value',
 	"Cet appareil n'est pas une caméra.": 'This device is not a camera.',
 
 	'elle a planté': 'it crashed',

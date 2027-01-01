@@ -1,0 +1,10 @@
+{
+  "id": "robot",
+  "name": "Robot",
+  "version": "0.1.0",
+  "description": "Un aspirateur imaginaire, avec des réglages qu'elle décrit.",
+  "needs": "0.12",
+  "permissions": {
+    "provide": true
+  }
+}

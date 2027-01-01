@@ -6,6 +6,7 @@
 	import { controlIcon, glanceOf, isActive } from '#lib/room.ts';
 	import { Setting } from '#lib/setting.svelte.ts';
 	import Camera from './Camera.svelte';
+	import DeviceControl from './DeviceControl.svelte';
 	import Icon from './Icon.svelte';
 	import LightButton from './LightButton.svelte';
 	import Stepper from './Stepper.svelte';
@@ -75,6 +76,16 @@
 				/>
 			{/if}
 		</div>
+	{/if}
+	{#if device.controls}
+		<details>
+			<summary aria-label="{t('Réglages')}, {device.name}">{t('Réglages')}</summary>
+			<div class="controls">
+				{#each device.controls as control (control.id)}
+					<DeviceControl {device} {control} {connection} {disabled} />
+				{/each}
+			</div>
+		</details>
 	{/if}
 	{#if details.length > 0}
 		<ul>
@@ -174,6 +185,18 @@
 		font-weight: var(--strong);
 		font-variant-numeric: tabular-nums;
 		line-height: 1.1;
+	}
+
+	summary {
+		min-height: var(--touch);
+		align-content: center;
+		font-weight: var(--strong);
+		cursor: pointer;
+	}
+
+	.controls {
+		display: grid;
+		gap: var(--space-4);
 	}
 
 	ul {

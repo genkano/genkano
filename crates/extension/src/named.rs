@@ -20,8 +20,8 @@ use wasmtime::{Engine, Error, Result, Store, bail, format_err};
 use crate::catalog::{PACKAGE, readable};
 use crate::runtime::Guest;
 use crate::runtime::bindings::genkano::extension::{
-    account, automation, cards, clock, esphome, history, home, host, live, matter, mqtt, network, peers, provider,
-    screens, sockets, tunnel, types,
+    account, automation, cards, clock, controls, esphome, history, home, host, live, matter, mqtt, network, peers,
+    provider, screens, sockets, tunnel, types,
 };
 
 /// Ce que l'hôte copie au plus pour un seul appel : une valeur nommée prend bien
@@ -65,6 +65,12 @@ fn find(interface: &str, function: &str) -> Option<Call> {
         ("clock", "day-start") => {
             now(|guest, (year, month, day, zone)| clock::Host::day_start(guest, year, month, day, zone))
         }
+        ("controls", "offer") => now(|guest, (panels,)| controls::Host::offer(guest, panels)),
+        ("controls", "tell") => now(|guest, (readings,)| controls::Host::tell(guest, readings)),
+        ("controls", "sent") => {
+            now(|guest, (adjustment, expected, within_s)| controls::Host::sent(guest, adjustment, expected, within_s))
+        }
+        ("controls", "failed") => now(|guest, (adjustment, reason)| controls::Host::failed(guest, adjustment, reason)),
         ("esphome", "send") => now(|guest, (board, kind, payload)| esphome::Host::send(guest, board, kind, payload)),
         ("history", "measures") => Call::Later(|guest, given| {
             Box::pin(async move {

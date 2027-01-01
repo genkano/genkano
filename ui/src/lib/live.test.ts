@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gesture, lastPress, describe as text } from './format';
+import { gesture, lastPress, readingText, describe as text } from './format';
 import { apply, emptyHome, isOn, membersOf, numberOf, reachable, type LiveHome } from './live';
 import { ORIGINAL } from './theme';
 import type { CommandStatus, HomeEvent, State } from './model';
@@ -18,6 +18,7 @@ function lampHome(): LiveHome {
 		states: { a: [{ capability: 'power', value: false }] },
 		unavailable: [],
 		cameras: [],
+		controls: {},
 		actions: {},
 		network: null,
 		matter: null,
@@ -141,6 +142,7 @@ describe('état en direct', () => {
 			type: 'snapshot',
 			...lampHome(),
 			cameras: [],
+			controls: {},
 			network: null,
 			matter: null,
 			esphome: null,
@@ -160,6 +162,24 @@ describe('état en direct', () => {
 		const data = { capability: 'water_leak', value: true } as const;
 		send(live, { at_ms: 0, device: 'a', event: 'state_changed', data });
 		expect(live.states.a).toEqual([data]);
+	});
+
+	it('écrit un nombre réglé par une extension avec ses décimales et son unité', () => {
+		const range = { min: 0, max: 30, step: 5, decimals: 1, unit: 'L/h' };
+		const control = { id: 'eau', name: 'Eau', kind: 'number' as const, value: 15, ...range };
+		expect(readingText(control, 15)).toBe('1,5\u00a0L/h');
+		expect(readingText({ ...control, decimals: 0, unit: null }, 15)).toBe('15');
+	});
+
+	it('attache à chaque appareil les réglages que son extension décrit', () => {
+		const live = lampHome();
+		const control = { id: 'turbo', name: 'Turbo', kind: 'switch' as const, value: null };
+		apply(live, { type: 'controls', controls: { a: [control] } });
+		apply(live, { type: 'reading', device: 'a', control: 'turbo', value: true });
+		apply(live, { type: 'reading', device: 'a', control: 'absent', value: true });
+		expect(live.home.devices[0].controls).toEqual([{ ...control, value: true }]);
+		apply(live, { type: 'controls', controls: {} });
+		expect(live.home.devices[0].controls).toBeUndefined();
 	});
 
 	it('marque les caméras', () => {

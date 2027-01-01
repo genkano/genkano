@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use axum::extract::ws::Utf8Bytes;
 use genkano_automation::{Automation, AutomationId, Known, News, Origin, Pending, Place, Scene, SceneId, Surroundings};
 use genkano_extension::ExtensionId;
-use genkano_link::{Network, Node, Progress, Update};
+use genkano_link::{Network, Node, Panels, Progress, Reading, Update, settable};
 use genkano_model::{
     Command, CommandId, CommandStatus, Device, DeviceId, DeviceStates, Event, EventKind, Home, Plan, State, Theme,
 };
@@ -50,6 +50,8 @@ enum Message<'a> {
         unavailable: &'a BTreeSet<DeviceId>,
         /// Les appareils à voir en direct.
         cameras: &'a BTreeSet<DeviceId>,
+        /// Les réglages décrits par les extensions, et leur valeur.
+        controls: &'a Panels,
         /// Le dernier appui sur les boutons de chaque appareil.
         actions: &'a BTreeMap<DeviceId, LastAction>,
         /// Absent si la maison n'utilise pas Zigbee.
@@ -83,6 +85,16 @@ enum Message<'a> {
     /// Toutes les caméras de la maison.
     Cameras {
         cameras: &'a BTreeSet<DeviceId>,
+    },
+    /// Tous les réglages décrits par les extensions.
+    Controls {
+        controls: &'a Panels,
+    },
+    /// La valeur d'un de ces réglages.
+    Reading {
+        device: &'a DeviceId,
+        control: &'a str,
+        value: Option<&'a Reading>,
     },
     Offline {
         offline: &'a BTreeSet<Source>,
@@ -193,6 +205,7 @@ pub(crate) struct World {
     states: BTreeMap<DeviceId, DeviceStates>,
     unavailable: BTreeSet<DeviceId>,
     cameras: BTreeSet<DeviceId>,
+    controls: Panels,
     actions: BTreeMap<DeviceId, LastAction>,
     /// D'où vient chaque appareil. Vide pour une maison simulée.
     sources: BTreeMap<DeviceId, Source>,
@@ -268,6 +281,7 @@ impl Hub {
             states,
             unavailable: BTreeSet::new(),
             cameras: BTreeSet::new(),
+            controls: Panels::new(),
             actions: BTreeMap::new(),
             sources: BTreeMap::new(),
             network: None,
@@ -304,6 +318,7 @@ impl Hub {
             states: BTreeMap::new(),
             unavailable: BTreeSet::new(),
             cameras: BTreeSet::new(),
+            controls: Panels::new(),
             actions: BTreeMap::new(),
             sources: BTreeMap::new(),
             network: zigbee.then(Default::default),
@@ -445,6 +460,28 @@ impl Hub {
                     return;
                 }
                 encode(&Message::Cameras { cameras: all })
+            }
+            Update::Controls(controls) => {
+                let World { controls: all, sources, .. } = &mut *world;
+                let own = |device: &DeviceId| sources.get(device) == Some(source);
+                let before = all.clone();
+                all.retain(|device, _| !own(device));
+                all.extend(controls.into_iter().filter(|(device, _)| own(device)));
+                if *all == before {
+                    return;
+                }
+                encode(&Message::Controls { controls: all })
+            }
+            Update::Reading { device, control, value } => {
+                let World { controls, sources, .. } = &mut *world;
+                if sources.get(&device) != Some(source) {
+                    return;
+                }
+                let known = controls.get_mut(&device).and_then(|all| all.iter_mut().find(|one| one.id() == control));
+                if !known.is_some_and(|known| known.report(value.clone())) {
+                    return;
+                }
+                encode(&Message::Reading { device: &device, control: &control, value: value.as_ref() })
             }
             Update::Network(network) => match source {
                 Source::Zigbee => {
@@ -591,6 +628,21 @@ impl Hub {
         if sent { Ok(()) } else { Err("le serveur s'arrête".into()) }
     }
 
+    /// Transmet le changement d'un réglage décrit par une extension, ou explique le refus.
+    pub(crate) async fn adjust(&self, device: DeviceId, control: String, value: Option<Reading>) -> Result<(), String> {
+        let source = {
+            let world = self.world();
+            settable(&world.controls, &device, &control, value.as_ref()).map_err(|error| error.to_string())?;
+            world.sources.get(&device).cloned()
+        };
+        let courier = source.and_then(|source| self.extensions.courier(&source));
+        let sent = match (&self.links, courier) {
+            (Links::Real(next), Some(courier)) => courier.adjust(following(next), device, control, value).await.is_ok(),
+            _ => false,
+        };
+        if sent { Ok(()) } else { Err("le serveur s'arrête".into()) }
+    }
+
     /// Les mesures actuelles à garder dans l'historique. Une valeur qui n'est
     /// plus à jour n'y entre pas.
     pub(crate) fn measures(&self) -> Vec<Sample> {
@@ -674,6 +726,7 @@ impl World {
             states: self.states.iter().map(|(id, states)| (id.as_str(), states.iter().collect())).collect(),
             unavailable: &self.unavailable,
             cameras: &self.cameras,
+            controls: &self.controls,
             actions: &self.actions,
             network: self.network.as_ref().map(NetworkView::from),
             matter: self.matter.as_ref().map(MatterView::from),
@@ -707,6 +760,7 @@ impl World {
         self.states.retain(|id, _| self.home.device(id).is_some());
         self.unavailable.retain(|id| self.home.device(id).is_some());
         self.cameras.retain(|id| self.home.device(id).is_some());
+        self.controls.retain(|id, _| self.home.device(id).is_some());
         self.actions.retain(|id, _| self.home.device(id).is_some());
     }
 }
@@ -773,6 +827,38 @@ mod tests {
 
     fn json(message: &Utf8Bytes) -> Value {
         serde_json::from_str(message).unwrap()
+    }
+
+    #[tokio::test]
+    async fn described_controls_belong_to_their_source() {
+        use genkano_link::{Control, Shape};
+
+        let (hub, _commands) = hub();
+        let source = Source::Extension("essai".to_owned().try_into().unwrap());
+        hub.apply(&source, Update::Devices(vec![lamp("essai:a", "Robot")]));
+        let (_, mut messages) = hub.subscribe();
+        let dial = Control::new("turbo".into(), "Turbo".into(), Shape::Switch, None).unwrap();
+        let id = |text: &str| DeviceId::new(text).unwrap();
+        let panels = Panels::from([(id("essai:a"), vec![dial.clone()]), (id("b"), vec![dial])]);
+        hub.apply(&source, Update::Controls(panels.clone()));
+        let wanted = json!({"essai:a": [{"id": "turbo", "name": "Turbo", "kind": "switch", "value": null}]});
+        assert_eq!(json(&messages.try_recv().unwrap()), json!({"type": "controls", "controls": wanted}));
+        hub.apply(&source, Update::Controls(panels));
+        assert!(messages.try_recv().is_err());
+
+        let reading =
+            || Update::Reading { device: id("essai:a"), control: "turbo".into(), value: Some(Reading::On(true)) };
+        hub.apply(&Source::Zigbee, reading());
+        hub.apply(&source, reading());
+        let told = json!({"type": "reading", "device": "essai:a", "control": "turbo", "value": true});
+        assert_eq!(json(&messages.try_recv().unwrap()), told);
+        assert!(messages.try_recv().is_err());
+        assert_eq!(json(&hub.subscribe().0)["controls"]["essai:a"][0]["value"], true);
+
+        let refused = hub.adjust(id("essai:a"), "turbo".into(), None).await;
+        assert_eq!(refused, Err("ce réglage n'accepte pas cette valeur".into()));
+        let refused = hub.adjust(id("b"), "turbo".into(), Some(Reading::On(true))).await;
+        assert_eq!(refused, Err("cet appareil n'a pas ce réglage".into()));
     }
 
     #[test]

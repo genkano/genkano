@@ -5,6 +5,7 @@ use std::cell::Cell;
 use genkano::extension::automation;
 use genkano::extension::cards::{Button, Card, Line, Refusal as Hidden, show};
 use genkano::extension::clock::day_start;
+use genkano::extension::controls;
 use genkano::extension::esphome;
 use genkano::extension::history::{self, energy, measures};
 use genkano::extension::home::{devices, place, send, states};
@@ -153,6 +154,7 @@ impl Guest for Trial {
                     provider::reachable(true);
                     let refused = [
                         provider::offer(&[]) == Err(provider::Refusal::NotAllowed),
+                        controls::offer(&[]) == Err(controls::Refusal::NotAllowed),
                         mqtt::subscribe("a/#") == Err(mqtt::Refusal::NotAllowed),
                         mqtt::publish("a/b", b"1") == Err(mqtt::Refusal::NotAllowed),
                         matter::send("{}") == Err(matter::Refusal::NotAllowed),
@@ -218,7 +220,8 @@ impl Guest for Trial {
             | Event::SocketOpened(_)
             | Event::SocketData(_)
             | Event::SocketClosed(_)
-            | Event::Watched(_) => {}
+            | Event::Watched(_)
+            | Event::Adjusted(_) => {}
         }
     }
 }

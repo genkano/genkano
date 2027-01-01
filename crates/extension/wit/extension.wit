@@ -351,6 +351,25 @@ interface types {
         fields: list<entry>,
     }
 
+    /// La valeur d'un réglage décrit par l'extension.
+    variant control-value {
+        on(bool),
+        /// Sans virgule : 215 vaut 21,5 avec une décimale.
+        number(s32),
+        /// Un texte, ou la valeur d'un choix.
+        text(string),
+    }
+
+    /// Une personne change un réglage décrit par l'extension.
+    record adjustment {
+        /// À rendre avec `sent` ou `failed` de `controls`.
+        id: u64,
+        device: string,
+        control: string,
+        /// Vide pour un bouton.
+        value: option<control-value>,
+    }
+
     record socket-data {
         socket: u32,
         /// Un bout de ce que le serveur envoie, coupé n'importe où.
@@ -403,6 +422,7 @@ interface types {
         exposing(exposure),
         /// Attend `live.opened` ou `live.failed`.
         watched(viewing),
+        adjusted(adjustment),
     }
 }
 
@@ -531,6 +551,86 @@ interface provider {
     /// La commande n'est pas partie, ou l'appareil l'a refusée.
     failed: func(order: u64, reason: string);
     answer: func(ask: u64, outcome: result<_, failure>);
+}
+
+/// Les réglages propres aux appareils de l'extension, que Genkano ne connaît pas :
+/// une puissance d'aspiration, un programme, un bouton. L'extension les décrit, et
+/// Genkano les montre sur la fiche de l'appareil. Ce que `capability` sait dire, comme
+/// l'allumage, se dit avec `provider` : les automatisations s'en servent.
+interface controls {
+    use types.{control-value};
+
+    record choice {
+        value: string,
+        label: string,
+    }
+
+    record range {
+        min: s32,
+        /// Un nombre entier de pas après `min`.
+        max: s32,
+        step: u32,
+        /// Les chiffres après la virgule, 3 au plus.
+        decimals: u8,
+        /// Écrite après le nombre, comme « min ».
+        unit: option<string>,
+    }
+
+    variant shape {
+        switch,
+        /// 50 au plus.
+        choice(list<choice>),
+        number(range),
+        button,
+        /// Une information, sans rien à changer.
+        text,
+    }
+
+    record control {
+        /// Unique dans l'appareil, 60 caractères au plus. Il ne doit pas changer.
+        id: string,
+        /// En français, 60 caractères au plus.
+        name: string,
+        shape: shape,
+        /// Ce qui va se passer, si la personne doit d'abord l'accepter. À écrire pour
+        /// tout ce qui ouvre, efface ou ne se défait pas.
+        confirm: option<string>,
+    }
+
+    record panel {
+        device: string,
+        /// Dans l'ordre où les montrer, 40 au plus.
+        controls: list<control>,
+    }
+
+    record reading {
+        device: string,
+        control: string,
+        /// Vide si elle n'est pas connue.
+        value: option<control-value>,
+    }
+
+    enum refusal {
+        /// L'extension n'a pas le droit d'apporter des appareils.
+        not-allowed,
+        /// Un réglage est mal décrit, ou un identifiant sert deux fois.
+        invalid,
+        too-many,
+    }
+
+    /// Remplace tous les réglages, à dire après `provider.offer`. Un appareil inconnu
+    /// est ignoré. Après un refus, les précédents restent.
+    offer: func(panels: list<panel>) -> result<_, refusal>;
+    /// Ce que les appareils annoncent. Une valeur impossible est ignorée. À donner
+    /// même si elle est connue : elle confirme un changement.
+    tell: func(readings: list<reading>);
+    /// Le changement est parti, moins de 10 secondes après `adjusted`. Une des valeurs
+    /// de `expected` le confirme, et elle peut différer de celle demandée. Sans aucune,
+    /// l'appareil l'a déjà accepté. Il échoue après `within-s` secondes, 10 par défaut
+    /// et 600 au plus.
+    sent: func(adjustment: u64, expected: list<control-value>, within-s: option<u32>);
+    /// Le changement n'est pas parti, ou l'appareil l'a refusé.
+    failed: func(adjustment: u64, reason: string);
 }
 
 /// Le courtier MQTT de la maison, limité aux sujets acceptés. Genkano garde
@@ -1153,6 +1253,7 @@ world extension {
     import automation;
     import cards;
     import clock;
+    import controls;
     import esphome;
     import history;
     import home;

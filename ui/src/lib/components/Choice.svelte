@@ -7,6 +7,8 @@
 
 	interface Props {
 		label: string;
+		/** L'appareil réglé, lu à voix haute quand la page en montre plusieurs. */
+		owner?: string;
 		/** Le nom du choix est lu à voix haute, sans être montré. */
 		quiet?: boolean;
 		options: { value: T; name: string }[];
@@ -15,14 +17,14 @@
 		onchange: (value: T) => void;
 	}
 
-	let { label, quiet = false, options, value, disabled = false, onchange }: Props = $props();
+	let { label, owner, quiet = false, options, value, disabled = false, onchange }: Props = $props();
 </script>
 
 <div class="choice">
 	{#if !quiet}<span aria-hidden="true">{label}</span>{/if}
 	<SegmentedControl
 		class="segments"
-		aria-label={label}
+		aria-label={owner ? `${label}, ${owner}` : label}
 		value={value ?? null}
 		{disabled}
 		onValueChange={(next) => {

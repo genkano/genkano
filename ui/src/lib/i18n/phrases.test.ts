@@ -46,6 +46,7 @@ const SOURCES: [string, RegExp][] = [
 		`crates/extension/src/${name}.rs`,
 		ERRORS
 	]),
+	['crates/link/src/controls.rs', /(?:error\(|, )"((?:cet|ce|l'|une) ?[^"{\n]*)"/g],
 	['crates/link/src/commands.rs', /"([^"\n]*l'[^"\n]*)"/g],
 	['crates/matter/src/controller.rs', /ok_or\("([^"]+)"\)/g],
 	['crates/server/src/esphome.rs', SENTENCES],

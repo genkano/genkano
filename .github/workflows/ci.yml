@@ -23,6 +23,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
       - run: cargo fmt --check --manifest-path crates/extension/tests/guest/Cargo.toml
+      - run: cargo fmt --check --manifest-path crates/extension/tests/robot/Cargo.toml
       - run: cargo fmt --all --check --manifest-path extensions/Cargo.toml
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Kit et exemples d'extensions

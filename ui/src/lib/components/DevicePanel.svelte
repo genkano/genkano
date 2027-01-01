@@ -9,6 +9,7 @@
 	import Button from './Button.svelte';
 	import Camera from './Camera.svelte';
 	import Choice from './Choice.svelte';
+	import DeviceControl from './DeviceControl.svelte';
 	import Slider from './Slider.svelte';
 	import Stepper from './Stepper.svelte';
 
@@ -220,6 +221,10 @@
 			{/if}
 		</p>
 	{/if}
+
+	{#each device.controls ?? [] as control (control.id)}
+		<DeviceControl {device} {control} {connection} {disabled} />
+	{/each}
 
 	<div class="actions">
 		{#if has('power')}

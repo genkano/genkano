@@ -142,4 +142,13 @@ describe('pièce', () => {
 		});
 		expect(sumOf(live, []).heating).toBeUndefined();
 	});
+
+	it('montre comme une commande un appareil que son extension décrit', () => {
+		const robot = { id: 'r', name: 'Robot', placement: null, capabilities: [] };
+		const control = { id: 'a', name: 'Bac', kind: 'text' as const, value: 'plein' };
+		expect(controlIcon({ ...robot, controls: [control] })).toBeUndefined();
+		const device = { ...robot, controls: [{ ...control, kind: 'switch' as const, value: true }] };
+		expect(controlIcon(device)).toBe('device');
+		expect(valuesOf(emptyHome(), device)).toBe('Réglages');
+	});
 });

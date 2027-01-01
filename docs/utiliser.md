@@ -44,6 +44,8 @@ Un aspirateur robot certifié Matter se lance, se met en pause et rentre à sa b
 
 L'aspirateur reste dans l'application de sa marque, qui garde la carte, les pièces et la puissance d'aspiration. Genkano ne les règle pas encore.
 
+Une extension peut ajouter à ses appareils des réglages que Genkano ne connaît pas, comme une puissance d'aspiration. Ils sont sur la fiche de l'appareil, dans sa pièce, ou sous « Réglages » tant qu'il n'a pas de place sur le plan. Les automatisations ne s'en servent pas encore.
+
 ### Téléviseurs et enceintes
 
 Quatre extensions du magasin parlent aux appareils directement, sur le réseau de la maison, sans compte en ligne :

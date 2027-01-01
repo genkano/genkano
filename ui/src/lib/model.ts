@@ -102,7 +102,33 @@ export interface Device {
 	actions?: string[];
 	/** Se regarde en direct. Ajouté par `live.ts`, d'après la liste des caméras. */
 	camera?: boolean;
+	/** Les réglages que son extension décrit. Ajoutés par `live.ts`. */
+	controls?: Control[];
 }
+
+/** La valeur d'un réglage décrit par une extension, écrite aussi dans `crates/link/src/controls.rs`. */
+export type Reading = boolean | number | string;
+
+/** Un réglage décrit par une extension. Genkano le montre sans savoir ce qu'il fait. */
+export type Control = {
+	id: string;
+	name: string;
+	/** Ce qui va se passer, à accepter avant. */
+	confirm?: string;
+	value: Reading | null;
+} & (
+	| { kind: 'switch' | 'button' | 'text' }
+	| { kind: 'choice'; options: { value: string; label: string }[] }
+	| {
+			kind: 'number';
+			/** Sans virgule, comme la valeur : 215 vaut 21,5 avec une décimale. */
+			min: number;
+			max: number;
+			step: number;
+			decimals: number;
+			unit: string | null;
+	  }
+);
 
 export interface Snapshot {
 	home: { floors: Floor[]; devices: Device[] };
@@ -251,6 +277,8 @@ export type ServerMessage =
 			unavailable: string[];
 			/** Les appareils à voir en direct. */
 			cameras: string[];
+			/** Les réglages décrits par les extensions, par appareil. */
+			controls: Record<string, Control[]>;
 			/** Le dernier appui sur les boutons de chaque appareil. */
 			actions: Record<string, LastAction>;
 			/** Absent si la maison n'utilise pas Zigbee. */
@@ -268,6 +296,9 @@ export type ServerMessage =
 	| { type: 'theme'; theme: Theme }
 	/** Toutes les caméras de la maison. */
 	| { type: 'cameras'; cameras: string[] }
+	/** Tous les réglages décrits par les extensions. */
+	| { type: 'controls'; controls: Record<string, Control[]> }
+	| { type: 'reading'; device: string; control: string; value: Reading | null }
 	/** Toutes les cartes des extensions. */
 	| { type: 'cards'; cards: ExtensionCard[] }
 	/** Tous les écrans des extensions en marche. */

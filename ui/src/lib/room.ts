@@ -19,7 +19,9 @@ const CONTROLS: [Capability, IconName][] = [
 /** L'icône d'un appareil qui se commande ou se regarde, ou `undefined` pour un capteur. */
 export function controlIcon(device: Device): IconName | undefined {
 	if (device.camera) return 'camera';
-	return CONTROLS.find(([capability]) => device.capabilities.includes(capability))?.[1];
+	const known = CONTROLS.find(([capability]) => device.capabilities.includes(capability));
+	const adjustable = device.controls?.some(({ kind }) => kind !== 'text');
+	return known?.[1] ?? (adjustable ? 'device' : undefined);
 }
 
 const DANGERS: Capability[] = ['smoke', 'carbon_monoxide', 'water_leak'];
@@ -53,13 +55,19 @@ export function isActive(live: LiveHome, device: Device): boolean {
 	);
 }
 
+/** Ce qu'on écrit d'un appareil sans aucune valeur connue. */
+function silentText(device: Device): string {
+	if (device.camera) return t('Caméra');
+	return device.controls ? t('Réglages') : t('Aucune valeur reçue');
+}
+
 /** Les valeurs d'un appareil en une ligne. */
 export function valuesOf(live: LiveHome, device: Device): string {
 	if (live.unavailable.includes(device.id)) return t('Injoignable');
 	const press = live.actions[device.id];
 	const values = (live.states[device.id] ?? []).filter((state) => !isQuiet(state)).map(describe);
 	const text = [...(press ? [lastPress(press)] : []), ...values].join(', ');
-	return bound(text) || (device.camera ? t('Caméra') : t('Aucune valeur reçue'));
+	return bound(text) || silentText(device);
 }
 
 /** Ce qu'un appareil montre au premier regard. */
@@ -105,11 +113,9 @@ export function glanceOf(live: LiveHome, device: Device): Glance {
 		value: shown && bound(short(shown)),
 		status: doing
 			? describe(doing)
-			: states.length > 0
+			: states.length > 0 || (device.controls && !device.camera)
 				? undefined
-				: device.camera
-					? t('Caméra')
-					: t('Aucune valeur reçue'),
+				: silentText(device),
 		target: target && bound(describe(target)),
 		details
 	};
