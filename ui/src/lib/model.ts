@@ -651,8 +651,9 @@ export type Extension = {
 	replaced: boolean;
 	/** Le magasin a retiré cette version : elle ne démarre plus. */
 	withdrawn: boolean;
-} & (
+} &
 	/** `outdated` : elle est faite pour une autre version de Genkano, et ne démarre pas. */
-	| { status: 'to_accept' | 'stopped' | 'outdated' | 'starting' | 'running' }
-	| { status: 'fallen'; reason: string; retry_s: number }
-);
+	(
+		| { status: 'to_accept' | 'stopped' | 'outdated' | 'starting' | 'running' }
+		| { status: 'fallen'; reason: string; retry_s: number }
+	);
