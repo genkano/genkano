@@ -118,6 +118,11 @@
 						'Rapproche-le du coordinateur. Il faut souvent garder son bouton appuyé 5 à 10 secondes ; pour une ampoule, l’allumer et l’éteindre plusieurs fois.'
 					)}
 				</p>
+				<p>
+					{t(
+						'S’il sert déjà dans une autre maison connectée, comme Home Assistant, retire-le d’abord là-bas : il ne peut être que dans un seul réseau.'
+					)}
+				</p>
 				<p class="left">{t('Réseau ouvert encore {duration}', { duration: duration(left) })}</p>
 				<Button
 					variant="outlined"

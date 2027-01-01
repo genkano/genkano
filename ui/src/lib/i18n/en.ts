@@ -513,6 +513,8 @@ export const en = {
 	'Mets l’appareil en mode d’association': 'Put the device in pairing mode',
 	'Rapproche-le du coordinateur. Il faut souvent garder son bouton appuyé 5 à 10 secondes ; pour une ampoule, l’allumer et l’éteindre plusieurs fois.':
 		'Bring it close to the coordinator. You often have to hold its button for 5 to 10 seconds; for a light bulb, turn it on and off several times.',
+	'S’il sert déjà dans une autre maison connectée, comme Home Assistant, retire-le d’abord là-bas : il ne peut être que dans un seul réseau.':
+		'If it is already used by another smart home, such as Home Assistant, remove it there first: it can only be in one network.',
 	'Réseau ouvert encore {duration}': 'Network open for {duration} more',
 	'Fermer le réseau': 'Close the network',
 	'Le réseau Zigbee s’ouvre pendant 4 minutes, le temps qu’un nouvel appareil entre.':
