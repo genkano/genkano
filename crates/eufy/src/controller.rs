@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use genkano_model::{Command, Device, DeviceId, Percent, State, Vacuum};
 use serde::{Deserialize, Serialize};
@@ -23,6 +23,8 @@ const MAX_ROBOTS: usize = 20;
 const GONE: &str = "cet aspirateur n'est plus dans le compte eufy";
 const OFFLINE: &str = "eufy ne répond pas";
 const SILENT: &str = "l'aspirateur ne répond pas";
+/// Valeurs différentes retenues d'un aspirateur, pour dire ce qu'il envoie.
+const MAX_SEEN: usize = 12;
 
 /// Ce qu'une demande au service attend en retour.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -76,13 +78,30 @@ struct Known {
     available: Option<bool>,
     ask_ms: u64,
     silences: u32,
+    /// Il a répondu par le courtier.
+    heard: bool,
+    /// Les numéros des valeurs qu'il y a envoyées.
+    seen: BTreeSet<u16>,
+    /// Son dernier état ne se lit pas.
+    unreadable: bool,
     /// La dernière commande partie, avec son numéro chez l'aspirateur.
     ordered: Option<(u32, u64)>,
 }
 
 impl Known {
     fn new(listed: Listed) -> Self {
-        Self { listed, activity: None, battery: None, available: None, ask_ms: 0, silences: 0, ordered: None }
+        Self {
+            listed,
+            activity: None,
+            battery: None,
+            available: None,
+            ask_ms: 0,
+            silences: 0,
+            heard: false,
+            seen: BTreeSet::new(),
+            unreadable: false,
+            ordered: None,
+        }
     }
 
     fn topic(&self, end: &str) -> String {
@@ -110,10 +129,17 @@ impl Known {
             match activity(value, self.activity) {
                 Some(activity) => {
                     self.activity = Some(activity);
+                    self.unreadable = false;
                     // Redite même sans changement : elle confirme peut-être une commande.
                     out.push(Output::State(id.clone(), State::Vacuum(activity.vacuum)));
                 }
-                None => out.push(Output::Warning("état d'un aspirateur illisible".into())),
+                None => {
+                    // Redit à chaque message, il remplirait le journal.
+                    if !std::mem::replace(&mut self.unreadable, true) {
+                        let start: String = value.to_string().chars().take(80).collect();
+                        out.push(Output::Warning(format!("état d'un aspirateur illisible : {start}")));
+                    }
+                }
             }
         }
         if let Some(level) = points.get(BATTERY).and_then(battery)
@@ -122,6 +148,24 @@ impl Known {
             self.battery = Some(level);
             out.push(Output::State(id, State::Battery(level)));
         }
+    }
+}
+
+impl Known {
+    /// Pourquoi la maison ne sait pas ce que fait cet aspirateur.
+    fn missing(&self) -> Option<String> {
+        if self.activity.is_some() {
+            return None;
+        }
+        Some(if self.unreadable {
+            "L'aspirateur répond, mais son état ne se lit pas".into()
+        } else if !self.heard {
+            "Relié à eufy, mais l'aspirateur n'a pas encore répondu".into()
+        } else {
+            let seen: Vec<_> = self.seen.iter().map(u16::to_string).collect();
+            let seen = if seen.is_empty() { "aucune".into() } else { seen.join(", ") };
+            format!("L'aspirateur répond sans son état. Valeurs : {seen}")
+        })
     }
 }
 
@@ -145,6 +189,8 @@ pub struct Controller {
     list_ms: u64,
     retry_ms: u64,
     trouble: Option<String>,
+    /// Pourquoi le courtier ne répond pas, s'il a échoué.
+    broker: Option<&'static str>,
     others: Vec<String>,
     linked: Option<Link>,
     sequence: u32,
@@ -166,6 +212,7 @@ impl Controller {
             list_ms: 0,
             retry_ms: FIRST_RETRY_MS,
             trouble: None,
+            broker: None,
             others: Vec::new(),
             linked: None,
             sequence: 0,
@@ -212,6 +259,7 @@ impl Controller {
     /// Le courtier répond, sous ce nom de connexion.
     pub fn connected(&mut self, client: String, now_ms: u64) -> Vec<Output> {
         self.client = Some(client);
+        self.broker = None;
         let mut out: Vec<_> = self.devices.values().map(|known| Output::Subscribe(known.topic("res"))).collect();
         for known in self.devices.values_mut() {
             (known.ask_ms, known.silences) = (now_ms, 0);
@@ -220,10 +268,13 @@ impl Controller {
         out
     }
 
-    /// Le courtier ne répond plus.
-    pub fn disconnected(&mut self) -> Vec<Output> {
+    /// Le courtier ne répond plus, ou pas, et pourquoi.
+    pub fn disconnected(&mut self, reason: &'static str) -> Vec<Output> {
         self.client = None;
         let mut out = Vec::new();
+        if self.broker.replace(reason) != Some(reason) {
+            out.push(Output::Warning(reason.into()));
+        }
         for known in self.devices.values_mut() {
             known.ordered = None;
             known.available(false, &mut out);
@@ -269,6 +320,12 @@ impl Controller {
             return out;
         };
         known.silences = 0;
+        known.heard = true;
+        for number in points.keys().filter_map(|number| number.parse().ok()) {
+            if known.seen.len() < MAX_SEEN {
+                known.seen.insert(number);
+            }
+        }
         known.ask_ms = now_ms.saturating_add(ASK_MS);
         known.available(true, &mut out);
         known.told(&points, &mut out);
@@ -356,6 +413,9 @@ impl Controller {
             if known.activity.is_none() {
                 known.told(&points, &mut told);
             }
+            if self.broker.is_some() {
+                known.available(false, &mut told);
+            }
             self.devices.insert(known.listed.serial.clone(), known);
         }
         if self.offer(&mut out) {
@@ -389,14 +449,17 @@ impl Controller {
 
     /// La liaison, si elle a changé depuis la dernière fois.
     pub fn link(&mut self) -> Option<Link> {
+        let missing = self.devices.values().find_map(Known::missing);
         let (state, trouble) = if self.expired {
             ("Le compte est à relier de nouveau", true)
-        } else if let Some(trouble) = &self.trouble {
-            (trouble.as_str(), true)
+        } else if let Some(trouble) = self.trouble.as_deref().or(self.broker) {
+            (trouble, true)
         } else if self.client.is_none() {
             ("Connexion en cours", false)
         } else if self.devices.is_empty() && !self.listing {
             ("Aucun aspirateur dans ce compte", true)
+        } else if let Some(missing) = &missing {
+            (missing.as_str(), true)
         } else {
             ("Relié", false)
         };
@@ -559,7 +622,10 @@ mod tests {
         // Un seul message suffit à le retrouver.
         assert_eq!(controller.message(TOPIC, &told(&json!({})), 0), [Output::Available(id(), true)]);
 
-        assert_eq!(controller.disconnected(), [Output::Available(id(), false)]);
+        let lost = [Output::Warning("coupé".into()), Output::Available(id(), false)];
+        assert_eq!(controller.disconnected("coupé"), lost);
+        assert!(controller.disconnected("coupé").is_empty());
+        assert_eq!(controller.link().unwrap().state, "coupé");
         assert_eq!(controller.command(2, &id(), clean, 0), [Output::Failed(2, OFFLINE.into())]);
         let other = DeviceId::new("BBB").unwrap();
         assert_eq!(controller.command(3, &other, clean, 0), [Output::Failed(3, GONE.into())]);
@@ -579,6 +645,26 @@ mod tests {
         assert_eq!(controller.link().unwrap().state, "Le compte est à relier de nouveau");
         let out = controller.command(1, &id(), Command::SetVacuum(VacuumOrder::Clean), 20);
         assert!(matches!(&out[..], [Output::Sent(..), Output::Publish(..)]));
+    }
+
+    #[test]
+    fn the_link_says_why_a_state_is_missing() {
+        let mut controller = Controller::new(account(), &[]);
+        controller.start(0);
+        controller.disconnected("fermé");
+        let out = controller.answered(Call::List, reply(&listed()), 0);
+        assert!(out.contains(&Output::Available(id(), false)), "{out:?}");
+        controller.connected("nom".into(), 0);
+        let state = |controller: &mut Controller| controller.link().unwrap().state;
+        assert!(state(&mut controller).contains("pas encore répondu"));
+        controller.message(TOPIC, &told(&json!({"163": "40", "167": "x"})), 1);
+        assert_eq!(state(&mut controller), "L'aspirateur répond sans son état. Valeurs : 163, 167");
+        let wrong = told(&json!({"153": "?"}));
+        assert!(matches!(&controller.message(TOPIC, &wrong, 1)[..], [Output::Warning(_)]));
+        assert!(controller.message(TOPIC, &wrong, 1).is_empty());
+        assert!(state(&mut controller).contains("ne se lit pas"));
+        controller.message(TOPIC, &told(&json!({"153": status(3, None)})), 1);
+        assert_eq!(state(&mut controller), "Relié");
     }
 
     #[test]

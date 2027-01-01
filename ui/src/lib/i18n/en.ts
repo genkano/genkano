@@ -1166,6 +1166,7 @@ export const en = {
 	'A besoin d’aide': 'Needs help',
 	Nettoyer: 'Clean',
 	Rentrer: 'Dock',
+	'Rentrer, {name}': 'Dock, {name}',
 	'Nettoyer, {name}': 'Clean, {name}',
 	'arrive à sa base': 'reaches its dock',
 	'est à sa base': 'is docked',

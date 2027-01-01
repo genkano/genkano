@@ -1,7 +1,7 @@
 {
   "id": "eufy",
   "name": "eufy",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Suit et commande l’aspirateur robot X10 Pro Omni de ton compte eufy, par Internet : nettoyer, mettre en pause et renvoyer à la base.",
   "needs": "0.12",
   "permissions": {
