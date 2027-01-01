@@ -174,7 +174,8 @@ struct LinkedView<'a> {
     name: &'a str,
     /// Ces appareils demandent un accord sur leur écran, au lieu d'un code.
     consent: bool,
-    /// Un relais Bluetooth les joint, au lieu du réseau.
+    /// Un relais Bluetooth les joint, au lieu du réseau. Tu si ce n'est pas le cas.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     bluetooth: bool,
     nodes: &'a [Node],
 }

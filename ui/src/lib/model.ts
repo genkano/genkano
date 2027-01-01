@@ -238,7 +238,7 @@ export interface LinkedNetwork {
 	/** Ces appareils demandent un accord sur leur écran, au lieu d'un code. */
 	consent: boolean;
 	/** Ces appareils se joignent par Bluetooth : leur adresse n'est pas celle d'un réseau. */
-	bluetooth: boolean;
+	bluetooth?: boolean;
 	nodes: Node[];
 }
 

@@ -223,7 +223,10 @@ impl Guest for Trial {
             | Event::Watched(_)
             | Event::Signaled(_)
             | Event::Unwatched(_)
-            | Event::Adjusted(_) => {}
+            | Event::Adjusted(_)
+            | Event::BluetoothOpened(_)
+            | Event::BluetoothClosed(_)
+            | Event::BluetoothAnswered(_) => {}
         }
     }
 }

@@ -98,7 +98,7 @@ describe('état en direct', () => {
 		// Une extension relie un appareil qui porte le même numéro.
 		apply(live, {
 			type: 'linked',
-			linked: [{ extension: 'cast', name: 'Google Cast', consent: false, bluetooth: false, nodes }]
+			linked: [{ extension: 'cast', name: 'Google Cast', consent: false, nodes }]
 		});
 		expect(membersOf(live).at(-1)).toMatchObject({
 			key: 'cast/1',
