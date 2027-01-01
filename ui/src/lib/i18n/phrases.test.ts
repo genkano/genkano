@@ -68,8 +68,9 @@ const SOURCES: [string, RegExp][] = [
 	['crates/eufy/src/account.rs', /const [A-Z]+: &str = "([^"]+\.)";/g],
 	[
 		'crates/eufy/src/controller.rs',
-		/(?:(?:GONE|OFFLINE|SILENT): &str = |return failed\(|Output::Failed\(order, )"([^"]+)"/g
+		/(?:(?:GONE|OFFLINE|SILENT|REFUSED): &str = |return failed\(|Err\(|Output::Failed\(order, )"([^"]+)"/g
 	],
+	['crates/eufy/src/driver.rs', /(?:UNREACHED|REFUSED|CUT): &str = "([^"]+)"/g],
 	['crates/hilo/src/controller.rs', /(?:: &str =|Err\(|ok_or\(|\|_\||\(order,)\s*"([^"]+)"/g],
 	[
 		'crates/wyze/src/controller.rs',
