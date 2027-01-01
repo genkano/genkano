@@ -18,7 +18,7 @@ Dans « Appareils » :
 - **Zigbee** : « Ajouter un appareil » ouvre le réseau pendant 4 minutes. Mettre l'appareil en mode d'association, souvent en gardant son bouton appuyé. Il apparaît dès qu'il entre, puis se renomme. Un appareil déjà associé ailleurs, à Home Assistant par exemple, ne se montre pas : le retirer d'abord là-bas.
 - **Matter** : saisir le code de l'appareil, 11 ou 21 chiffres à côté du logo Matter, ou un texte qui commence par `MT:`. Garder l'appareil allumé, cela peut prendre 3 minutes. Un aspirateur robot certifié Matter, comme l'eufy X10 Pro Omni, passe par ici. Voir plus bas.
 - **ESPHome** : chercher l'appareil sur le réseau ou écrire son adresse, comme `192.168.1.40` ou `ecran-salon.local`, puis sa clé de chiffrement s'il en a une. Elle est dans son fichier ESPHome, sous `api`, puis `encryption`. Lampes, prises, volets, chauffages, serrures et capteurs sont reconnus. Son nom se change dans ce fichier, pas ici.
-- **Google Cast**, **Android TV** et **Samsung TV** : installer d'abord leur extension depuis le magasin. Voir plus bas.
+- **Google Cast**, **Android TV**, **Samsung TV** et **Apple TV** : installer d'abord leur extension depuis le magasin. Voir plus bas.
 - **Hilo** : installer d'abord son extension depuis le magasin, puis relier le compte. Voir plus bas.
 
 Cet écran signale aussi un appareil muet, une pile faible ou une liaison fragile.
@@ -44,19 +44,23 @@ L'aspirateur reste dans l'application de sa marque, qui garde la carte, les piè
 
 ### Téléviseurs et enceintes
 
-Trois extensions du magasin parlent aux appareils directement, sur le réseau de la maison, sans compte en ligne :
+Quatre extensions du magasin parlent aux appareils directement, sur le réseau de la maison, sans compte en ligne :
 
 - **Android TV**, pour les téléviseurs et boîtiers Android TV ou Google TV : allumer, éteindre, régler le volume. Sa carte ajoute Accueil, Retour et Lecture ou pause.
 - **Google Cast**, pour les Chromecast, les téléviseurs et les enceintes Google : régler le volume, mettre en pause et reprendre. Sa carte montre le titre en cours, et passe au suivant si l'application le permet.
 - **Samsung TV**, pour les téléviseurs Samsung à partir de 2018 : allumer, éteindre, régler le volume. Sa carte ajoute Accueil, Retour et Source.
+- **Apple TV**, pour une Apple TV HD ou 4K : la réveiller, la mettre en veille, lancer la lecture, la mettre en pause, et régler le volume quand elle le permet. Sa carte ajoute Accueil, Retour et Lecture ou pause.
 
-Une fois l'extension acceptée, « Appareils » propose d'en ajouter un : allumer l'appareil, le chercher sur le réseau ou écrire son adresse. Un Android TV affiche alors un code, à recopier dans Genkano. S'il a disparu, « Afficher un nouveau code » en demande un autre. Un téléviseur Samsung demande un accord sur son écran : choisir Autoriser avec sa télécommande, dans la minute. « Redemander l'accord » montre la demande de nouveau.
+Une fois l'extension acceptée, « Appareils » propose d'en ajouter un : allumer l'appareil, le chercher sur le réseau ou écrire son adresse. Un Android TV ou une Apple TV affiche alors un code, à recopier dans Genkano. S'il a disparu, « Afficher un nouveau code » en demande un autre. Un téléviseur Samsung demande un accord sur son écran : choisir Autoriser avec sa télécommande, dans la minute. « Redemander l'accord » montre la demande de nouveau.
 
 - Réserver l'adresse de l'appareil dans la box : s'il en change, il faut l'ajouter de nouveau.
 - Genkano ne peut pas allumer un téléviseur qui coupe son réseau en veille. Sur certains, un réglage le garde joignable. Genkano réveille un téléviseur Samsung par le réseau, si son réglage « Power On with Mobile » (réseau, réglages experts) est actif.
 - Si un téléviseur Samsung ne montre aucune demande, regarder dans son gestionnaire de connexion des appareils (« Device Connection Manager ») que Genkano n'y est pas refusé.
 - Le volume d'un téléviseur Samsung est celui de ses haut-parleurs : une barre de son branchée dessus peut ne pas le suivre.
 - Un téléviseur Samsung débranché est montré éteint, car rien ne le distingue d'un téléviseur en veille profonde.
+- Si l'Apple TV refuse l'association, ouvrir ses Réglages, puis AirPlay et HomeKit, et permettre l'accès à toute personne sur le même réseau.
+- L'Apple TV ne règle le volume que si elle joue le son elle-même, sur un HomePod par exemple. Sinon, c'est celui du téléviseur qui compte.
+- L'Apple TV dit ce qu'elle peut faire, pas ce qu'elle fait : avec certaines applications, Genkano ne voit pas une pause faite avec sa télécommande.
 - Le volume d'un Android TV se règle par appuis successifs, comme avec sa télécommande.
 - Un groupe d'enceintes Google ne se relie pas, chaque enceinte si.
 - Depuis un conteneur Docker, la recherche ne trouve rien : écrire l'adresse.

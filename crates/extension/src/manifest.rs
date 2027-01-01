@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use genkano_link::local::ANNOUNCED;
 use genkano_model::{Capability, Command, DeviceId};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -114,6 +115,10 @@ pub struct Local {
     wake: bool,
     #[serde(skip_serializing_if = "is_false")]
     consent: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    model: Option<String>,
+    #[serde(skip_serializing_if = "is_false")]
+    announced: bool,
 }
 
 #[expect(clippy::trivially_copy_pass_by_ref, reason = "serde donne une référence")]
@@ -136,25 +141,30 @@ struct RawLocal {
     wake: bool,
     #[serde(default)]
     consent: bool,
+    #[serde(default)]
+    model: Option<String>,
+    #[serde(default)]
+    announced: bool,
 }
 
 impl TryFrom<RawLocal> for Local {
     type Error = InvalidManifest;
 
     fn try_from(raw: RawLocal) -> Result<Self, InvalidManifest> {
-        let RawLocal { service, ports, identity, maker, clear, wake, consent } = raw;
+        let RawLocal { service, ports, identity, maker, clear, wake, consent, model, announced } = raw;
         let known = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
         let name = service.strip_prefix('_').and_then(|rest| rest.strip_suffix("._tcp"));
         let named = name.is_some_and(|name| (1..=MAX_SERVICE).contains(&name.len()) && name.chars().all(known));
-        let made = maker.as_ref().is_none_or(|maker| {
-            (1..=MAX_MAKER).contains(&maker.len()) && maker.chars().all(|c| c.is_ascii_alphanumeric())
-        });
+        let made = [&maker, &model]
+            .into_iter()
+            .flatten()
+            .all(|name| (1..=MAX_MAKER).contains(&name.len()) && name.chars().all(|c| c.is_ascii_alphanumeric()));
         let all = ports.len() + clear.len();
-        let usable = !ports.is_empty() && all <= MAX_PORTS && ports.is_disjoint(&clear);
+        let usable = (announced || !ports.is_empty()) && all <= MAX_PORTS && ports.is_disjoint(&clear);
         if !named || !made || !usable || ports.contains(&0) || clear.contains(&0) {
             return Err(InvalidManifest::Local);
         }
-        Ok(Self { service, ports, identity, maker, clear, wake, consent })
+        Ok(Self { service, ports, identity, maker, clear, wake, consent, model, announced })
     }
 }
 
@@ -176,7 +186,18 @@ impl Local {
 
     /// Ce port est permis, avec ou sans chiffrement.
     pub fn reaches(&self, port: u16) -> bool {
-        self.ports.contains(&port) || self.clear.contains(&port)
+        self.ports.contains(&port) || self.clear.contains(&port) || (self.announced && port == ANNOUNCED)
+    }
+
+    /// L'extension joint le port que l'appareil annonce, qui change à chaque
+    /// démarrage. Elle y chiffre elle-même ce qu'elle écrit.
+    pub fn announced(&self) -> bool {
+        self.announced
+    }
+
+    /// Le début du modèle, quand d'autres appareils s'annoncent sous le même nom.
+    pub fn model(&self) -> Option<&str> {
+        self.model.as_deref()
     }
 
     /// Le début du nom du fabricant, quand d'autres appareils s'annoncent sous le
@@ -651,6 +672,8 @@ mod tests {
             (r#""read":["temperature"]"#, r#""local":{"service":"_a._tcp","ports":[80],"clear":[80]}"#),
             (r#""read":["temperature"]"#, r#""local":{"service":"_a._tcp","ports":[1,2],"clear":[3,4,5]}"#),
             (r#""read":["temperature"]"#, r#""local":{"service":"_a._tcp","ports":[80],"maker":"a b"}"#),
+            (r#""read":["temperature"]"#, r#""local":{"service":"_a._tcp","ports":[],"announced":true,"model":""}"#),
+            (r#""read":["temperature"]"#, r#""local":{"service":"_a._tcp","ports":[0],"announced":true}"#),
             (r#""temperature""#, r#""everything""#),
             (r#""permissions""#, r#""screens":[{"id":"a","title":"A"},{"id":"a","title":"B"}],"permissions""#),
             (r#""permissions""#, r#""screens":[{"id":"a","title":"Un titre bien trop long"}],"permissions""#),
