@@ -6,6 +6,7 @@
 mod code;
 mod commands;
 pub mod local;
+pub mod mqtt;
 mod network;
 mod node;
 pub mod wire;
