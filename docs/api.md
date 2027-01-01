@@ -48,6 +48,7 @@ Hors de la maison, seule une session ouverte avec un code est reconnue. Une dema
 | --- | --- |
 | `event` | Dans `event` : `state_changed`, `action_triggered`, `availability_changed` ou `command_updated`, avec l'appareil et `data` |
 | `snapshot` | Toute la maison de nouveau, quand la liste des appareils ou le plan change, ou après un retard |
+| `cameras` | Les appareils à voir en direct |
 | `network`, `matter`, `esphome`, `linked`, `offline` | L'état des réseaux et des programmes qui relient les appareils |
 | `theme`, `cards`, `screens`, `automated` | L'apparence, les extensions, et si les automatisations sont exécutées |
 | `rejected` | Une commande refusée, avec sa raison |
@@ -71,6 +72,18 @@ Une commande s'envoie sur la même connexion :
 
 Son avancement revient dans `command_updated` : `requested`, `sent`, puis `confirmed` ou `failed` avec une raison.
 
+`GET devices/{id}/live` ouvre une autre connexion WebSocket, qui met un navigateur en relation avec une caméra (WebRTC). Elle répond 404 pour un autre appareil.
+
+| `type` | Sens | Contenu |
+| --- | --- | --- |
+| `ready` | Reçu | La caméra attend une offre. `ice_servers` est à donner à `RTCPeerConnection` |
+| `offer` | Envoyé | `sdp`, la description du navigateur |
+| `answer` | Reçu | `sdp`, celle de la caméra |
+| `candidate` | Les deux | `candidate`, un chemin à essayer, comme `RTCIceCandidateInit` |
+| `failed` | Reçu | La caméra ne se montrera pas, et pourquoi dans `reason` |
+
+L'image ne passe pas par Genkano : après `answer`, elle continue même si cette connexion se ferme.
+
 ## Maison
 
 | Demande | Effet | Rôle |
@@ -88,8 +101,8 @@ Son avancement revient dans `command_updated` : `requested`, `sent`, puis `confi
 | `POST extensions/{extension}/peers` | Relier un de ces appareils : `{"host": "192.168.1.40", "name": "Télé du salon"}`, le nom facultatif. La réponse donne son adresse : `{"address", "name"}` | administrateur |
 | `PUT extensions/{extension}/peers/{adresse}/code` | Donner le code affiché par l'appareil : `{"code": "4AB3F1"}`, ou `null` pour qu'il affiche un nouveau code, ou une nouvelle demande d'accord | administrateur |
 | `DELETE extensions/{extension}/peers/{adresse}` | Oublier l'appareil | administrateur |
-| `POST extensions/{extension}/account` | Commencer à relier le compte en ligne que demande une extension en marche. La réponse donne la page où se connecter, bonne 15 minutes : `{"url"}` | administrateur |
-| `PUT extensions/{extension}/account` | Finir : `{"address"}`, l'adresse complète de la dernière page. L'extension redémarre avec le compte | administrateur |
+| `POST extensions/{extension}/account` | Commencer à relier le compte en ligne que demande une extension en marche. La réponse donne la page où se connecter, bonne 15 minutes : `{"way": "page", "url"}`. Inutile pour un compte à formulaire (`form` dans la fiche) | administrateur |
+| `PUT extensions/{extension}/account` | Finir : `{"address"}`, l'adresse complète de la dernière page, ou `{"fields": {"email": "…"}}`, ce que demande le formulaire. L'extension redémarre avec le compte | administrateur |
 | `DELETE extensions/{extension}/account` | Oublier le compte | administrateur |
 | `GET history?device=…&capability=…&period=…` | Une courbe de `temperature`, `humidity` ou `consumption`, sur `day`, `week` ou `month` | membre |
 | `GET place`, `PUT place` | Le lieu : `{"latitude": 48.86, "longitude": 2.35, "time_zone": "Europe/Paris"}` | lire : membre, changer : administrateur |

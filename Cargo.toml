@@ -16,6 +16,7 @@ members = [
     "crates/samsung-tv",
     "crates/server",
     "crates/sim",
+    "crates/wyze",
     "crates/zigbee",
 ]
 # Compilées en WebAssembly, avec leurs propres outils.
@@ -36,11 +37,12 @@ axum = { version = "0.8", default-features = false, features = ["http1", "query"
 axum-server = { version = "0.9", features = ["tls-rustls-ring"] }
 chrono = { version = "0.4", default-features = false }
 getrandom = { version = "0.4", features = ["sys_rng"] }
+hmac = "0.13"
+md-5 = "0.11"
 jiff = { version = "1.1", default-features = false, features = ["serde", "std", "tz-system", "tzdb-bundle-always", "tzdb-zoneinfo"] }
 qrcodegen = "1.8"
 ring = "0.17"
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
-md-5 = "0.11"
 mdns-sd = { version = "0.23", default-features = false, features = ["async"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 genkano-extension = { path = "crates/extension" }

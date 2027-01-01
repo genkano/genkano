@@ -59,6 +59,8 @@ pub(crate) enum AccountRefused {
     Stopped,
     #[error("Cette connexion a expiré. Ouvre de nouveau la page du service.")]
     Forgotten,
+    #[error("Ce compte se relie sans page de connexion.")]
+    NoPage,
     #[error("La connexion n'a pas pu commencer. Recommence.")]
     NoRandom,
     #[error(transparent)]
@@ -69,17 +71,23 @@ pub(crate) enum AccountRefused {
     Store(#[from] StoreError),
 }
 
-/// La page où se connecter.
+/// Ce que la personne doit faire ensuite, selon la façon de relier ce compte.
 #[derive(Debug, Serialize)]
-pub(crate) struct Begun {
-    url: String,
+#[serde(tag = "way", rename_all = "snake_case")]
+pub(crate) enum Begun {
+    /// Se connecter sur cette page.
+    Page { url: String },
 }
 
-/// L'adresse de la dernière page, copiée par la personne. Elle porte un code : elle
-/// ne s'écrit jamais dans le journal.
+/// Ce que la personne donne pour relier le compte. Rien de cela ne s'écrit jamais dans
+/// le journal.
 #[derive(Deserialize)]
-pub(crate) struct Finished {
-    pub(crate) address: String,
+#[serde(untagged)]
+pub(crate) enum Finished {
+    /// L'adresse de la dernière page, qui porte un code.
+    Page { address: String },
+    /// Ce qu'elle a écrit dans chaque champ, oublié ensuite.
+    Form { fields: BTreeMap<String, String> },
 }
 
 impl Hub {
@@ -111,23 +119,32 @@ impl Hub {
 
     /// Commence une connexion. La précédente ne peut plus se finir.
     pub(crate) fn begin_account(&self, id: &ExtensionId) -> Result<Begun, AccountRefused> {
-        let linking = self.wanted(id)?.begin().ok_or(AccountRefused::NoRandom)?;
+        let account = self.wanted(id)?;
+        if account.is_form() {
+            return Err(AccountRefused::NoPage);
+        }
+        let linking = account.begin().ok_or(AccountRefused::NoRandom)?;
         let url = linking.url().to_owned();
         locked(&self.extensions.accounts.begun).insert(id.clone(), (Arc::new(linking), Instant::now() + PATIENCE));
-        Ok(Begun { url })
+        Ok(Begun::Page { url })
     }
 
     /// Finit une connexion, garde le compte et relance l'extension avec lui.
     pub(crate) async fn finish_account(
         self: &Arc<Self>,
         id: &ExtensionId,
-        address: &str,
+        finished: Finished,
     ) -> Result<(), AccountRefused> {
         let account = self.wanted(id)?;
-        let begun = locked(&self.extensions.accounts.begun).get(id).cloned();
-        let begun = begun.filter(|(linking, until)| *until > Instant::now() && *linking.account() == account);
-        let (linking, _) = begun.ok_or(AccountRefused::Forgotten)?;
-        let tokens = linking.finish(address).await?;
+        let tokens = match finished {
+            Finished::Page { address } => {
+                let begun = locked(&self.extensions.accounts.begun).get(id).cloned();
+                let begun = begun.filter(|(linking, until)| *until > Instant::now() && *linking.account() == account);
+                let (linking, _) = begun.ok_or(AccountRefused::Forgotten)?;
+                linking.finish(&address).await?
+            }
+            Finished::Form { fields } => account.sign_in(&fields).await?,
+        };
         let refresh = tokens.refresh().map(str::to_owned);
         self.store().save_account(id.clone(), account.issuer(), refresh).await?;
         self.forget_account(id);

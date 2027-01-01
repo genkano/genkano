@@ -1,12 +1,13 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use genkano_model::{Event, EventKind};
+use genkano_model::{DeviceId, Event, EventKind};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep, sleep_until, timeout};
 
 use crate::esphome::Connection as EsphomeConnection;
+use crate::live::{Call, WatchError, Watching};
 use crate::matter::Connection as MatterConnection;
 use crate::mqtt::Connection;
 use crate::peers::Connection as PeersConnection;
@@ -54,6 +55,7 @@ pub(crate) enum Incoming {
     },
     Visited(Visit),
     Exposing(Exposing),
+    Watching(Watching),
     /// Ce qui ne concerne qu'elle.
     Direct(types::Event),
 }
@@ -158,6 +160,12 @@ impl Extension {
         self.grant.permissions.tunnel().then(|| Exposer(self.courier.events.clone()))
     }
 
+    /// De quoi voir ses caméras, si elle en a le droit.
+    pub fn watcher(&self) -> Option<Watcher> {
+        let allowed = !self.grant.permissions.live().is_empty() && self.grant.permissions.provide();
+        allowed.then(|| Watcher(self.courier.clone()))
+    }
+
     /// De quoi commander les appareils qu'elle apporte.
     pub fn courier(&self) -> Option<Courier> {
         self.grant.permissions.provide().then(|| self.courier.clone())
@@ -194,6 +202,17 @@ impl Exposer {
             Ok(answer) => answer.unwrap_or(Err(ExposureError::Stopped)),
             Err(_) => Err(ExposureError::Unreachable),
         }
+    }
+}
+
+/// Demande à une extension de montrer ses caméras.
+pub struct Watcher(Courier);
+
+impl Watcher {
+    /// Attend que la caméra soit prête à recevoir l'offre d'un navigateur.
+    pub async fn watch(self, device: &DeviceId) -> Result<Call, WatchError> {
+        let own = self.0.provider.own(device).ok_or(WatchError::Stopped)?;
+        Call::open(self.0.events, own).await
     }
 }
 
@@ -284,6 +303,7 @@ impl Life {
                     Some(Incoming::Tapped { card, button }) => instance.tapped(card, button).await?,
                     Some(Incoming::Visited(visit)) => instance.visited(visit).await?,
                     Some(Incoming::Exposing(exposing)) => instance.exposing(exposing).await?,
+                    Some(Incoming::Watching(watching)) => instance.watching(watching).await?,
                     Some(Incoming::Direct(event)) => instance.direct(event).await?,
                     None => return Ok(()),
                 },

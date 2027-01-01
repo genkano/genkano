@@ -16,6 +16,7 @@ Une extension est un crate Rust compilé en WebAssembly. Elle voit la maison à 
 | `apple-tv` | Dans le magasin : relie les Apple TV. Elle montre comment suivre un appareil dont le port change, et chiffrer soi-même. |
 | `samsung-tv` | Dans le magasin : relie les téléviseurs Samsung. Elle montre comment relier un appareil qui demande un accord sur son écran, et le réveiller. |
 | `hilo` | Dans le magasin : relie les appareils d'un compte Hilo. Elle montre comment agir avec un compte en ligne, et garder une connexion ouverte. |
+| `wyze` | Dans le magasin : montre les caméras et commande les prises d'un compte Wyze. Elle montre comment relier un compte par un formulaire, et montrer une caméra en direct. |
 | `automation` | Livrée avec Genkano : exécute les automatisations. |
 | `energy` | Livrée avec Genkano : l'écran Énergie. Elle montre comment décrire un écran avec un total, des barres et un classement. |
 | `history` | Livrée avec Genkano : l'écran Historique. Elle montre comment comparer des courbes. |
@@ -71,7 +72,8 @@ Copier `window-heating`, l'ajouter aux `members` de `Cargo.toml`, puis changer t
 | `matter` | Avec `true`, elle peut parler au serveur Matter de la maison, donc à tous ses appareils |
 | `esphome` | Avec `true`, elle peut parler aux appareils ESPHome ajoutés par un administrateur |
 | `local` | Un genre d'appareils du réseau de la maison, ajoutés un par un par un administrateur : `{"service": "_googlecast._tcp", "ports": [8009]}`, 4 ports au plus. Avec `"identity": true`, l'extension leur montre toujours le même certificat. `"clear": [8001]` ajoute des ports sans chiffrement, `"maker": "Samsung"` ne garde que ce fabricant quand d'autres s'annoncent sous le même nom, `"wake": true` permet de réveiller un appareil, et `"consent": true` dit qu'il demande un accord sur son écran au lieu d'un code. `"announced": true` joint le port que l'appareil annonce, qui change à chaque démarrage : `ports` peut alors être vide. `"model": "AppleTV"` ne garde que les modèles qui commencent ainsi |
-| `account` | Un compte en ligne (OAuth 2.0 avec PKCE) qu'un administrateur relie : voir plus bas |
+| `account` | Un compte en ligne (OAuth 2.0 avec PKCE, ou un formulaire) qu'un administrateur relie : voir plus bas |
+| `live` | Les serveurs où ses caméras rencontrent un navigateur, joints par `network::connect`, comme `https://camera.example.com`, sous-domaines compris, 10 au plus. Demande aussi `provide` : voir plus bas |
 | `tunnel` | Avec `true`, elle prépare l'accès à la maison depuis Internet. Genkano ne confie cette tâche qu'à l'extension livrée `cloudflare` |
 | `provide` | Avec `true`, elle peut apporter ses propres appareils |
 | `automation` | Avec `true`, elle exécute les automatisations, donc elle voit et commande toute la maison, serrures comprises. Une seule extension en marche à la fois |
@@ -175,9 +177,29 @@ Avec la permission `account`, elle agit avec un compte en ligne, sans jamais voi
 - `api` liste les adresses de `network` qui reçoivent le jeton. L'hôte l'ajoute à chaque `network::fetch` et le renouvelle : ne pas écrire soi-même `Authorization`.
 - `stream`, facultatif, est un serveur avec lequel garder une connexion ouverte, sous-domaines compris. Il ne reçoit pas le jeton, et peut aussi répondre à `network::fetch`.
 
+Un service sans page de connexion prend `form` à la place de `authorize`, `token`, `client`, `scope` et `redirect`, comme dans `extensions/wyze` :
+
+| Dans `form` | Effet |
+| --- | --- |
+| `fields` | Ce que la personne écrit, 6 champs au plus : `id`, `label`, `secret` pour le cacher, `md5` pour le résumer autant de fois avant l'envoi |
+| `help` | La page du service où trouver une clé |
+| `login`, `renew` | Les demandes `POST` en JSON qui donnent un jeton, puis le suivant : `url`, `headers`, `body`, et où lire `access` et `refresh` dans la réponse. `{{email}}` y est remplacé par le champ `email`, `{{refresh}}` par le jeton durable, `{{now}}` par l'heure en secondes |
+| `lasts_s` | La durée d'un jeton, en secondes |
+| `code_at` | Ce qui, dans la réponse, dit que le compte demande un second facteur |
+| `refused` | Pour un service qui refuse un jeton sans répondre 401 : `{"at": "/code", "values": ["2001"]}` |
+| `hmac_md5` | Un texte ajouté au jeton pour signer le corps d'une demande |
+
+Genkano fait ces demandes lui-même, et ne garde que le jeton durable. Dans ses demandes vers les adresses `api`, l'extension écrit `{{access}}` là où va le jeton, dans un en-tête ou dans le corps, et `{{signature}}` dans l'en-tête qui porte la signature.
+
 `account::state` dit si le compte manque, s'il est relié, ou si le service n'en veut plus. L'extension redémarre quand il change. Sans compte, offrir une liste vide. Avec un compte refusé, garder la liste et annoncer les appareils absents : la place qu'ils ont sur le plan ne bouge pas.
 
-`network::connect` ouvre une WebSocket vers `stream`, 2 au plus, et rend un numéro. Ce qui en vient arrive dans `Event::Answered` sous ce numéro : le statut 101 quand elle est ouverte, 200 pour chaque message, une erreur quand elle est coupée. `network::send` y écrit, `network::close` la ferme. L'hôte ne la rouvre jamais de lui-même.
+`network::connect` ouvre une WebSocket vers `stream` ou une adresse de `live`, 8 au plus, et rend un numéro. Ce qui en vient arrive dans `Event::Answered` sous ce numéro : le statut 101 quand elle est ouverte, 200 pour chaque message, une erreur quand elle est coupée. `network::send` y écrit, `network::close` la ferme. L'hôte ne la rouvre jamais de lui-même.
+
+## Montrer une caméra en direct
+
+Avec les permissions `live` et `provide`, `live::offer` dit, après `provider::offer`, lesquels de ses appareils sont des caméras. Quand une personne en regarde une, `Event::Watched` donne un numéro et l'appareil. L'extension répond en moins de 25 secondes par `live::ready`, avec les serveurs STUN et TURN à essayer, ou par `live::failed`, avec une raison à montrer. `Event::Signaled` apporte ensuite l'offre du navigateur et ses chemins, et `live::tell` lui donne ceux de la caméra. `Event::Unwatched` dit que la personne est partie.
+
+L'extension traduit ces messages pour son service, par exemple sur une connexion de `network::connect`, permise vers les adresses de `live`. L'image va ensuite de la caméra au navigateur par WebRTC : ni l'extension ni Genkano ne la voient. `extensions/wyze` est un exemple.
 
 ## Exécuter les automatisations
 

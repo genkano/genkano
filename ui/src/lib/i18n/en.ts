@@ -1253,6 +1253,9 @@ export const en = {
 		'Sign in. You then land on a page of {site}: choose nothing there, and copy its whole address.',
 	'Colle-la ici, dans les 15 minutes.': 'Paste it here, within 15 minutes.',
 	'Relier le compte': 'Connect the account',
+	'Obtenir une clé chez {service}': 'Get a key from {service}',
+	'Tout part chez {service}, et rien n’est gardé ici : Genkano ne garde que l’accès au compte.':
+		'Everything goes to {service}, and nothing is kept here: Genkano only keeps access to the account.',
 	'Adresse de la dernière page': 'Address of the last page',
 	'Elle contient « code= ». Genkano garde l’accès au compte, jamais ton mot de passe.':
 		'It contains “code=”. Genkano keeps access to the account, never your password.',
@@ -1263,5 +1266,22 @@ export const en = {
 	'Garder le compte': 'Keep the account',
 	'Relier un autre compte {service}': 'Connect another {service} account',
 	'Relier ton compte {service}': 'Connect your {service} account',
-	'Oublier le compte {service}': 'Forget the {service} account'
+	'Oublier le compte {service}': 'Forget the {service} account',
+
+	// Caméras
+	Caméra: 'Camera',
+	Arrêter: 'Stop',
+	'Voir en direct': 'Watch live',
+	'Image en direct de {name}': 'Live picture from {name}',
+	'Connexion à la caméra': 'Connecting to the camera',
+	'La caméra se réveille. Cela prend parfois une trentaine de secondes.':
+		'The camera is waking up. This sometimes takes about thirty seconds.',
+	'La caméra ne répond pas. Réessaie dans un instant.':
+		'The camera is not responding. Try again in a moment.',
+	'La liaison avec la caméra s’est coupée.': 'The connection to the camera was lost.',
+	'Ce navigateur ne sait pas montrer l’image de cette caméra.':
+		'This browser cannot show the picture from this camera.',
+	'Montrer en direct': 'Show live',
+	'l’image de ses caméras, mises en relation par {servers}. Genkano n’enregistre rien.':
+		'the picture from its cameras, put in touch by {servers}. Genkano records nothing.'
 } as const;

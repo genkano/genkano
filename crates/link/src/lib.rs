@@ -10,11 +10,12 @@ mod network;
 mod node;
 pub mod wire;
 
+use std::collections::BTreeSet;
 use std::fmt;
 
 pub use code::{Code, ShownCode};
 pub use commands::Commands;
-use genkano_model::{Device, Event};
+use genkano_model::{Device, DeviceId, Event};
 pub use network::{Network, Request};
 pub use node::{Call, Health, Node, Progress};
 
@@ -25,6 +26,8 @@ pub enum Update {
     Online(bool),
     /// La liste complète des appareils, à la connexion puis à chaque changement.
     Devices(Vec<Device>),
+    /// Ceux de ces appareils qui sont des caméras, après chaque liste.
+    Cameras(BTreeSet<DeviceId>),
     /// Le réseau, à la connexion puis à chaque changement.
     Network(Network),
     /// Un changement sur un appareil.

@@ -15,6 +15,7 @@ use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 use crate::catalog::{INTERFACE, fingerprint, knows};
 use crate::esphome::{Connection as EsphomeConnection, MAX_SENT};
 use crate::kept::{self, Kept};
+use crate::live::{Viewings, Watching};
 use crate::manifest::Local;
 use crate::matter::Connection as MatterConnection;
 use crate::mqtt::{Connection, Filter};
@@ -28,8 +29,8 @@ use crate::stream::Streams;
 use crate::tunnel::{Exposing, Exposings};
 use crate::{Account, Card, CardId, Grant, LinkedAccount, Manifest};
 use bindings::genkano::extension::{
-    account, automation, cards, clock, esphome, history, home, host, matter, mqtt, network, peers, provider, screens,
-    tunnel, types,
+    account, automation, cards, clock, esphome, history, home, host, live, matter, mqtt, network, peers, provider,
+    screens, tunnel, types,
 };
 
 pub(crate) mod bindings {
@@ -373,6 +374,7 @@ impl Runtime {
             published: Budget::new(MAX_PUBLISHED),
             visits: Visits::default(),
             exposings: Exposings::default(),
+            viewings: Viewings::default(),
             told: Budget::new(MAX_TOLD),
         };
         let mut store = Store::new(&self.engine, guest);
@@ -505,6 +507,14 @@ impl Instance {
         self.handle(types::Event::Exposing(exposure)).await
     }
 
+    /// Transmet ce que fait une personne qui regarde une caméra.
+    pub(crate) async fn watching(&mut self, watching: Watching) -> Result<(), Failure> {
+        match self.store.data_mut().viewings.follow(watching) {
+            Some(event) => self.handle(event).await,
+            None => Ok(()),
+        }
+    }
+
     /// Transmet une nouvelle au moteur d'automatisations. La première contient
     /// toute la maison : elle peut prendre plus de temps.
     pub(crate) async fn news(&mut self, news: String) -> Result<(), Failure> {
@@ -578,6 +588,7 @@ pub(crate) struct Guest {
     published: Budget,
     visits: Visits,
     exposings: Exposings,
+    viewings: Viewings,
     told: Budget,
 }
 
@@ -705,10 +716,11 @@ impl Guest {
         self.connections.account.as_ref().filter(|account| !account.is_expired())
     }
 
-    /// Cette demande va au serveur de connexions du compte.
+    /// Cette demande va au serveur de connexions du compte, ou à celui d'une caméra.
     fn streams_to(&self, prepared: &Prepared) -> bool {
-        let stream = self.grant.permissions.account().and_then(Account::stream);
-        stream.is_some_and(|stream| stream.covers(&prepared.address))
+        let permissions = &self.grant.permissions;
+        let stream = permissions.account().and_then(Account::stream);
+        stream.into_iter().chain(permissions.live()).any(|server| server.covers(&prepared.address))
     }
 }
 
@@ -870,6 +882,27 @@ impl tunnel::Host for Guest {
 
     fn failed(&mut self, exposure: u64, reason: tunnel::Failure) {
         self.exposings.answer(exposure, Err(reason.into()));
+    }
+}
+
+impl live::Host for Guest {
+    fn offer(&mut self, cameras: Vec<String>) -> Result<(), live::Refusal> {
+        if self.grant.permissions.live().is_empty() || !self.grant.permissions.provide() {
+            return Err(live::Refusal::NotAllowed);
+        }
+        self.provider.show(&cameras)
+    }
+
+    fn ready(&mut self, viewing: u64, servers: Vec<live::IceServer>) {
+        self.viewings.ready(viewing, servers);
+    }
+
+    fn tell(&mut self, viewing: u64, signal: types::Signal) {
+        self.viewings.signal(viewing, signal);
+    }
+
+    fn failed(&mut self, viewing: u64, reason: String) {
+        self.viewings.fail(viewing, shortened(&reason));
     }
 }
 

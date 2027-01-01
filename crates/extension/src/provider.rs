@@ -14,7 +14,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::time::timeout;
 
 use crate::House;
-use crate::runtime::bindings::genkano::extension::{provider, types};
+use crate::runtime::bindings::genkano::extension::{live, provider, types};
 use crate::supervisor::Incoming;
 
 const MAX_DEVICES: usize = 2_000;
@@ -182,6 +182,26 @@ impl Provider {
         known.devices = devices;
         self.house.update(Update::Devices(known.devices.values().cloned().collect()));
         Ok(())
+    }
+
+    /// Ceux des appareils offerts qui sont des caméras.
+    pub(crate) fn show(&self, cameras: &[String]) -> Result<(), live::Refusal> {
+        if cameras.len() > MAX_DEVICES {
+            return Err(live::Refusal::TooMany);
+        }
+        let known = self.known();
+        if !known.retired {
+            let cameras = cameras.iter().filter_map(|own| self.id(own));
+            let cameras = cameras.filter(|id| known.devices.contains_key(id)).collect();
+            self.house.update(Update::Cameras(cameras));
+        }
+        Ok(())
+    }
+
+    /// Le nom que l'extension donne à l'un de ses appareils.
+    pub(crate) fn own(&self, device: &DeviceId) -> Option<String> {
+        self.known().devices.get(device)?;
+        device.as_str().strip_prefix(&self.prefix).map(str::to_owned)
     }
 
     pub(crate) fn reachable(&self, online: bool) {

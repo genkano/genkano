@@ -20,8 +20,8 @@ use wasmtime::{Engine, Error, Result, Store, bail, format_err};
 use crate::catalog::{PACKAGE, readable};
 use crate::runtime::Guest;
 use crate::runtime::bindings::genkano::extension::{
-    account, automation, cards, clock, esphome, history, home, host, matter, mqtt, network, peers, provider, screens,
-    tunnel, types,
+    account, automation, cards, clock, esphome, history, home, host, live, matter, mqtt, network, peers, provider,
+    screens, tunnel, types,
 };
 
 /// Ce que l'hôte copie au plus pour un seul appel : une valeur nommée prend bien
@@ -84,6 +84,10 @@ fn find(interface: &str, function: &str) -> Option<Call> {
         ("host", "wake-in") => now(|guest, (seconds,)| host::Host::wake_in(guest, seconds)),
         ("host", "saved") => now(|guest, ()| host::Host::saved(guest)),
         ("host", "save") => now(|guest, (data,)| host::Host::save(guest, data)),
+        ("live", "offer") => now(|guest, (cameras,)| live::Host::offer(guest, cameras)),
+        ("live", "ready") => now(|guest, (viewing, servers)| live::Host::ready(guest, viewing, servers)),
+        ("live", "tell") => now(|guest, (viewing, signal)| live::Host::tell(guest, viewing, signal)),
+        ("live", "failed") => now(|guest, (viewing, reason)| live::Host::failed(guest, viewing, reason)),
         ("matter", "send") => now(|guest, (message,)| matter::Host::send(guest, message)),
         ("mqtt", "subscribe") => now(|guest, (filter,)| mqtt::Host::subscribe(guest, filter)),
         ("mqtt", "publish") => now(|guest, (topic, payload)| mqtt::Host::publish(guest, topic, payload)),

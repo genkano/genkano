@@ -1,0 +1,18 @@
+[package]
+name = "wyze"
+description = "Les prises et les caméras d'un compte Wyze"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+genkano-wyze.workspace = true
+genkano-kit = { workspace = true, features = ["model"] }
+genkano-model.workspace = true
+
+[lints]
+workspace = true

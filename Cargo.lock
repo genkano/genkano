@@ -1151,7 +1151,9 @@ dependencies = [
  "genkano-link",
  "genkano-model",
  "getrandom 0.4.4",
+ "hmac",
  "jiff",
+ "md-5",
  "mdns-sd",
  "rcgen",
  "reqwest",
@@ -1228,6 +1230,7 @@ dependencies = [
  "argon2",
  "axum",
  "axum-server",
+ "base64 0.23.1",
  "futures-util",
  "genkano-apple-tv",
  "genkano-automation",
@@ -1263,6 +1266,16 @@ name = "genkano-sim"
 version = "0.6.0"
 dependencies = [
  "genkano-model",
+ "serde_json",
+]
+
+[[package]]
+name = "genkano-wyze"
+version = "0.6.0"
+dependencies = [
+ "base64 0.23.1",
+ "genkano-model",
+ "serde",
  "serde_json",
 ]
 

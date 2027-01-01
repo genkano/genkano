@@ -88,12 +88,18 @@ export function emptyHome(): LiveHome {
 	};
 }
 
+/** Marque les caméras parmi les appareils de la maison. */
+function film(live: LiveHome, cameras: string[]) {
+	for (const device of live.home.devices) device.camera = cameras.includes(device.id);
+}
+
 /** Applique un message du serveur. */
 export function apply(live: LiveHome, message: ServerMessage): void {
 	switch (message.type) {
 		case 'snapshot': {
 			const { simulated, offline, revision, home, states, unavailable, actions, matter } = message;
 			Object.assign(live, { simulated, offline, revision, home, states, unavailable, actions });
+			film(live, message.cameras);
 			live.matter = matter;
 			live.esphome = message.esphome;
 			live.linked = message.linked;
@@ -105,6 +111,9 @@ export function apply(live: LiveHome, message: ServerMessage): void {
 			live.network = message.network && received(message.network);
 			return;
 		}
+		case 'cameras':
+			film(live, message.cameras);
+			return;
 		case 'offline':
 			live.offline = message.offline;
 			return;

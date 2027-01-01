@@ -212,8 +212,19 @@ const PHRASES: Record<string, string> = {
 		'The service refused the connection. Start over.',
 	'Le service ne répond pas. Vérifie la connexion à Internet, ou réessaie plus tard.':
 		'The service is not responding. Check the Internet connection, or try again later.',
-	'un compte a un service, une application, un accès, trois adresses complètes, et un jeton envoyé à des adresses que la fiche demande':
-		'an account has a service, an application, a scope, three full addresses, and a token sent to addresses the manifest asks for',
+	"un compte a un service, une façon complète de s'y connecter, et un jeton envoyé à des adresses que la fiche demande":
+		'an account has a service, a complete way to sign in to it, and a token sent to addresses the manifest asks for',
+	'Ce compte se relie sans page de connexion.': 'This account connects without a sign-in page.',
+	'Le service refuse ces informations. Vérifie-les une par une, puis recommence.':
+		'The service refuses this information. Check each item, then try again.',
+	'Ce compte demande aussi un code de vérification, que Genkano ne sait pas encore donner à ce service.':
+		'This account also asks for a verification code, which Genkano cannot give this service yet.',
+	"Le service a reçu trop d'essais. Attends une quinzaine de minutes, puis recommence.":
+		'The service received too many attempts. Wait about fifteen minutes, then try again.',
+	Courriel: 'Email',
+	'Mot de passe': 'Password',
+	'Numéro de la clé (Key ID)': 'Key ID',
+	'Clé (API Key)': 'API key',
 	'Hilo ne répond pas': 'Hilo is not responding',
 	"cet appareil n'est plus dans le compte Hilo": 'this device is no longer in the Hilo account',
 	'cette consigne est hors des bornes': 'this setpoint is out of range',
@@ -224,6 +235,33 @@ const PHRASES: Record<string, string> = {
 	"le compte Hilo est à relier de nouveau, dans l'écran Extensions":
 		'the Hilo account must be connected again, in the Extensions screen',
 	'Hilo a refusé la commande (statut {status})': 'Hilo refused the command (status {status})',
+
+	'Wyze ne répond pas': 'Wyze is not responding',
+	'Wyze répond trop lentement': 'Wyze is responding too slowly',
+	'Wyze répond trop longuement': 'Wyze is sending too long a response',
+	'Genkano refuse la demande': 'Genkano refuses the request',
+	'Wyze demande de patienter : trop de demandes': 'Wyze asks to wait: too many requests',
+	'Wyze refuse {what} (statut {status})': 'Wyze refuses {what} (status {status})',
+	'Wyze refuse {what} (code {code})': 'Wyze refuses {what} (code {code})',
+	"Wyze n'a pas donné {what}": 'Wyze did not give {what}',
+	'la commande': 'the command',
+	'la caméra': 'the camera',
+	'le réveil de la caméra': 'the wake-up of the camera',
+	"l'appareil ne répond pas à Wyze": 'the device is not responding to Wyze',
+	'le compte Wyze est à relier de nouveau': 'the Wyze account must be connected again',
+	"cet appareil n'est plus dans le compte Wyze": 'this device is no longer in the Wyze account',
+	"cette caméra n'est plus dans le compte Wyze": 'this camera is no longer in the Wyze account',
+	'la caméra est hors ligne': 'the camera is offline',
+	"la caméra est éteinte dans l'application Wyze": 'the camera is turned off in the Wyze app',
+	"Wyze ne donne pas l'image de ce modèle de caméra":
+		'Wyze does not provide the picture from this camera model',
+	"l'extension qui relie cette caméra est arrêtée":
+		'the extension that connects this camera is stopped',
+	'le service de la caméra ne répond pas': 'the camera service is not responding',
+	'la caméra ne répond pas': 'the camera is not responding',
+	'ce navigateur répond de travers': 'this browser gives an unexpected response',
+	'trop de caméras sont regardées en même temps': 'too many cameras are being watched at once',
+	"Cet appareil n'est pas une caméra.": 'This device is not a camera.',
 
 	'elle a planté': 'it crashed',
 	'elle a planté : {error}': 'it crashed: {error}',

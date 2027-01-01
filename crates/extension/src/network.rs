@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
-use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderName, HeaderValue, LOCATION};
-use reqwest::{Client, Method, StatusCode, Url, redirect};
+use reqwest::header::{HeaderMap, HeaderName, HeaderValue, LOCATION};
+use reqwest::{Client, Method, Url, redirect};
 use rustls::crypto::CryptoProvider;
 use rustls::{ClientConfig, RootCertStore};
 use serde::{Deserialize, Serialize};
@@ -316,22 +316,26 @@ impl Prepared {
     /// Envoie la demande avec le jeton d'un compte, à la place de celui que
     /// l'extension aurait écrit.
     pub(crate) async fn send_as(
-        mut self,
+        self,
         client: Client,
         account: LinkedAccount,
     ) -> Result<types::Response, types::RequestFailure> {
-        let access = account.access().await.map_err(|_| types::RequestFailure::Unreachable)?;
-        self.request.headers_mut().insert(AUTHORIZATION, access.clone());
-        let (address, again) = (self.address.clone(), self.request.try_clone());
-        let response = self.send(client.clone()).await?;
-        if response.status != StatusCode::UNAUTHORIZED.as_u16() {
+        let Self { address, request: unsigned } = self;
+        let signed = async || {
+            let access = account.access().await.ok()?;
+            let mut request = unsigned.try_clone()?;
+            account.sign(&access, &mut request).ok()?;
+            Some((access, Self { address: address.clone(), request }))
+        };
+        let (access, first) = signed().await.ok_or(types::RequestFailure::Unreachable)?;
+        let response = first.send(client.clone()).await?;
+        if !account.rejects(response.status, &response.body) {
             return Ok(response);
         }
         // Refusé avant sa fin : un jeton neuf suffit d'habitude.
         account.refused(&access).await;
-        let (Some(mut request), Ok(access)) = (again, account.access().await) else { return Ok(response) };
-        request.headers_mut().insert(AUTHORIZATION, access);
-        Self { address, request }.send(client).await
+        let Some((_, again)) = signed().await else { return Ok(response) };
+        again.send(client).await
     }
 
     pub(crate) async fn send(self, client: Client) -> Result<types::Response, types::RequestFailure> {

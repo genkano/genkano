@@ -25,7 +25,7 @@ use crate::network::{MAX_RESPONSE, Prepared, TIMEOUT, addresses};
 use crate::runtime::bindings::genkano::extension::types;
 
 /// Les connexions ouvertes à la fois.
-const MAX_OPEN: usize = 2;
+const MAX_OPEN: usize = 8;
 const SEND: Duration = Duration::from_secs(10);
 const PING: Duration = Duration::from_secs(20);
 /// Un service qui ne répond plus aux pings est considéré comme coupé.
@@ -257,7 +257,6 @@ mod tests {
         assert_eq!(streams.next().await.response.unwrap().body, b"bonjour");
 
         assert!(streams.open(2, asked(url.clone())));
-        assert!(!streams.open(3, asked(url)));
         assert_eq!(status(&streams.next().await), (2, Some(101)));
         // Une connexion fermée par l'extension ne dit plus rien.
         streams.send(2, "perdu".into());

@@ -5,6 +5,7 @@
 	import type { Device } from '#lib/model.ts';
 	import { controlIcon, glanceOf, isActive } from '#lib/room.ts';
 	import { Setting } from '#lib/setting.svelte.ts';
+	import Camera from './Camera.svelte';
 	import Icon from './Icon.svelte';
 	import LightButton from './LightButton.svelte';
 	import Stepper from './Stepper.svelte';
@@ -56,6 +57,7 @@
 				{glance.status}
 			</span>{/if}
 	</div>
+	{#if device.camera}<Camera {device} {disabled} />{/if}
 	{#if glance.value || (limits && target !== undefined)}
 		<div class="main">
 			{#if glance.value}<p class="value">{glance.value}</p>{/if}

@@ -330,6 +330,34 @@ interface types {
         secret: string,
     }
 
+    /// Une personne veut voir une caméra.
+    record viewing {
+        /// À répéter dans chaque réponse.
+        id: u64,
+        device: string,
+    }
+
+    /// Un chemin possible entre la caméra et le navigateur.
+    record candidate {
+        candidate: string,
+        sdp-mid: option<string>,
+        sdp-line: option<u16>,
+    }
+
+    /// Ce que le navigateur et la caméra se disent pour se joindre (WebRTC).
+    variant signal {
+        /// Le navigateur dit ce qu'il sait recevoir, au format SDP.
+        offer(string),
+        /// La caméra accepte, au format SDP.
+        answer(string),
+        candidate(candidate),
+    }
+
+    record signaling {
+        viewing: u64,
+        signal: signal,
+    }
+
     variant event {
         state-changed(state-change),
         /// Un appui sur le bouton d'un appareil visible.
@@ -366,6 +394,12 @@ interface types {
         /// Une nouvelle pour le moteur d'automatisations, en JSON.
         automation(string),
         exposing(exposure),
+        /// Attend `live.ready` ou `live.failed`.
+        watched(viewing),
+        /// Le navigateur répond, après `live.ready`.
+        signaled(signaling),
+        /// La personne est partie : ce qui a été ouvert pour elle est à fermer.
+        unwatched(u64),
     }
 }
 
@@ -614,6 +648,39 @@ interface tunnel {
     /// Le tunnel existe et le nom y mène.
     opened: func(exposure: u64, route: route);
     failed: func(exposure: u64, reason: failure);
+}
+
+/// Les caméras que l'extension montre en direct, avec la permission `live`. Elle porte
+/// l'offre du navigateur à la caméra et rapporte la réponse, à la façon de son service,
+/// par exemple sur une connexion de `network.connect`. L'image va ensuite de la caméra
+/// au navigateur par WebRTC, sans passer par l'extension ni par Genkano, et n'est
+/// gardée nulle part.
+interface live {
+    use types.{signal};
+
+    /// Un serveur STUN ou TURN, qui aide deux machines à se joindre.
+    record ice-server {
+        url: string,
+        /// Vide sans nom ni mot de passe.
+        username: string,
+        credential: string,
+    }
+
+    enum refusal {
+        /// La permission n'a pas été acceptée.
+        not-allowed,
+        /// Trop d'appareils.
+        too-many,
+    }
+
+    /// Ceux de ses appareils qui sont des caméras. Un appareil inconnu est ignoré.
+    offer: func(cameras: list<string>) -> result<_, refusal>;
+    /// La caméra attend l'offre du navigateur.
+    ready: func(viewing: u64, servers: list<ice-server>);
+    /// Ce que dit la caméra. Une offre est ignorée : seul le navigateur en fait.
+    tell: func(viewing: u64, signal: signal);
+    /// La caméra ne se montrera pas. La raison est lue par la personne, en français.
+    failed: func(viewing: u64, reason: string);
 }
 
 /// Les automatisations de la maison, avec la permission `automation`. Genkano
@@ -979,8 +1046,8 @@ interface network {
     fetch: func(request: request) -> result<u32, refusal>;
 
     /// Ouvre une connexion qui reste ouverte (WebSocket), vers le serveur `stream` du
-    /// compte ou un de ses sous-domaines, 2 au plus. L'adresse commence par
-    /// `https://`, comme pour `fetch`. Ce qui suit arrive dans `answered`, toujours
+    /// compte, un de ceux de `live`, ou un de leurs sous-domaines, 8 au plus. L'adresse
+    /// commence par `https://`, comme pour `fetch`. Ce qui suit arrive dans `answered`, toujours
     /// avec ce numéro : le statut 101 quand elle est ouverte, le statut 200 pour
     /// chaque message, puis un échec quand elle est fermée. Elle ne se rouvre pas
     /// d'elle-même.
@@ -1036,6 +1103,7 @@ world extension {
     import history;
     import home;
     import host;
+    import live;
     import matter;
     import mqtt;
     import network;
