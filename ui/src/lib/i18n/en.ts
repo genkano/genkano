@@ -1159,6 +1159,28 @@ export const en = {
 	'{name} sur {screen}': '{name} on {screen}',
 	'Pas encore placés': 'Not placed yet',
 	rien: 'nothing',
+	'Sur sa base': 'Docked',
+	Nettoie: 'Cleaning',
+	'À l’arrêt': 'Stopped',
+	'Rentre à sa base': 'Returning to its dock',
+	'A besoin d’aide': 'Needs help',
+	Nettoyer: 'Clean',
+	Rentrer: 'Dock',
+	'Nettoyer, {name}': 'Clean, {name}',
+	'arrive à sa base': 'reaches its dock',
+	'est à sa base': 'is docked',
+	'commence à nettoyer': 'starts cleaning',
+	nettoie: 'is cleaning',
+	's’arrête hors de sa base': 'stops away from its dock',
+	'est à l’arrêt hors de sa base': 'is stopped away from its dock',
+	'prend le chemin de sa base': 'heads for its dock',
+	'rentre à sa base': 'is returning to its dock',
+	'demande de l’aide': 'asks for help',
+	'attend de l’aide': 'needs help',
+	'lancer le ménage de': 'start cleaning with',
+	'renvoyer à sa base': 'send to its dock',
+	'ce que font les aspirateurs': 'what the vacuums are doing',
+	'lancer et arrêter les aspirateurs': 'start and stop the vacuums',
 	'En lecture': 'Playing',
 	'En pause': 'Paused',
 	'Volume {value} %': 'Volume {value}%',
@@ -1218,6 +1240,9 @@ export const en = {
 		'They are added and removed in their own app.',
 	'Agir avec un compte en ligne': 'Act with an online account',
 	'ton compte {service}, relié sur {site}': 'your {service} account, connected on {site}',
+	'ton compte {service}, relié par l’extension elle-même':
+		'your {service} account, connected by the extension itself',
+	'tous les sites de {site}': 'every site of {site}',
 	'une connexion ouverte avec {site} et ses sous-domaines':
 		'an open connection with {site} and its subdomains',
 	'Compte {service}': '{service} account',
@@ -1231,6 +1256,14 @@ export const en = {
 		'Sign in. You then land on a page of {site}: choose nothing there, and copy its whole address.',
 	'Colle-la ici, dans les 15 minutes.': 'Paste it here, within 15 minutes.',
 	'Relier le compte': 'Connect the account',
+	'Balaie ce code avec l’application du service, puis accepte la demande.':
+		'Scan this code with the service’s app, then accept the request.',
+	'Code QR à balayer avec l’application': 'QR code to scan with the app',
+	'En attente de ton accord.': 'Waiting for your approval.',
+	'Aide de {service}': 'Help from {service}',
+	'Obtenir une clé chez {service}': 'Get a key from {service}',
+	'Tout part chez {service}, et rien n’est gardé ici : Genkano ne garde que l’accès au compte.':
+		'Everything goes to {service}, and nothing is kept here: Genkano only keeps access to the account.',
 	'Adresse de la dernière page': 'Address of the last page',
 	'Elle contient « code= ». Genkano garde l’accès au compte, jamais ton mot de passe.':
 		'It contains “code=”. Genkano keeps access to the account, never your password.',
@@ -1241,5 +1274,20 @@ export const en = {
 	'Garder le compte': 'Keep the account',
 	'Relier un autre compte {service}': 'Connect another {service} account',
 	'Relier ton compte {service}': 'Connect your {service} account',
-	'Oublier le compte {service}': 'Forget the {service} account'
+	'Oublier le compte {service}': 'Forget the {service} account',
+
+	// Caméras
+	Caméra: 'Camera',
+	Arrêter: 'Stop',
+	'Voir en direct': 'Watch live',
+	'Image en direct de {name}': 'Live picture from {name}',
+	'Connexion à la caméra': 'Connecting to the camera',
+	'La caméra ne répond pas. Réessaie dans un instant.':
+		'The camera is not responding. Try again in a moment.',
+	'La liaison avec la caméra s’est coupée.': 'The connection to the camera was lost.',
+	'Ce navigateur ne sait pas montrer l’image de cette caméra.':
+		'This browser cannot show the picture from this camera.',
+	'Montrer en direct': 'Show live',
+	'l’image de ses caméras, mises en relation par {servers}. Genkano n’enregistre rien.':
+		'the picture from its cameras, put in touch by {servers}. Genkano records nothing.'
 } as const;

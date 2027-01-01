@@ -1,0 +1,53 @@
+{
+  "id": "wyze",
+  "name": "Wyze",
+  "version": "0.1.0",
+  "description": "Montre tes caméras Wyze en direct et commande tes prises, par Internet, avec ton compte Wyze.",
+  "permissions": {
+    "provide": true,
+    "network": ["https://app.wyzecam.com"],
+    "live": ["https://kinesisvideo.us-west-2.amazonaws.com"],
+    "account": {
+      "service": "Wyze",
+      "form": {
+        "fields": [
+          { "id": "email", "label": "Courriel" },
+          { "id": "password", "label": "Mot de passe", "secret": true, "md5": 3 },
+          { "id": "key_id", "label": "Numéro de la clé (Key ID)" },
+          { "id": "api_key", "label": "Clé (API Key)", "secret": true }
+        ],
+        "help": "https://developer-api-console.wyze.com/#/apikey/view",
+        "login": {
+          "url": "https://auth-prod.api.wyze.com/api/user/login",
+          "headers": { "keyid": "{{key_id}}", "apikey": "{{api_key}}" },
+          "body": { "email": "{{email}}", "password": "{{password}}" },
+          "access": "/access_token",
+          "refresh": "/refresh_token"
+        },
+        "renew": {
+          "url": "https://app.wyzecam.com/app/user/refresh_token",
+          "headers": { "x-api-key": "WMXHYf79Nr5gIlt3r0r7p9Tcw5bvs6BB4U8O8nGJ" },
+          "body": {
+            "access_token": "",
+            "app_name": "com.hualai.WyzeCam",
+            "app_ver": "wyze_developer_api",
+            "app_version": "wyze_developer_api",
+            "phone_id": "wyze_developer_api",
+            "phone_system_type": "1",
+            "refresh_token": "{{refresh}}",
+            "sc": "wyze_developer_api",
+            "sv": "wyze_developer_api",
+            "ts": "{{now}}"
+          },
+          "access": "/data/access_token",
+          "refresh": "/data/refresh_token"
+        },
+        "lasts_s": 82800,
+        "code_at": "/mfa_options",
+        "refused": { "at": "/code", "values": ["2001", "2002"] },
+        "hmac_md5": "gbJojEBViLklgwyyDikx5ztSvKBXI5oU"
+      },
+      "api": ["https://app.wyzecam.com"]
+    }
+  }
+}

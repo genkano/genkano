@@ -166,6 +166,7 @@ fn number(state: State) -> Option<i64> {
         | State::HeatingMode(_)
         | State::Lock(_)
         | State::Playing(_)
+        | State::Vacuum(_)
         | State::Heating(_)
         | State::LockJammed(_)
         | State::Occupancy(_)

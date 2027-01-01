@@ -1,0 +1,34 @@
+{
+  "id": "tuya",
+  "name": "Tuya",
+  "version": "0.1.0",
+  "description": "Suit et commande les prises, lumières, volets, thermostats et détecteurs de ton compte Smart Life ou Tuya Smart, par Internet.",
+  "needs": "0.12",
+  "permissions": {
+    "provide": true,
+    "network": [
+      "https://apigw.iotbing.com",
+      "https://*.tuyacn.com",
+      "https://*.tuyaeu.com",
+      "https://*.tuyain.com",
+      "https://*.tuyaus.com",
+      "tls://*.tuyacn.com:8883",
+      "tls://*.tuyaeu.com:8883",
+      "tls://*.tuyain.com:8883",
+      "tls://*.tuyaus.com:8883"
+    ],
+    "account": {
+      "service": "Tuya",
+      "own": {
+        "fields": [
+          {
+            "id": "user_code",
+            "label": "Code d’utilisateur",
+            "hint": "Dans l’application Smart Life ou Tuya Smart : Moi, la roue en haut à droite, Compte et sécurité, puis Code d’utilisateur, tout en bas. Ouvre cette page sur un autre écran que ton téléphone : tu y balaieras un code."
+          }
+        ],
+        "scan": "Dans l’application, touche le + en haut à droite, puis le lecteur de code. Balaie ce code et accepte la demande. Elle peut nommer Home Assistant : c’est la porte que Tuya ouvre aux maisons comme la tienne."
+      }
+    }
+  }
+}

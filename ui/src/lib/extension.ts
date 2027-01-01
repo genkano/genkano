@@ -1,6 +1,6 @@
 import { t } from './i18n';
 import { said } from './i18n/phrases';
-import type { Capability, Device, Extension, Permissions } from './model';
+import type { Capability, Device, Extension, OnlineAccount, Permissions } from './model';
 
 /** Ce que contient chaque capacité, pour la personne qui l'accorde. */
 const SEEN: Record<Capability, string> = {
@@ -25,7 +25,8 @@ const SEEN: Record<Capability, string> = {
 	consumption: t('la consommation électrique'),
 	battery: t('le niveau des piles'),
 	playing: t('ce qui est en lecture'),
-	volume: t('le volume des téléviseurs et des enceintes')
+	volume: t('le volume des téléviseurs et des enceintes'),
+	vacuum: t('ce que font les aspirateurs')
 };
 
 /** Un capteur n'a pas de commande. */
@@ -39,7 +40,8 @@ const DONE: Partial<Record<Capability, string>> = {
 	heating_mode: t('changer le mode du chauffage'),
 	lock: t('verrouiller et déverrouiller les serrures'),
 	playing: t('lancer et arrêter la lecture'),
-	volume: t('régler le volume')
+	volume: t('régler le volume'),
+	vacuum: t('lancer et arrêter les aspirateurs')
 };
 
 export interface Right {
@@ -54,6 +56,25 @@ export interface Right {
 export interface Rights {
 	title: string;
 	rights: Right[];
+}
+
+/** Comment la personne relie un compte. */
+function linkingOf(account: OnlineAccount): string {
+	const { service } = account;
+	if (account.own) return t('ton compte {service}, relié par l’extension elle-même', { service });
+	const page = account.form ? account.form.login.url : account.authorize;
+	return t('ton compte {service}, relié sur {site}', { service, site: new URL(page).hostname });
+}
+
+/** Ce qui compte dans l'accord : les textes d'une extension peuvent changer sans lui. */
+function essence(account: OnlineAccount | undefined): string | undefined {
+	return JSON.stringify(account?.own ? [account.service] : account);
+}
+
+/** Une adresse d'Internet, sans ce qui va de soi. */
+function siteOf(address: string): string {
+	const site = address.replace(/^(https|tls):\/\//, '');
+	return site.startsWith('*.') ? t('tous les sites de {site}', { site: site.slice(2) }) : site;
 }
 
 /** Les permissions demandées, en clair, sans les groupes vides. */
@@ -107,12 +128,7 @@ export function rightsOf({
 			(one) => DONE[one] ?? one,
 			(one) => one === 'lock'
 		),
-		group(
-			t('Échanger des données avec'),
-			'network',
-			(one) => one.replace(/^https:\/\//, ''),
-			(one) => one.startsWith('http:')
-		),
+		group(t('Échanger des données avec'), 'network', siteOf, (one) => one.startsWith('http:')),
 		group(
 			t('Lire et écrire sur le courtier MQTT'),
 			'mqtt',
@@ -209,14 +225,9 @@ export function rightsOf({
 				? [
 						{
 							key: 'account',
-							text: t('ton compte {service}, relié sur {site}', {
-								service: permissions.account.service,
-								site: new URL(permissions.account.authorize).hostname
-							}),
+							text: linkingOf(permissions.account),
 							// Un accord donné par une version plus ancienne n'en dit rien.
-							fresh:
-								known !== undefined &&
-								JSON.stringify(known.account) !== JSON.stringify(permissions.account),
+							fresh: known !== undefined && essence(known.account) !== essence(permissions.account),
 							serious: true
 						},
 						...(permissions.account.stream
@@ -245,6 +256,23 @@ export function rightsOf({
 							// Un accord donné par une version plus ancienne n'en dit rien.
 							fresh: known !== undefined && !known.tunnel,
 							serious: true
+						}
+					]
+				: []
+		},
+		{
+			title: t('Montrer en direct'),
+			rights: permissions.live?.length
+				? [
+						{
+							key: 'live',
+							text: t(
+								'l’image de ses caméras, mises en relation par {servers}. Genkano n’enregistre rien.',
+								{ servers: permissions.live.map((one) => new URL(one).hostname).join(', ') }
+							),
+							fresh:
+								known !== undefined && !permissions.live.every((one) => known.live?.includes(one)),
+							serious: false
 						}
 					]
 				: []

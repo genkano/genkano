@@ -48,6 +48,8 @@ enum Message<'a> {
         home: &'a Home,
         states: BTreeMap<&'a str, Vec<State>>,
         unavailable: &'a BTreeSet<DeviceId>,
+        /// Les appareils à voir en direct.
+        cameras: &'a BTreeSet<DeviceId>,
         /// Le dernier appui sur les boutons de chaque appareil.
         actions: &'a BTreeMap<DeviceId, LastAction>,
         /// Absent si la maison n'utilise pas Zigbee.
@@ -77,6 +79,10 @@ enum Message<'a> {
     },
     Linked {
         linked: Vec<LinkedView<'a>>,
+    },
+    /// Toutes les caméras de la maison.
+    Cameras {
+        cameras: &'a BTreeSet<DeviceId>,
     },
     Offline {
         offline: &'a BTreeSet<Source>,
@@ -186,6 +192,7 @@ pub(crate) struct World {
     home: Home,
     states: BTreeMap<DeviceId, DeviceStates>,
     unavailable: BTreeSet<DeviceId>,
+    cameras: BTreeSet<DeviceId>,
     actions: BTreeMap<DeviceId, LastAction>,
     /// D'où vient chaque appareil. Vide pour une maison simulée.
     sources: BTreeMap<DeviceId, Source>,
@@ -260,6 +267,7 @@ impl Hub {
             home,
             states,
             unavailable: BTreeSet::new(),
+            cameras: BTreeSet::new(),
             actions: BTreeMap::new(),
             sources: BTreeMap::new(),
             network: None,
@@ -295,6 +303,7 @@ impl Hub {
             home: Home::default(),
             states: BTreeMap::new(),
             unavailable: BTreeSet::new(),
+            cameras: BTreeSet::new(),
             actions: BTreeMap::new(),
             sources: BTreeMap::new(),
             network: zigbee.then(Default::default),
@@ -425,6 +434,17 @@ impl Hub {
                 let known = world.known();
                 self.automations.tell(&mut world, News::Devices(known));
                 world.snapshot()
+            }
+            Update::Cameras(cameras) => {
+                let World { cameras: all, sources, .. } = &mut *world;
+                let own = |device: &DeviceId| sources.get(device) == Some(source);
+                let before = all.clone();
+                all.retain(|device| !own(device));
+                all.extend(cameras.into_iter().filter(own));
+                if *all == before {
+                    return;
+                }
+                encode(&Message::Cameras { cameras: all })
             }
             Update::Network(network) => match source {
                 Source::Zigbee => {
@@ -624,6 +644,15 @@ impl World {
         }
     }
 
+    pub(crate) fn is_camera(&self, device: &DeviceId) -> bool {
+        self.cameras.contains(device)
+    }
+
+    /// D'où vient un appareil.
+    pub(crate) fn source(&self, device: &DeviceId) -> Option<&Source> {
+        self.sources.get(device)
+    }
+
     pub(crate) fn is_simulated(&self) -> bool {
         self.simulated
     }
@@ -644,6 +673,7 @@ impl World {
             home: &self.home,
             states: self.states.iter().map(|(id, states)| (id.as_str(), states.iter().collect())).collect(),
             unavailable: &self.unavailable,
+            cameras: &self.cameras,
             actions: &self.actions,
             network: self.network.as_ref().map(NetworkView::from),
             matter: self.matter.as_ref().map(MatterView::from),
@@ -676,6 +706,7 @@ impl World {
         }
         self.states.retain(|id, _| self.home.device(id).is_some());
         self.unavailable.retain(|id| self.home.device(id).is_some());
+        self.cameras.retain(|id| self.home.device(id).is_some());
         self.actions.retain(|id, _| self.home.device(id).is_some());
     }
 }

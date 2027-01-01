@@ -17,7 +17,8 @@ function found(path: string, pattern: RegExp): string[] {
 	);
 }
 
-const ERRORS = /#\[error\(\s*"([^"]+)"/g;
+/** Un message qui n'est qu'un trou est écrit ailleurs. */
+const ERRORS = /#\[error\(\s*"(?!\{0\}")([^"]+)"/g;
 /** Une phrase entière : une majuscule au début, un point à la fin. */
 const SENTENCES = /"([A-ZÉ][^"\n]* [^"\n]*\.)"/g;
 
@@ -55,7 +56,14 @@ const SOURCES: [string, RegExp][] = [
 		`crates/${name}/src/controller.rs`,
 		/(?:failed\("|Output::Failed\(order, ")([^"]+)"/g
 	]),
+	['crates/tuya/src/account.rs', /(?:: &str =|fail\((?:&format!\()?)\s*"([^"{]+\.)"/g],
 	['crates/hilo/src/controller.rs', /(?:: &str =|Err\(|ok_or\(|\|_\||\(order,)\s*"([^"]+)"/g],
+	[
+		'crates/wyze/src/controller.rs',
+		/(?:UNREACHABLE: &str =|(?:Lost\([^)]*\)|429\)|Self::Offline|None|self\.expired) =>|Err\(|order, )\s*"((?!Compte|Se )[^"0][^"]+)"/g
+	],
+	['crates/extension/src/live.rs', /(?:error|Refused)\("([^"{]+)"/g],
+	['crates/server/src/cameras.rs', /Refused\("([^"]+)"/g],
 	['crates/esphome/src/controller.rs', /(?:ok_or|Err)\("([^"]+)"\)/g],
 	['crates/zigbee/src/bridge.rs', /ok_or\("([^"]+)"\)/g]
 ];

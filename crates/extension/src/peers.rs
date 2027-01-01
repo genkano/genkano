@@ -450,6 +450,18 @@ impl Reporter {
     }
 }
 
+/// Qui reçoit ce que dit l'autre bout d'une connexion.
+pub(crate) trait Ear: Sync {
+    /// Attend la place qu'il faut : une extension lente ralentit la lecture.
+    fn hear(&self, data: Vec<u8>) -> impl Future<Output = io::Result<()>> + Send;
+}
+
+impl Ear for Reporter {
+    async fn hear(&self, data: Vec<u8>) -> io::Result<()> {
+        self.tell(Heard::Data(data)).await
+    }
+}
+
 /// Comment joindre un appareil.
 pub(crate) enum Way {
     /// Sans chiffrement.
@@ -517,9 +529,10 @@ async fn greeted(host: &str, port: u16, identity: Option<PeerIdentity>) -> io::R
     Ok((stream, certificate))
 }
 
-async fn exchange(
+/// Transmet ce que l'autre bout envoie, et lui envoie les messages, jusqu'à la coupure.
+pub(crate) async fn exchange(
     stream: impl AsyncRead + AsyncWrite,
-    reporter: &Reporter,
+    ear: &impl Ear,
     mut outgoing: mpsc::Receiver<Vec<u8>>,
 ) -> io::Result<()> {
     let (mut reader, mut writer) = tokio::io::split(stream);
@@ -530,7 +543,7 @@ async fn exchange(
             if length == 0 {
                 return io::Result::Ok(());
             }
-            reporter.tell(Heard::Data(piece[..length].to_vec())).await?;
+            ear.hear(piece[..length].to_vec()).await?;
         }
     };
     // Une extension en retard de lecture peut encore écrire.

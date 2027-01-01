@@ -138,6 +138,45 @@ describe('permissions d’une extension', () => {
 		expect(asked(none)?.map(({ fresh }) => fresh)).toEqual([true, true]);
 	});
 
+	it('disent où part ce qui est écrit pour relier un compte', () => {
+		const none = { ...permissions, read: [], control: [], network: [] };
+		const account = {
+			service: 'Essai',
+			api: ['https://api.example.com'],
+			form: { fields: [], login: { url: 'https://compte.example.com/login' } }
+		};
+		const [asked] = rightsOf(extension({ permissions: { ...none, account }, granted: null }));
+		expect(asked.rights.map(({ text }) => text)).toEqual([
+			'ton compte Essai, relié sur compte.example.com'
+		]);
+		const scanned = {
+			service: 'Essai',
+			own: { fields: [] }
+		};
+		const [other] = rightsOf(
+			extension({ permissions: { ...none, account: scanned }, granted: null })
+		);
+		expect(other.rights.map(({ text }) => text)).toEqual([
+			'ton compte Essai, relié par l’extension elle-même'
+		]);
+		// Ses textes peuvent changer sans un nouvel accord.
+		const before = { ...scanned, own: { fields: [], scan: 'Balaie' } };
+		const granted = { permissions: { ...none, account: before }, devices: 'all' as const };
+		const [same] = rightsOf(extension({ permissions: { ...none, account: scanned }, granted }));
+		expect(same.rights[0].fresh).toBe(false);
+	});
+
+	it('disent une étoile en mots', () => {
+		const network = ['https://a.example.com', 'https://*.example.com', 'tls://*.example.com:8883'];
+		const none = { ...permissions, read: [], control: [], network };
+		const [asked] = rightsOf(extension({ permissions: none, granted: null }));
+		expect(asked.rights.map(({ text }) => text)).toEqual([
+			'a.example.com',
+			'tous les sites de example.com',
+			'tous les sites de example.com:8883'
+		]);
+	});
+
 	it('disent quel genre d’appareils elle joint dans la maison', () => {
 		const none = { ...permissions, read: [], control: [], network: [] };
 		const local = { service: '_googlecast._tcp', ports: [8009], identity: false };
@@ -192,6 +231,22 @@ describe('permissions d’une extension', () => {
 		);
 		expect(groups.map(({ title }) => title)).toEqual(['Ouvrir à Internet']);
 		expect(groups[0]?.rights[0]).toMatchObject({ key: 'tunnel', fresh: true, serious: true });
+	});
+
+	it('disent où les caméras rencontrent un navigateur', () => {
+		const none = { ...permissions, read: [], control: [], network: [] };
+		const live = ['https://camera.example.com'];
+		const asks = (known: object) =>
+			rightsOf(
+				extension({
+					permissions: { ...none, live },
+					granted: { permissions: { ...none, ...known }, devices: 'all' }
+				})
+			)[0];
+		expect(asks({})?.title).toBe('Montrer en direct');
+		expect(asks({})?.rights[0]).toMatchObject({ key: 'live', fresh: true });
+		expect(asks({})?.rights[0]?.text).toContain('camera.example.com');
+		expect(asks({ live })?.rights[0]?.fresh).toBe(false);
 	});
 
 	it('préviennent quand une valeur peut sortir de la maison', () => {

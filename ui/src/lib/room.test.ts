@@ -17,6 +17,20 @@ describe('pièce', () => {
 		).toEqual(['lamp', 'plug', 'cover', 'heating', 'lock', undefined]);
 	});
 
+	it('montre une caméra, qui n’a aucune valeur', () => {
+		const camera = {
+			id: 'c',
+			name: 'Entrée',
+			placement: null,
+			capabilities: [],
+			camera: true
+		};
+		expect(controlIcon(camera)).toBe('camera');
+		expect(valuesOf(live, camera)).toBe('Caméra');
+		expect(glanceOf(live, camera)).toMatchObject({ available: true, status: 'Caméra' });
+		expect(glanceOf({ ...live, unavailable: ['c'] }, camera).status).toBe('Injoignable');
+	});
+
 	it('préfère le capteur de climat au radiateur', () => {
 		const home = {
 			...live,
@@ -49,6 +63,26 @@ describe('pièce', () => {
 		expect(isActive({ ...live, states: {} }, cover)).toBe(false);
 		const states = { [cover.id]: [{ capability: 'battery' as const, value: 70 }] };
 		expect(valuesOf({ ...live, states }, cover)).toBe('Pile 70\u00a0%');
+	});
+
+	it('dit ce que fait un aspirateur', () => {
+		const robot = live.home.devices.find(({ id }) => id === 'cuisine.aspirateur')!;
+		const doing = (value: 'docked' | 'cleaning'): LiveHome => ({
+			...live,
+			states: {
+				[robot.id]: [
+					{ capability: 'vacuum', value },
+					{ capability: 'battery', value: 95 }
+				]
+			}
+		});
+		expect(controlIcon(robot)).toBe('vacuum');
+		expect(isActive(doing('docked'), robot)).toBe(false);
+		expect(isActive(doing('cleaning'), robot)).toBe(true);
+		expect(glanceOf(doing('cleaning'), robot)).toMatchObject({
+			status: 'Nettoie',
+			details: ['Pile 95\u00a0%']
+		});
 	});
 
 	it('montre d’abord la mesure utile et ce que fait l’appareil', () => {

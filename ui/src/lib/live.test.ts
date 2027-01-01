@@ -17,6 +17,7 @@ function lampHome(): LiveHome {
 		},
 		states: { a: [{ capability: 'power', value: false }] },
 		unavailable: [],
+		cameras: [],
 		actions: {},
 		network: null,
 		matter: null,
@@ -139,6 +140,7 @@ describe('état en direct', () => {
 		apply(live, {
 			type: 'snapshot',
 			...lampHome(),
+			cameras: [],
 			network: null,
 			matter: null,
 			esphome: null,
@@ -158,6 +160,13 @@ describe('état en direct', () => {
 		const data = { capability: 'water_leak', value: true } as const;
 		send(live, { at_ms: 0, device: 'a', event: 'state_changed', data });
 		expect(live.states.a).toEqual([data]);
+	});
+
+	it('marque les caméras', () => {
+		const live = lampHome();
+		expect(live.home.devices[0].camera).toBe(false);
+		apply(live, { type: 'cameras', cameras: ['a'] });
+		expect(live.home.devices[0].camera).toBe(true);
 	});
 
 	it('remplace les cartes des extensions', () => {

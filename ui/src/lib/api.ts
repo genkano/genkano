@@ -3,12 +3,22 @@ import { said } from './i18n/phrases';
 
 /** L'état d'une connexion à laquelle il manque le code du téléphone. */
 const CODE_NEEDED = 428;
+/** Le serveur attend encore quelqu'un. */
+const WAITING = 202;
+/** C'est fait, sans rien à ajouter. */
+const NOTHING = 204;
 
 type Method = 'POST' | 'PUT' | 'DELETE';
 
 /** Envoie une demande au serveur. Rend le problème à montrer, ou `null`. */
 export const request = async (method: Method, path: string, body?: unknown) =>
 	(await send(method, path, body)).problem;
+
+/** La personne a-t-elle balayé le code QR ? `waiting` : pas encore. */
+export async function scanned(path: string) {
+	const { problem, status } = await send('PUT', path, { waiting: true });
+	return { problem, waiting: status === WAITING };
+}
 
 /** Ouvre une session. Hors de la maison, le serveur demande aussi un code. */
 export async function signIn(name: string, password: string, code?: string) {
@@ -36,18 +46,23 @@ async function send(
 	}
 }
 
-/** Pose une question au serveur. Rend sa réponse, ou le problème à montrer. */
+/**
+ * Pose une question au serveur. Rend sa réponse, ou le problème à montrer. Le type
+ * admet `undefined` quand le serveur peut n'avoir rien à dire.
+ */
 export async function ask<T>(
 	path: string,
-	body: unknown
+	body: unknown,
+	patience = PATIENCE
 ): Promise<{ answer: T } | { problem: string }> {
 	try {
 		const response = await fetch(`/api/v1/${path}`, {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
 			body: JSON.stringify(body),
-			signal: AbortSignal.timeout(PATIENCE)
+			signal: AbortSignal.timeout(patience)
 		});
+		if (response.status === NOTHING) return { answer: undefined as T };
 		if (response.ok) return { answer: (await response.json()) as T };
 		return { problem: said(await response.text()) || t('Le serveur a refusé la demande.') };
 	} catch {
@@ -57,6 +72,8 @@ export async function ask<T>(
 
 /** Au-delà, le réseau est sans doute coupé. */
 const PATIENCE = 10_000;
+/** Un service en ligne est parfois lent à relier un compte : le serveur l'attend 30 secondes. */
+export const SERVICE_PATIENCE = 40_000;
 
 /** Lit une réponse du serveur. */
 export async function read<T>(path: string): Promise<T> {
