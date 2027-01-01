@@ -81,12 +81,7 @@
 		{#if unplaced.length > 0}
 			<section>
 				<h2>{t('Appareils sans place sur le plan')}</h2>
-				<DeviceList
-					devices={unplaced}
-					{live}
-					{ready}
-					onpower={(device, on) => connection.power(device.id, on)}
-				/>
+				<DeviceList devices={unplaced} {connection} />
 			</section>
 		{:else if ready && live.home.devices.length === 0}
 			<p>

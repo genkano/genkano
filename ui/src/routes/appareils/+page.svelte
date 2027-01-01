@@ -11,6 +11,7 @@
 	import PeerForm from '#lib/components/PeerForm.svelte';
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import { concerns } from '#lib/health.ts';
+	import { rankOf } from '#lib/room.ts';
 	import { membersOf, type Member } from '#lib/live.ts';
 
 	const connection = getConnection();
@@ -25,7 +26,11 @@
 		const joined = new Set(members.flatMap(({ devices }) => devices));
 		return live.home.devices
 			.filter(({ id }) => !joined.has(id))
-			.sort((a, b) => a.name.localeCompare(b.name, LOCALE, { numeric: true }));
+			.sort(
+				(a, b) =>
+					rankOf(live, a) - rankOf(live, b) ||
+					a.name.localeCompare(b.name, LOCALE, { numeric: true })
+			);
 	});
 	const usable = (source: Member['source']) =>
 		ready && (source === 'linked' || !live.offline.includes(source));
@@ -229,19 +234,14 @@
 
 		{#if brought.length > 0}
 			<section>
-				<h2>{t('Apportés par une extension')}</h2>
+				<h2 id="brought">{t('Apportés par une extension')}</h2>
 				<p>
 					{t('Ils s’ajoutent et se retirent dans leur propre application.')}
 					{#if brought.some(({ placement }) => !placement)}
 						<a href="/plan/">{t('Placer sur le plan')}</a>
 					{/if}
 				</p>
-				<DeviceList
-					devices={brought}
-					{live}
-					{ready}
-					onpower={(device, on) => connection.power(device.id, on)}
-				/>
+				<DeviceList devices={brought} {connection} />
 			</section>
 		{/if}
 

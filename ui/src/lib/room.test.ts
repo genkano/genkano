@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import demo from './demo/home.json';
 import { emptyHome, type LiveHome } from './live';
 import type { Snapshot } from './model';
-import { climateOf, controlIcon, dangersOf, isActive, valuesOf } from './room';
+import { climateOf, controlIcon, dangersOf, glanceOf, isActive, sumOf, valuesOf } from './room';
 
 const live: LiveHome = { ...emptyHome(), ...(demo as Snapshot) };
 const devices = live.home.devices.filter(({ placement }) => placement?.room === 'entree');
@@ -49,5 +49,63 @@ describe('pièce', () => {
 		expect(isActive({ ...live, states: {} }, cover)).toBe(false);
 		const states = { [cover.id]: [{ capability: 'battery' as const, value: 70 }] };
 		expect(valuesOf({ ...live, states }, cover)).toBe('Pile 70\u00a0%');
+	});
+
+	it('montre d’abord la mesure utile et ce que fait l’appareil', () => {
+		const heater = find('radiateur');
+		const lamp = find('plafonnier');
+		const home: LiveHome = {
+			...live,
+			unavailable: [],
+			states: {
+				[heater.id]: [
+					{ capability: 'target_temperature', value: 220 },
+					{ capability: 'heating', value: true },
+					{ capability: 'temperature', value: 215 },
+					{ capability: 'consumption', value: 850 }
+				],
+				[lamp.id]: [
+					{ capability: 'power', value: false },
+					{ capability: 'brightness', value: 60 }
+				]
+			}
+		};
+		expect(glanceOf(home, heater)).toEqual({
+			available: true,
+			value: '21,5\u00a0°C',
+			status: 'Chauffe',
+			target: 'Consigne 22,0\u00a0°C',
+			details: ['850\u00a0W']
+		});
+		// Une lampe éteinte ne montre pas la luminosité qu'elle aura.
+		expect(glanceOf(home, lamp)).toEqual({
+			available: true,
+			value: undefined,
+			status: 'Éteint',
+			details: []
+		});
+		expect(glanceOf({ ...home, unavailable: [lamp.id] }, lamp).status).toBe('Injoignable');
+	});
+
+	it('additionne ce que font les appareils d’une extension', () => {
+		const heaters = ['a', 'b', 'c'].map((id) => ({
+			...find('radiateur'),
+			id,
+			capabilities: ['heating' as const, 'consumption' as const]
+		}));
+		const states: LiveHome['states'] = {
+			a: [
+				{ capability: 'heating', value: true },
+				{ capability: 'consumption', value: 900 }
+			],
+			b: [{ capability: 'heating', value: false }],
+			c: [{ capability: 'consumption', value: 500 }]
+		};
+		expect(sumOf({ ...live, states, unavailable: ['c'] }, heaters)).toEqual({
+			heating: 1,
+			watts: 900,
+			missing: 1
+		});
+		expect(sumOf(live, []).heating).toBeUndefined();
 	});
 });

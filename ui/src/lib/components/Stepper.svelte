@@ -10,6 +10,8 @@
 
 	interface Props {
 		label: string;
+		/** L'appareil réglé, lu à voix haute quand la page en montre plusieurs. */
+		owner?: string;
 		value: number;
 		min: number;
 		max: number;
@@ -20,7 +22,9 @@
 		onchange: (value: number) => void;
 	}
 
-	let { label, value, min, max, step, unit, disabled = false, onchange }: Props = $props();
+	let { label, owner, value, min, max, step, unit, disabled = false, onchange }: Props = $props();
+
+	const of = (text: string) => (owner ? `${text}, ${owner}` : text);
 </script>
 
 <div class="stepper">
@@ -37,9 +41,9 @@
 		}}
 	>
 		<NumberInputGroup class="group">
-			<NumberInputDecrement class="less" aria-label={t('Réduire')}>−</NumberInputDecrement>
-			<NumberInputControl class="number" aria-label={label} />
-			<NumberInputIncrement class="more" aria-label={t('Agrandir')}>+</NumberInputIncrement>
+			<NumberInputDecrement class="less" aria-label={of(t('Réduire'))}>−</NumberInputDecrement>
+			<NumberInputControl class="number" aria-label={of(label)} />
+			<NumberInputIncrement class="more" aria-label={of(t('Agrandir'))}>+</NumberInputIncrement>
 		</NumberInputGroup>
 	</NumberInput>
 </div>

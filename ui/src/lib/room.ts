@@ -1,6 +1,6 @@
 import { t } from './i18n';
 import type { IconName } from './components/Icon.svelte';
-import { describe, lastPress } from './format';
+import { amount, describe, lastPress } from './format';
 import { isOn, numberOf, switchOf, type LiveHome } from './live';
 import type { Capability, Device, State } from './model';
 
@@ -57,6 +57,78 @@ export function valuesOf(live: LiveHome, device: Device): string {
 	const values = (live.states[device.id] ?? []).filter((state) => !isQuiet(state)).map(describe);
 	const text = [...(press ? [lastPress(press)] : []), ...values].join(', ');
 	return bound(text) || t('Aucune valeur reçue');
+}
+
+/** Ce qu'un appareil montre au premier regard. */
+export interface Glance {
+	available: boolean;
+	/** La mesure la plus utile, en grand. */
+	value?: string;
+	/** Ce qu'il fait en ce moment, en un mot ou deux. */
+	status?: string;
+	/** La consigne, à écrire là où elle ne se règle pas. */
+	target?: string;
+	details: string[];
+}
+
+const DOING: Capability[] = ['heating', 'power'];
+const MEASURED: Capability[] = ['temperature', 'consumption', 'humidity'];
+
+/** Une mesure sans son nom, que sa carte rend évident. */
+const short = ({ capability, value }: State) =>
+	capability === 'humidity' || capability === 'brightness'
+		? amount('humidity', value)
+		: describe({ capability, value } as State);
+
+/** Les valeurs d'un appareil, de la plus utile à la moins utile. */
+export function glanceOf(live: LiveHome, device: Device): Glance {
+	if (live.unavailable.includes(device.id)) {
+		return { available: false, status: t('Injoignable'), details: [] };
+	}
+	const states = (live.states[device.id] ?? []).filter((state) => !isQuiet(state));
+	const first = (wanted: Capability[]) =>
+		wanted.map((one) => states.find(({ capability }) => capability === one)).find(Boolean);
+	const dimmed = device.capabilities.includes('brightness');
+	const on = isOn(live, device.id);
+	const main = first(dimmed ? ['brightness'] : MEASURED);
+	const doing = first(DOING);
+	const press = live.actions[device.id];
+	const target = first(['target_temperature']);
+	const rest = states.filter((state) => state !== main && state !== doing && state !== target);
+	const shown = main && (!dimmed || on) ? main : undefined;
+	const details = [...(press ? [lastPress(press)] : []), ...rest.map(describe)].map(bound);
+	return {
+		available: true,
+		value: shown && bound(short(shown)),
+		status: doing ? describe(doing) : states.length === 0 ? t('Aucune valeur reçue') : undefined,
+		target: target && bound(describe(target)),
+		details
+	};
+}
+
+/** Le chauffage d'abord, puis les lampes, le reste, et enfin ceux qui ne répondent pas. */
+export function rankOf(live: LiveHome, device: Device): number {
+	if (live.unavailable.includes(device.id)) return 3;
+	const icon = controlIcon(device);
+	return icon === 'heating' ? 0 : icon === 'lamp' ? 1 : 2;
+}
+
+/** Ce que font ensemble les appareils d'une extension. */
+export function sumOf(live: LiveHome, devices: Device[]) {
+	const reached = devices.filter(({ id }) => !live.unavailable.includes(id));
+	const able = (wanted: Capability) =>
+		reached.filter(({ capabilities }) => capabilities.includes(wanted));
+	const heaters = able('heating');
+	const meters = able('consumption');
+	return {
+		heating: heaters.length
+			? heaters.filter(({ id }) => switchOf(live, id, 'heating')).length
+			: undefined,
+		watts: meters.length
+			? meters.reduce((sum, { id }) => sum + (numberOf(live, id, 'consumption') ?? 0), 0)
+			: undefined,
+		missing: devices.length - reached.length
+	};
 }
 
 /** Une unité ne quitte pas son nombre en fin de ligne. */

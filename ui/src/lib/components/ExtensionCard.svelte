@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { LOCALE, t } from '#lib/i18n/index.ts';
+	import { LOCALE, several, t } from '#lib/i18n/index.ts';
 	import { said } from '#lib/i18n/phrases.ts';
 	import { request } from '#lib/api.ts';
 	import { concerned, leaks, rightsOf, stateOf } from '#lib/extension.ts';
@@ -9,6 +9,10 @@
 	import Choice from './Choice.svelte';
 	import ExtensionTile from './ExtensionTile.svelte';
 	import Switch from './Switch.svelte';
+	import { getConnection } from '#lib/connection.svelte.ts';
+	import { amount } from '#lib/format.ts';
+	import { bound, sumOf } from '#lib/room.ts';
+	import Link from './Link.svelte';
 
 	interface Props {
 		extension: Extension;
@@ -28,6 +32,24 @@
 	const groups = $derived(rightsOf(extension));
 	const devices = $derived(concerned(extension.permissions, home.devices));
 	const given = $derived(extension.granted?.devices);
+
+	const connection = getConnection();
+	/** Ceux qu'elle apporte portent son nom devant le leur. */
+	const brought = $derived(home.devices.filter(({ id }) => id.startsWith(`${extension.id}:`)));
+	const sum = $derived(sumOf(connection.live, brought));
+	const figures = $derived([
+		{
+			value: String(brought.length),
+			label: several(brought.length) ? t('appareils') : t('appareil')
+		},
+		...(sum.heating === undefined
+			? []
+			: [{ value: String(sum.heating), label: t('en chauffe'), lit: sum.heating > 0 }]),
+		...(sum.watts === undefined
+			? []
+			: [{ value: bound(amount('power', sum.watts)), label: t('en ce moment') }]),
+		...(sum.missing > 0 ? [{ value: String(sum.missing), label: t('hors ligne') }] : [])
+	]);
 
 	/** Une extension livrée se lit dans la langue de l'écran, une autre comme son auteur l'écrit. */
 	const shippedText = (text: string) => (extension.shipped ? said(text) : text);
@@ -166,6 +188,24 @@
 				{t('Mettre à jour')}
 			</Button>
 		</div>
+	{/if}
+
+	{#if brought.length > 0}
+		<dl class="figures">
+			{#each figures as { value, label, lit } (label)}
+				<div class={{ lit }}>
+					<dt>{label}</dt>
+					<dd>{value}</dd>
+				</div>
+			{/each}
+		</dl>
+		<Link
+			class="button filled"
+			href="/appareils/#brought"
+			aria-label={t('Voir les appareils, {name}', { name })}
+		>
+			{t('Voir les appareils')}
+		</Link>
 	{/if}
 
 	{#if extension.account && extension.permissions.account && extension.enabled && !waiting}
@@ -400,6 +440,41 @@
 		align-items: center;
 		gap: var(--space-3);
 		font-weight: var(--strong);
+	}
+
+	.figures {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr));
+		gap: var(--space-2);
+		margin: 0;
+	}
+
+	.figures div {
+		display: flex;
+		flex-direction: column-reverse;
+		justify-content: flex-end;
+		gap: var(--space-1);
+		padding: var(--space-3) var(--space-4);
+		border-radius: var(--radius);
+		background: var(--floor);
+		color: var(--on-floor);
+	}
+
+	.figures .lit {
+		background: var(--light);
+		color: var(--on-light);
+	}
+
+	dt {
+		font-size: var(--text-s);
+	}
+
+	dd {
+		margin: 0;
+		font-size: var(--text-heading);
+		font-weight: var(--strong);
+		font-variant-numeric: tabular-nums;
+		line-height: 1.1;
 	}
 
 	.cards {

@@ -7,7 +7,7 @@
 	import { unlocking } from '#lib/automation.ts';
 	import { isOn, numberOf, switchOf } from '#lib/live.ts';
 	import type { Card } from '#lib/model.ts';
-	import { bound, climateOf, controlIcon, isActive, valuesOf } from '#lib/room.ts';
+	import { bound, climateOf, controlIcon, glanceOf, isActive, valuesOf } from '#lib/room.ts';
 	import CurveCard from './CurveCard.svelte';
 	import ExtensionTile from './ExtensionTile.svelte';
 	import DevicePanel from './DevicePanel.svelte';
@@ -30,6 +30,11 @@
 		card.card === 'extension'
 			? known.cards.find(({ extension, id }) => extension === card.extension && id === card.id)
 			: undefined
+	);
+
+	/** Un thermostat ou un capteur de climat montre sa température en grand. */
+	const glance = $derived(
+		device?.capabilities.includes('temperature') ? glanceOf(live, device) : undefined
 	);
 
 	const busy = (id: string) => Object.values(live.pending).includes(id);
@@ -120,7 +125,10 @@
 	{:else}
 		<Tile
 			title={name}
-			text={valuesOf(live, device)}
+			text={glance
+				? [glance.status, glance.target, ...glance.details].filter(Boolean).join(', ')
+				: valuesOf(live, device)}
+			value={glance?.value}
 			href={device.placement
 				? `/piece/?id=${encodeURIComponent(device.placement.room)}`
 				: undefined}

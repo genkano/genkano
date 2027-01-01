@@ -8,6 +8,8 @@
 	interface Props {
 		title: string;
 		text: string;
+		/** La mesure principale, en grand. */
+		value?: string;
 		/** La page qui en dit plus. */
 		href?: string;
 		/** Part de lumière dans le fond, de 0 à 100. */
@@ -25,7 +27,16 @@
 		disabled?: boolean;
 	}
 
-	let { title, text, href, share = 0, action, busy = false, disabled = false }: Props = $props();
+	let {
+		title,
+		text,
+		value,
+		href,
+		share = 0,
+		action,
+		busy = false,
+		disabled = false
+	}: Props = $props();
 </script>
 
 <article class={{ lit: share > 0 }} style:--share="{share}%">
@@ -54,6 +65,7 @@
 			{/if}
 		</div>
 	{/if}
+	{#if value}<strong>{value}</strong>{/if}
 	<h2>
 		{#if href}<Link {href} aria-label={t('Ouvrir {title}', { title })}>
 				{title}
@@ -92,6 +104,14 @@
 	.lit :global(.round:not([data-pressed])) {
 		background: var(--lamp-on);
 		color: var(--on-light);
+	}
+
+	strong {
+		margin-block: auto var(--space-2);
+		font-size: var(--text-xl);
+		font-weight: var(--strong);
+		font-variant-numeric: tabular-nums;
+		line-height: 1.1;
 	}
 
 	h2 {
