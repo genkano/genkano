@@ -80,15 +80,26 @@ jobs:
         with:
           workspaces: |
             genkano
+            genkano/extensions
             extensions
-      - run: sudo apt-get update && sudo apt-get install -y mosquitto
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@0.9.155
+      - run: sudo apt-get install -y mosquitto || { sudo apt-get update && sudo apt-get install -y mosquitto; }
       - run: sudo apparmor_parser -R /etc/apparmor.d/*mosquitto*
       - run: cargo build --locked -p genkano-server
         working-directory: genkano
-      - run: cargo test -p genkano-house --locked -- --include-ignored
+      # Les extensions Bluetooth passent par l'extension livrée qui relie les appareils ESPHome.
+      - run: |
+          cargo build --locked --release --target wasm32-wasip2 -p esphome
+          mkdir "$RUNNER_TEMP/shipped"
+          cp target/wasm32-wasip2/release/esphome.wasm "$RUNNER_TEMP/shipped/"
+        working-directory: genkano/extensions
+      - run: cargo nextest run -p genkano-house --locked --run-ignored all --no-fail-fast
         working-directory: extensions
         env:
           GENKANO: ${{ github.workspace }}/genkano/target/debug/genkano
+          GENKANO_SHIPPED: ${{ runner.temp }}/shipped
 
   performance:
     name: Mémoire, démarrage et latence
