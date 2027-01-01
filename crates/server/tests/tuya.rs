@@ -114,7 +114,8 @@ async fn encrypt(broker: u16) -> (u16, Vec<u8>) {
         while let Ok((stream, _)) = listener.accept().await {
             let acceptor = acceptor.clone();
             tokio::spawn(async move {
-                let mut outside = acceptor.accept(stream).await.unwrap();
+                // Le serveur arrêté coupe parfois en pleine poignée de main.
+                let Ok(mut outside) = acceptor.accept(stream).await else { return };
                 let mut inside = TcpStream::connect(("127.0.0.1", broker)).await.unwrap();
                 let _ = tokio::io::copy_bidirectional(&mut outside, &mut inside).await;
             });

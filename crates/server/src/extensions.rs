@@ -16,7 +16,7 @@ use genkano_link::Update;
 use genkano_model::{Capability, Command, Device, DeviceId, DeviceStates, Event};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, watch};
-use tokio::time::sleep;
+use tokio::time::{sleep, timeout};
 
 use crate::Hub;
 use crate::automations::Seat;
@@ -45,6 +45,9 @@ const CLOUDFLARE: &str = "cloudflare";
 const QUEUE: usize = 60;
 /// Temps entre deux écritures de la mémoire d'une extension, pour ménager la carte SD.
 const SAVE_GAP: Duration = Duration::from_secs(10);
+/// Écritures qui peuvent se suivre sans attendre : la session d'un compte, remplacée à
+/// chaque usage par bien des services, ne se perd pas dans une coupure.
+const SAVE_BURST: u32 = 10;
 
 /// Ce que le serveur donne aux extensions.
 #[derive(Debug, Default)]
@@ -868,17 +871,37 @@ async fn follow_orders(hub: Weak<Hub>, id: ExtensionId, mut orders: mpsc::Receiv
     }
 }
 
-/// Écrit la mémoire d'une extension à chaque changement, sans la suivre de trop près.
+/// Écrit la mémoire d'une extension à chaque changement, sans la suivre de trop près :
+/// une écriture par [`SAVE_GAP`] en moyenne, et [`SAVE_BURST`] d'avance.
 async fn save_memory(store: Arc<Store>, id: ExtensionId, mut memory: watch::Receiver<Vec<u8>>) {
-    while memory.changed().await.is_ok() {
-        let data = memory.borrow_and_update().clone();
-        if let Err(error) = store.save_memory(&id, data).await {
-            tracing::error!(extension = id.as_str(), %error, "mémoire d'une extension non enregistrée");
+    let mut spare = SAVE_BURST;
+    loop {
+        // Le calme rend une écriture à la fois.
+        let changed = match spare {
+            SAVE_BURST.. => memory.changed().await,
+            _ => match timeout(SAVE_GAP, memory.changed()).await {
+                Ok(changed) => changed,
+                Err(_) => {
+                    spare += 1;
+                    continue;
+                }
+            },
+        };
+        if changed.is_err() {
+            return;
         }
-        sleep(SAVE_GAP).await;
+        if spare == 0 {
+            sleep(SAVE_GAP).await;
+            spare = 1;
+        }
         // Retirée entre-temps, l'extension ne laisse rien à celle qui la remplacerait.
         if memory.has_changed().is_err() {
             return;
+        }
+        spare -= 1;
+        let data = memory.borrow_and_update().clone();
+        if let Err(error) = store.save_memory(&id, data).await {
+            tracing::error!(extension = id.as_str(), %error, "mémoire d'une extension non enregistrée");
         }
     }
 }

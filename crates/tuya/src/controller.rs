@@ -4,7 +4,6 @@ use genkano_model::{Capability, Command, Device, DeviceId, State};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::API;
 use crate::device::{Part, Values, View, is_useful};
 use crate::live::{self, News, Said};
 use crate::product::{Kind, Product};
@@ -65,18 +64,18 @@ pub enum Method {
     Post,
 }
 
-/// Une demande au service. L'hôte la signe et la chiffre.
+/// Une demande au service, avant d'être signée et chiffrée.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Request {
     /// Son genre.
     pub method: Method,
-    /// L'adresse complète.
-    pub url: String,
+    /// Le chemin, chez la région du compte.
+    pub path: String,
     /// Le contenu, en JSON.
     pub body: Vec<u8>,
 }
 
-/// Une réponse du service, déchiffrée par l'hôte.
+/// Une réponse du service, déchiffrée.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reply {
     /// Son statut.
@@ -521,7 +520,7 @@ impl Controller {
         self.learn(now_ms, out);
         if self.located && self.live == Live::Closed && now_ms >= self.live_retry.at_ms {
             self.live = Live::Opening;
-            out.push(Output::Connect(format!("{API}/v1.0/m/life/ha/access/config")));
+            out.push(Output::Connect("/v1.0/m/life/ha/access/config".into()));
         }
         if matches!(self.live, Live::Open { .. }) {
             let mut new = Vec::new();
@@ -842,7 +841,7 @@ impl Controller {
         let commands: Vec<_> = changes.iter().map(|(code, value)| json!({"code": code, "value": value})).collect();
         let request = Request {
             method: Method::Post,
-            url: format!("{API}/v1.1/m/thing/{}/commands", order.device),
+            path: format!("/v1.1/m/thing/{}/commands", order.device),
             body: json!({"commands": commands}).to_string().into_bytes(),
         };
         out.push(Output::Fetch(Call::Order(order.order), request));
@@ -975,7 +974,7 @@ fn unlinked(order: u64) -> Output {
 }
 
 fn get(call: Call, path: &str) -> Output {
-    Output::Fetch(call, Request { method: Method::Get, url: format!("{API}{path}"), body: Vec::new() })
+    Output::Fetch(call, Request { method: Method::Get, path: path.into(), body: Vec::new() })
 }
 
 #[cfg(test)]
@@ -1012,14 +1011,13 @@ mod tests {
             Self { controller: Controller::new(saved), now_ms: 1_000, out: Vec::new(), down: false, on: false }
         }
 
-        fn reply(&self, url: &str) -> Result<Reply, Lost> {
+        fn reply(&self, path: &str) -> Result<Reply, Lost> {
             let spec = |code: &str, kind: &str, values: Value| json!({"code": code, "type": kind, "values": values.to_string()});
             let point = |id: u64, code: &str| {
                 json!({"dpId": id, "statusCode": code, "statusFormat": format!("{{\"{code}\":\"$\"}}"),
                     "valueConvert": "default", "supportLocal": true})
             };
             let strip = || json!([{"code": "switch_1", "value": self.on}, {"code": "switch_2", "value": false}]);
-            let path = url.strip_prefix(API).unwrap();
             match path {
                 _ if self.down => Err(Lost::Unreachable),
                 "/v1.0/m/life/users/homes" => good(json!([{"ownerId": 77, "name": "Maison"}])),
@@ -1056,7 +1054,7 @@ mod tests {
             while let Some(output) = left.pop_front() {
                 match output {
                     Output::Fetch(call, request) => {
-                        let reply = self.reply(&request.url);
+                        let reply = self.reply(&request.path);
                         self.out.push(Output::Fetch(call, request));
                         left.extend(self.controller.answered(call, reply, self.now_ms));
                     }
@@ -1106,7 +1104,7 @@ mod tests {
     #[test]
     fn a_new_account_shows_its_devices() {
         let mut house = House::ready();
-        let connected = format!("{API}/v1.0/m/life/ha/access/config");
+        let connected = "/v1.0/m/life/ha/access/config".to_owned();
         assert!(house.out.contains(&Output::Connect(connected)));
         let said = [live::follow(&["77".into()], &[]), live::follow(&[], &[("pir1", false), ("strip1", true)])];
         assert!(said.into_iter().all(|text| house.out.contains(&Output::Say(text))));
@@ -1193,7 +1191,7 @@ mod tests {
         assert!(house.out.contains(&Output::Available(device("strip1"), true)));
         // Le produit est déjà connu : rien n'est redemandé.
         let asked =
-            |one: &Output| matches!(one, Output::Fetch(Call::Product, request) if request.url.contains("strip1"));
+            |one: &Output| matches!(one, Output::Fetch(Call::Product, request) if request.path.contains("strip1"));
         assert!(!house.out.iter().any(asked));
     }
 

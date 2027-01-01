@@ -389,8 +389,8 @@ impl Account {
         }
         self.waiting.push_back(plain);
         if !std::mem::replace(&mut self.renewing, true) {
-            let url = format!("{API}/v1.0/m/token/{}", session.refresh);
-            let request = controller::Request { method: Method::Get, url, body: Vec::new() };
+            let path = format!("/v1.0/m/token/{}", session.refresh);
+            let request = controller::Request { method: Method::Get, path, body: Vec::new() };
             self.send(Plain { purpose: Purpose::Renew, request, again: false }, now_ms, out);
         }
     }
@@ -504,10 +504,10 @@ impl Account {
                 Output::Fetch(call, request) => {
                     self.send(Plain { purpose: Purpose::Call(call), request, again: false }, now_ms, out);
                 }
-                Output::Connect(url) => {
+                Output::Connect(path) => {
                     let id = random::<16>().map(|id| hex(&id)).unwrap_or_default();
                     let body = json!({"linkId": format!("genkano.{id}")}).to_string().into_bytes();
-                    let request = controller::Request { method: Method::Post, url, body };
+                    let request = controller::Request { method: Method::Post, path, body };
                     self.send(Plain { purpose: Purpose::Live, request, again: false }, now_ms, out);
                 }
                 Output::Say(text) => {
