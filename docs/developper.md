@@ -57,7 +57,7 @@ flowchart LR
 2. Le serveur la confie à l'extension qui apporte l'appareil. Elle la traduit, et l'hôte l'envoie : l'extension ne connaît ni l'adresse ni le mot de passe du courtier.
 3. L'appareil annonce sa nouvelle valeur. La commande devient confirmée, et tous les écrans la voient. Sans réponse à temps, elle échoue et l'écran le dit.
 
-L'essai des téléviseurs, dans `crates/server/tests/televisions.rs`, relie un faux Android TV, un faux Chromecast et un faux téléviseur Samsung par de vraies connexions, sur les ports 6466, 6467, 8001, 8002, 8009 et 9197 de cette machine :
+L'essai des téléviseurs, dans `crates/server/tests/televisions.rs`, relie un faux Android TV, un faux Chromecast, un faux téléviseur Samsung et une fausse Apple TV par de vraies connexions, sur les ports 6466, 6467, 8001, 8002, 8009 et 9197 de cette machine. Il demande un réseau qui laisse passer la découverte (mDNS) :
 
 ```sh
 cargo test -p genkano-server --test televisions -- --ignored
@@ -74,6 +74,7 @@ cargo test -p genkano-server --test hilo -- --ignored
 | Dossier | Contenu |
 | --- | --- |
 | `crates/android-tv` | La télécommande réseau d'Android TV : code affiché, touches, volume et alimentation. L'extension `extensions/android-tv` le relie à la maison |
+| `crates/apple-tv` | La télécommande réseau d'une Apple TV : code affiché, clés, chiffrement, veille, lecture et volume, et une Apple TV simulée pour les essais. L'extension `extensions/apple-tv` le relie à la maison |
 | `crates/automation` | Moteur d'automatisations, sans horloge ni réseau : déclencheurs, conditions, actions, délais, modes, horaires, soleil et scènes. L'extension `extensions/automation` le relie à la maison |
 | `crates/cast` | Ce que disent les appareils Google Cast : volume, application et lecture en cours. L'extension `extensions/cast` le relie à la maison |
 | `crates/cloudflare` | La préparation d'un tunnel chez Cloudflare, étape par étape : domaine, tunnel, nom. L'extension `extensions/cloudflare` le relie à la maison ; `crates/server/src/tunnel.rs` lance ensuite `cloudflared` |
@@ -87,7 +88,7 @@ cargo test -p genkano-server --test hilo -- --ignored
 | `crates/server` | Programme `genkano` : état de la maison, comptes, sauvegarde SQLite, historique, connexion chiffrée, API `/api/v1` et interface |
 | `crates/sim` | Maison simulée de 20 pièces et 569 entités, toujours identique pour une même graine |
 | `crates/zigbee` | Ce que dit Zigbee2MQTT : appareils, valeurs, commandes, ajout et retrait, santé du réseau. L'extension `extensions/zigbee` le relie à la maison |
-| `extensions` | Kit Rust pour écrire une extension, les extensions livrées (Zigbee, Matter, ESPHome, Automatisations, Énergie, Historique, Cloudflare Tunnel), celles du magasin (Google Cast, Android TV, Samsung TV, Hilo), et deux exemples : chauffage et fenêtres, volets et chaleur |
+| `extensions` | Kit Rust pour écrire une extension, les extensions livrées (Zigbee, Matter, ESPHome, Automatisations, Énergie, Historique, Cloudflare Tunnel), celles du magasin (Google Cast, Android TV, Samsung TV, Apple TV, Hilo), et deux exemples : chauffage et fenêtres, volets et chaleur |
 | `installer` | Installateur, commande `genkanoctl`, création des archives, image de conteneur, paquet Debian et version de Zigbee2MQTT |
 | `ui` | Interface SvelteKit, composants UI SDK et système visuel Plan vivant |
 

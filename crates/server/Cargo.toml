@@ -41,7 +41,9 @@ tracing-subscriber.workspace = true
 [dev-dependencies]
 rustls.workspace = true
 tokio-rustls.workspace = true
+genkano-apple-tv = { path = "../apple-tv", features = ["simulated"] }
 genkano-esphome.workspace = true
+mdns-sd.workspace = true
 rumqttc.workspace = true
 tokio-tungstenite.workspace = true
 

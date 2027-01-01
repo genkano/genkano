@@ -1,7 +1,7 @@
 //! Les appareils du réseau de la maison ajoutés pour une extension, comme un
 //! téléviseur. L'hôte garde leurs adresses et la clé montrée : l'extension ne
 //! leur parle que par des connexions vers les ports acceptés, chiffrées sauf ceux
-//! que sa fiche nomme.
+//! que sa fiche nomme, et celui que l'appareil annonce.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
@@ -11,8 +11,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use genkano_link::local::ANNOUNCED;
 use getrandom::SysRng;
-use mdns_sd::ServiceEvent;
+use mdns_sd::{ResolvedService, ServiceEvent};
 use rcgen::{CertificateParams, DnType, KeyPair, PKCS_RSA_SHA256};
 use rsa::PrivateKey;
 use rsa::pkcs8::EncodePrivateKey;
@@ -46,8 +47,13 @@ const PIECE: usize = 16 * 1024;
 /// La taille que les appareils attendent, et que les moteurs de chiffrement lisent tous.
 const KEY_BITS: usize = 2048;
 const MAX_FOUND: usize = 200;
+/// Un appareil annonce son port d'habitude en une seconde.
+const SEARCH: Duration = Duration::from_secs(5);
 /// Le port où une carte réseau en veille attend, par habitude.
 const WAKE_PORT: u16 = 9;
+
+/// Où un appareil écrit son modèle : Google Cast, AirPlay et Companion.
+const MODEL: [&str; 3] = ["md", "model", "rpmd"];
 
 /// Un appareil ajouté par un administrateur.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -124,9 +130,15 @@ pub async fn peers_found(local: &Local, time: Duration) -> Vec<PeerFound> {
         while let Ok(event) = events.recv_async().await {
             let ServiceEvent::ServiceResolved(seen) = event else { continue };
             // Un groupe d'enceintes répond sur un port qui change : ce n'est pas un appareil.
-            let ours = match local.maker() {
-                Some(maker) => seen.get_property_val_str("manufacturer").is_some_and(|name| made_by(name, maker)),
-                None => local.ports().contains(&seen.get_port()),
+            let starts = |keys: &[&str], start: &str| {
+                keys.iter().filter_map(|key| seen.get_property_val_str(key)).any(|name| made_by(name, start))
+            };
+            let ours = match (local.maker(), local.model()) {
+                (None, None) => local.announced() || local.ports().contains(&seen.get_port()),
+                (maker, model) => {
+                    maker.is_none_or(|maker| starts(&["manufacturer"], maker))
+                        && model.is_none_or(|model| starts(&MODEL, model))
+                }
             };
             if !ours || found.len() >= MAX_FOUND {
                 continue;
@@ -140,7 +152,7 @@ pub async fn peers_found(local: &Local, time: Duration) -> Vec<PeerFound> {
             };
             let own = seen.get_fullname().strip_suffix(&format!(".{service}")).unwrap_or(&host).to_owned();
             let name = text("fn").unwrap_or(own);
-            found.insert(host.clone(), PeerFound { name, model: text("md").or_else(|| text("model")), host });
+            found.insert(host.clone(), PeerFound { name, model: MODEL.iter().find_map(|key| text(key)), host });
         }
     })
     .await;
@@ -158,7 +170,39 @@ pub async fn peer_answers(local: &Local, host: &str) -> bool {
             return true;
         }
     }
-    false
+    local.announced() && announced(local.service(), host).await.is_ok()
+}
+
+/// Rejoint un appareil sur le port qu'il annonce en ce moment.
+async fn announced(service: &str, host: &str) -> io::Result<TcpStream> {
+    let missing = || io::Error::from(io::ErrorKind::NotFound);
+    let finder = Finder::new().ok_or_else(missing)?;
+    let events = finder.0.browse(&format!("{service}.local.")).map_err(io::Error::other)?;
+    // Un nom de la maison, ou une adresse, se compare par son adresse.
+    let known: Vec<_> = if host.ends_with(".local") {
+        Vec::new()
+    } else {
+        resolved(host, ANNOUNCED).await.into_iter().map(|address| address.ip()).collect()
+    };
+    let search = async {
+        while let Ok(event) = events.recv_async().await {
+            let ServiceEvent::ServiceResolved(seen) = event else { continue };
+            if let Some(address) = answers_to(&seen, host, &known) {
+                return Some((address, seen.get_port()));
+            }
+        }
+        None
+    };
+    let (address, port) = timeout(SEARCH, search).await.ok().flatten().ok_or_else(missing)?;
+    Ok(joined(&address.to_string(), port).await?.0)
+}
+
+/// L'adresse de cet appareil, si c'est lui qui s'annonce.
+fn answers_to(seen: &ResolvedService, host: &str, known: &[IpAddr]) -> Option<IpAddr> {
+    let named = seen.get_hostname().trim_end_matches('.').eq_ignore_ascii_case(host);
+    let mut addresses: Vec<_> = seen.get_addresses().iter().map(mdns_sd::ScopedIp::to_ip_addr).collect();
+    addresses.sort_by_key(IpAddr::is_ipv6);
+    addresses.into_iter().filter(|address| private(*address)).find(|address| named || known.contains(address))
 }
 
 /// Un nom du réseau ne mène jamais une extension sur internet.
@@ -271,9 +315,8 @@ impl Connection {
         self.identity.as_ref().map(|identity| identity.certificate.clone()).unwrap_or_default()
     }
 
-    /// Ouvre une connexion, sans chiffrement si `clear`. Rend faux si l'appareil
-    /// n'est pas connu.
-    pub(crate) fn open(&mut self, line: types::PeerLine, clear: bool) -> bool {
+    /// Ouvre une connexion. Rend faux si l'appareil n'est pas connu.
+    pub(crate) fn open(&mut self, line: types::PeerLine, way: Way) -> bool {
         let Some(peer) = self.known.as_ref().and_then(|known| known.get(&line.peer)) else { return false };
         let at = (line.peer, line.port);
         // L'ancienne connexion se ferme d'abord : un appareil n'en accepte parfois qu'une.
@@ -282,7 +325,11 @@ impl Connection {
         let (outgoing, messages) = mpsc::channel(OUTGOING);
         let talk = talk(
             peer.host.clone(),
-            if clear { Guise::Clear } else { Guise::Encrypted(self.identity.clone()) },
+            match way {
+                Way::Clear => Guise::Clear,
+                Way::Encrypted => Guise::Encrypted(self.identity.clone()),
+                Way::Announced(service) => Guise::Announced(service),
+            },
             Reporter { at: at.clone(), turn: self.turn, sender: self.sender.clone() },
             messages,
         );
@@ -386,9 +433,30 @@ impl Reporter {
     }
 }
 
+/// Comment joindre un appareil.
+pub(crate) enum Way {
+    /// Sans chiffrement.
+    Clear,
+    Encrypted,
+    /// Sur le port annoncé sous ce nom de service. L'extension y chiffre elle-même
+    /// ce qu'elle écrit.
+    Announced(String),
+}
+
+impl Way {
+    pub(crate) fn new(local: &Local, port: u16) -> Self {
+        match port {
+            ANNOUNCED => Self::Announced(local.service().to_owned()),
+            port if local.clear().contains(&port) => Self::Clear,
+            _ => Self::Encrypted,
+        }
+    }
+}
+
 /// Comment se présenter à un appareil.
 enum Guise {
     Clear,
+    Announced(String),
     Encrypted(Option<PeerIdentity>),
 }
 
@@ -398,6 +466,11 @@ async fn talk(host: String, guise: Guise, reporter: Reporter, outgoing: mpsc::Re
         match guise {
             Guise::Clear => {
                 let (stream, _) = joined(&host, reporter.at.1).await?;
+                reporter.tell(Heard::Opened(Vec::new())).await?;
+                exchange(stream, &reporter, outgoing).await
+            }
+            Guise::Announced(service) => {
+                let stream = announced(&service, &host).await?;
                 reporter.tell(Heard::Opened(Vec::new())).await?;
                 exchange(stream, &reporter, outgoing).await
             }
@@ -588,11 +661,11 @@ mod tests {
         let (sender, list) = watch::channel(peers(&[("1", "127.0.0.1")]));
         let mut connection = Connection::new(PeersSetup { list, identity: None });
         // Rien ne s'ouvre avant que l'extension connaisse ses appareils.
-        assert!(!connection.open(line("1", port), false));
+        assert!(!connection.open(line("1", port), Way::Encrypted));
         assert!(matches!(next(&mut connection).await, types::Event::Peers(all) if all[0].name == "Télé 1"));
-        assert!(!connection.open(line("2", port), false));
+        assert!(!connection.open(line("2", port), Way::Encrypted));
 
-        assert!(connection.open(line("1", port), false));
+        assert!(connection.open(line("1", port), Way::Encrypted));
         assert!(!connection.is_open(&line("1", port)));
         let types::Event::PeerOpened(opened) = next(&mut connection).await else { panic!() };
         assert_eq!(opened.certificate, certificate);
@@ -604,12 +677,12 @@ mod tests {
         assert!(!connection.is_open(&line("1", port)));
 
         // Une autre adresse coupe la connexion, un retrait la ferme sans rien dire.
-        assert!(connection.open(line("1", port), false));
+        assert!(connection.open(line("1", port), Way::Encrypted));
         assert!(matches!(next(&mut connection).await, types::Event::PeerOpened(_)));
         sender.send(peers(&[("1", "127.0.0.2"), ("2", "127.0.0.1")])).unwrap();
         assert!(matches!(next(&mut connection).await, types::Event::Peers(all) if all.len() == 2));
         assert!(matches!(next(&mut connection).await, types::Event::PeerClosed(_)));
-        assert!(connection.open(line("2", port), false));
+        assert!(connection.open(line("2", port), Way::Encrypted));
         assert!(matches!(next(&mut connection).await, types::Event::PeerOpened(_)));
         sender.send(peers(&[])).unwrap();
         assert!(matches!(next(&mut connection).await, types::Event::Peers(all) if all.is_empty()));
@@ -624,7 +697,7 @@ mod tests {
         let mut connection = Connection::new(PeersSetup { list, identity: None });
         assert!(matches!(next(&mut connection).await, types::Event::Peers(_)));
         for id in ["1", "2", "3"] {
-            assert!(connection.open(line(id, 1), false));
+            assert!(connection.open(line(id, 1), Way::Encrypted));
             assert!(matches!(next(&mut connection).await, types::Event::PeerClosed(closed) if closed.peer == id));
         }
     }
@@ -638,7 +711,7 @@ mod tests {
         let mut connection = Connection::new(PeersSetup { list, identity: Some(identity.clone()) });
         assert_eq!(connection.certificate(), identity.certificate);
         assert!(matches!(next(&mut connection).await, types::Event::Peers(_)));
-        assert!(connection.open(line("1", port), false));
+        assert!(connection.open(line("1", port), Way::Encrypted));
         assert!(matches!(next(&mut connection).await, types::Event::PeerOpened(_)));
         assert!(connection.send(line("1", port), b"oui".to_vec()));
         assert!(matches!(next(&mut connection).await, types::Event::PeerData(heard) if heard.data == b"oui"));
@@ -657,7 +730,7 @@ mod tests {
         let (_sender, list) = watch::channel(peers(&[("1", "127.0.0.1")]));
         let mut connection = Connection::new(PeersSetup { list, identity: None });
         assert!(matches!(next(&mut connection).await, types::Event::Peers(_)));
-        assert!(connection.open(line("1", port), true));
+        assert!(connection.open(line("1", port), Way::Clear));
         assert!(matches!(next(&mut connection).await, types::Event::PeerOpened(seen) if seen.certificate.is_empty()));
         assert!(connection.send(line("1", port), b"oui".to_vec()));
         assert!(matches!(next(&mut connection).await, types::Event::PeerData(heard) if heard.data == b"oui"));

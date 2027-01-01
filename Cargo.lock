@@ -676,6 +676,7 @@ dependencies = [
  "cfg-if",
  "cpufeatures 0.3.2",
  "curve25519-dalek-derive",
+ "digest 0.11.3",
  "fiat-crypto",
  "rustc_version",
  "subtle",
@@ -795,6 +796,27 @@ dependencies = [
  "signature",
  "spki",
  "zeroize",
+]
+
+[[package]]
+name = "ed25519"
+version = "3.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "29fcf32e6c73d1079f83ab4d782de2d81620346a5f38c6237a86a22f8368980a"
+dependencies = [
+ "signature",
+]
+
+[[package]]
+name = "ed25519-dalek"
+version = "3.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6ebaa1a2bf1290ab3bfe5a7b771d050ebffab2711c19a81691c683a5144a25de"
+dependencies = [
+ "curve25519-dalek",
+ "ed25519",
+ "sha2 0.11.3",
+ "subtle",
 ]
 
 [[package]]
@@ -1051,6 +1073,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "genkano-apple-tv"
+version = "0.5.1"
+dependencies = [
+ "chacha20poly1305",
+ "crypto-bigint",
+ "ed25519-dalek",
+ "genkano-link",
+ "genkano-model",
+ "getrandom 0.4.4",
+ "hkdf",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "x25519-dalek",
+]
+
+[[package]]
 name = "genkano-automation"
 version = "0.5.1"
 dependencies = [
@@ -1177,6 +1216,7 @@ dependencies = [
  "axum",
  "axum-server",
  "futures-util",
+ "genkano-apple-tv",
  "genkano-automation",
  "genkano-esphome",
  "genkano-extension",
@@ -1185,6 +1225,7 @@ dependencies = [
  "genkano-sim",
  "getrandom 0.4.4",
  "jiff",
+ "mdns-sd",
  "qrcodegen",
  "rcgen",
  "ring",
@@ -3995,6 +4036,16 @@ name = "writeable"
 version = "0.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
+
+[[package]]
+name = "x25519-dalek"
+version = "3.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e7e8131a03190127fb2263afc72b322ecadae46b6ff8c6f399ff5d02f5559af6"
+dependencies = [
+ "curve25519-dalek",
+ "rand_core 0.10.1",
+]
 
 [[package]]
 name = "x509-parser"

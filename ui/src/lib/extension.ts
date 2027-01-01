@@ -156,7 +156,8 @@ export function rightsOf({
 							text: t('les appareils « {service} » que tu ajoutes, et eux seuls', {
 								service: [
 									permissions.local.service.replace(/^_|\._tcp$/g, ''),
-									permissions.local.maker
+									permissions.local.maker,
+									permissions.local.model
 								]
 									.filter(Boolean)
 									.join(' ')
@@ -167,6 +168,18 @@ export function rightsOf({
 								JSON.stringify(known.local ?? null) !== JSON.stringify(permissions.local),
 							serious: false
 						},
+						...(permissions.local.announced
+							? [
+									{
+										key: 'announced',
+										text: t(
+											'leur parler sur le port qu’ils annoncent, avec son propre chiffrement'
+										),
+										fresh: known !== undefined && !known.local?.announced,
+										serious: false
+									}
+								]
+							: []),
 						...(permissions.local.clear?.length
 							? [
 									{

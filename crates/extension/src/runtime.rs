@@ -19,7 +19,7 @@ use crate::manifest::Local;
 use crate::matter::Connection as MatterConnection;
 use crate::mqtt::{Connection, Filter};
 use crate::network::{Prepared, client, public_roots, tls};
-use crate::peers::{Connection as PeersConnection, Hardware};
+use crate::peers::{Connection as PeersConnection, Hardware, Way};
 use crate::provider::Provider;
 use crate::screens::{Visit, Visits};
 use crate::signature::{self, Author};
@@ -776,8 +776,9 @@ impl peers::Host for Guest {
         if !self.published.spend() {
             return Err(peers::Refusal::TooMany);
         }
-        let clear = self.grant.permissions.local().is_some_and(|local| local.clear().contains(&line.port));
-        if self.peers(line.port)?.open(line, clear) { Ok(()) } else { Err(peers::Refusal::Unknown) }
+        let way = self.grant.permissions.local().map(|local| Way::new(local, line.port));
+        let way = way.ok_or(peers::Refusal::NotAllowed)?;
+        if self.peers(line.port)?.open(line, way) { Ok(()) } else { Err(peers::Refusal::Unknown) }
     }
 
     fn send(&mut self, line: types::PeerLine, data: Vec<u8>) -> Result<(), peers::Refusal> {

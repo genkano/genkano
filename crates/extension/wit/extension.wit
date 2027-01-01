@@ -253,6 +253,7 @@ interface types {
     /// Une connexion à un appareil.
     record peer-line {
         peer: string,
+        /// 0 désigne le port que l'appareil annonce, si la fiche le demande.
         port: u16,
     }
 
@@ -529,7 +530,7 @@ interface esphome {
 /// Les appareils du réseau de la maison, avec la permission `local`. Un
 /// administrateur les ajoute un par un. Genkano garde leurs adresses, et ouvre
 /// des connexions vers les seuls ports acceptés, chiffrées (TLS) sauf ceux que la
-/// fiche range dans `clear`. Il ne vérifie pas qui répond : ces appareils signent
+/// fiche range dans `clear`, et celui que l'appareil annonce. Il ne vérifie pas qui répond : ces appareils signent
 /// eux-mêmes leur certificat.
 interface peers {
     use types.{peer-line};
