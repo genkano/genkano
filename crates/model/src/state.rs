@@ -29,6 +29,8 @@ pub enum Capability {
     Playing,
     /// Régler le volume du son.
     Volume,
+    /// Lancer un aspirateur, le mettre en pause et le renvoyer à sa base.
+    Vacuum,
     /// Savoir si le radiateur chauffe en ce moment.
     Heating,
     /// Détecter un pêne bloqué.
@@ -67,6 +69,22 @@ pub enum HeatingMode {
     Heat,
 }
 
+/// Ce que fait un aspirateur.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Vacuum {
+    /// Sur sa base.
+    Docked,
+    /// Fait le ménage.
+    Cleaning,
+    /// À l'arrêt, loin de sa base.
+    Paused,
+    /// Rentre à sa base.
+    Returning,
+    /// Attend de l'aide : coincé, bac plein ou autre panne.
+    Stuck,
+}
+
 /// La valeur d'une capacité. Chaque variante correspond à une [`Capability`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "capability", content = "value", rename_all = "snake_case")]
@@ -91,6 +109,8 @@ pub enum State {
     Playing(bool),
     /// Volume du son.
     Volume(Percent),
+    /// Ce que fait l'aspirateur.
+    Vacuum(Vacuum),
     /// `true` si le radiateur chauffe en ce moment.
     Heating(bool),
     /// `true` si le pêne est bloqué entre deux positions.
@@ -131,6 +151,7 @@ impl State {
             Self::Lock(_) => Capability::Lock,
             Self::Playing(_) => Capability::Playing,
             Self::Volume(_) => Capability::Volume,
+            Self::Vacuum(_) => Capability::Vacuum,
             Self::Heating(_) => Capability::Heating,
             Self::LockJammed(_) => Capability::LockJammed,
             Self::Temperature(_) => Capability::Temperature,

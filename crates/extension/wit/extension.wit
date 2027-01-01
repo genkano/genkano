@@ -2,7 +2,7 @@
 ///
 /// Encore expérimental : cette interface peut changer tant que la version
 /// commence par 0. Une extension compilée pour une autre version est refusée.
-package genkano:extension@0.11.0;
+package genkano:extension@0.12.0;
 
 interface types {
     /// Ce qu'un appareil sait faire ou mesurer.
@@ -18,6 +18,8 @@ interface types {
         /// Lancer la lecture et la mettre en pause.
         playing,
         volume,
+        /// Lancer un aspirateur, le mettre en pause et le renvoyer à sa base.
+        vacuum,
         heating,
         lock-jammed,
         temperature,
@@ -38,6 +40,24 @@ interface types {
         auto,
         /// Suit la consigne.
         heat,
+    }
+
+    /// Ce que fait un aspirateur.
+    enum vacuum {
+        docked,
+        cleaning,
+        /// À l'arrêt, loin de sa base.
+        paused,
+        returning,
+        /// Attend de l'aide.
+        stuck,
+    }
+
+    enum vacuum-order {
+        /// Commence le ménage, ou le reprend après une pause.
+        clean,
+        pause,
+        dock,
     }
 
     /// Une couleur, sans sa luminosité.
@@ -67,6 +87,7 @@ interface types {
         playing(bool),
         /// De 0 à 100.
         volume(u8),
+        vacuum(vacuum),
         /// Vrai si le radiateur chauffe en ce moment.
         heating(bool),
         lock-jammed(bool),
@@ -102,6 +123,7 @@ interface types {
         /// Lance la lecture avec vrai, la met en pause avec faux.
         set-playing(bool),
         set-volume(u8),
+        set-vacuum(vacuum-order),
     }
 
     /// Deux pièces peuvent porter le même nom, à deux étages.

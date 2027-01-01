@@ -885,7 +885,8 @@ fn written(command: Command, Known { listed, values, .. }: &Known) -> Result<(Va
         | Command::SetHeatingMode(_)
         | Command::SetLock(_)
         | Command::SetPlaying(_)
-        | Command::SetVolume(_) => return Err("Hilo ne sait pas faire cela"),
+        | Command::SetVolume(_)
+        | Command::SetVacuum(_) => return Err("Hilo ne sait pas faire cela"),
     };
     Ok((body, command))
 }

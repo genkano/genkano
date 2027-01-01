@@ -1,4 +1,4 @@
-// Deux appareils Matter virtuels : une lampe, et un pont avec cinq appareils.
+// Trois appareils Matter virtuels : une lampe, un pont avec cinq appareils, et un aspirateur.
 //
 // node --import ./ipv4.mjs appareils.mjs DOSSIER PORT
 import { Environment, ServerNode } from '@matter/main';
@@ -6,6 +6,8 @@ import { BridgedDeviceBasicInformationServer } from '@matter/main/behaviors/brid
 import { ColorControlServer } from '@matter/main/behaviors/color-control';
 import { DoorLockServer } from '@matter/main/behaviors/door-lock';
 import { PowerSourceServer } from '@matter/main/behaviors/power-source';
+import { RvcOperationalStateServer } from '@matter/main/behaviors/rvc-operational-state';
+import { RvcRunModeServer } from '@matter/main/behaviors/rvc-run-mode';
 import { SwitchServer } from '@matter/main/behaviors/switch';
 import { ThermostatServer } from '@matter/main/behaviors/thermostat';
 import { WindowCoveringServer } from '@matter/main/behaviors/window-covering';
@@ -14,6 +16,7 @@ import { ContactSensorDevice } from '@matter/main/devices/contact-sensor';
 import { DoorLockDevice } from '@matter/main/devices/door-lock';
 import { GenericSwitchDevice } from '@matter/main/devices/generic-switch';
 import { HumiditySensorDevice } from '@matter/main/devices/humidity-sensor';
+import { RoboticVacuumCleanerDevice } from '@matter/main/devices/robotic-vacuum-cleaner';
 import { TemperatureSensorDevice } from '@matter/main/devices/temperature-sensor';
 import { ThermostatDevice } from '@matter/main/devices/thermostat';
 import { WindowCoveringDevice } from '@matter/main/devices/window-covering';
@@ -159,8 +162,79 @@ for (const id of ['haut', 'bas']) {
 	buttons.push(await remote.add(Button, { id, switch: settings }));
 }
 
-await Promise.all([lampNode.start(), bridge.start()]);
-for (const node of [lampNode, bridge]) {
+// Un aspirateur sur sa base. Comme un vrai, il dit « pas maintenant » à une pause inutile.
+const STOPPED = 0;
+const RUNNING = 1;
+const PAUSED = 2;
+const ERROR = 3;
+const SEEKING_CHARGER = 64;
+const DOCKED = 66;
+const IDLE_MODE = 1;
+const CLEANING_MODE = 2;
+const answer = (errorStateId) => ({ commandResponseState: { errorStateId } });
+class RunMode extends RvcRunModeServer {
+	async changeToMode(request) {
+		const result = await super.changeToMode(request);
+		if (result.status === 0) {
+			const moving = request.newMode === CLEANING_MODE;
+			this.agent.get(RvcOperationalStateServer).state.operationalState = moving ? RUNNING : STOPPED;
+		}
+		return result;
+	}
+}
+class Operation extends RvcOperationalStateServer {
+	pause() {
+		if (this.state.operationalState !== RUNNING) return answer(3);
+		this.state.operationalState = PAUSED;
+		return answer(0);
+	}
+	resume() {
+		if (this.state.operationalState !== PAUSED) return answer(3);
+		this.state.operationalState = RUNNING;
+		return answer(0);
+	}
+	goHome() {
+		this.state.operationalState = SEEKING_CHARGER;
+		this.agent.get(RvcRunModeServer).state.currentMode = IDLE_MODE;
+		return answer(0);
+	}
+}
+const vacuumNode = await appliance('aspirateur', 'Aspirateur', 2, 20202023, 2560);
+const vacuum = await vacuumNode.add(
+	RoboticVacuumCleanerDevice.with(RunMode, Operation, PowerSourceServer.with('Battery')),
+	{
+		id: 'aspirateur',
+		rvcRunMode: {
+			supportedModes: [
+				{ label: 'Repos', mode: IDLE_MODE, modeTags: [{ value: 16384 }] },
+				{ label: 'Ménage', mode: CLEANING_MODE, modeTags: [{ value: 16385 }] }
+			],
+			currentMode: IDLE_MODE
+		},
+		rvcOperationalState: {
+			phaseList: null,
+			currentPhase: null,
+			operationalStateList: [STOPPED, RUNNING, PAUSED, ERROR, SEEKING_CHARGER, DOCKED].map(
+				(operationalStateId) => ({ operationalStateId })
+			),
+			operationalState: DOCKED,
+			operationalError: { errorStateId: 0 }
+		},
+		powerSource: {
+			status: 1,
+			order: 0,
+			description: 'Batterie',
+			batPercentRemaining: 190,
+			batChargeLevel: 0,
+			batReplacementNeeded: false,
+			batReplaceability: 1
+		}
+	}
+);
+
+const nodes = [lampNode, bridge, vacuumNode];
+await Promise.all(nodes.map((node) => node.start()));
+for (const node of nodes) {
 	console.log(`code ${node.state.commissioning.pairingCodes.manualPairingCode}`);
 }
 console.log('prêts');
@@ -178,6 +252,8 @@ process.stdin.on('data', async (text) => {
 			await button.set({ switch: { rawPosition: 1 } });
 			await wait(100);
 			await button.set({ switch: { rawPosition: 0 } });
+		} else if (action === 'aspirateur') {
+			await vacuum.set({ rvcOperationalState: { operationalState: Number(value) } });
 		} else if (action === 'arret') {
 			await lampNode.cancel();
 		}

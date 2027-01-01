@@ -298,7 +298,8 @@ fn is_command(capability: Capability) -> bool {
         | Capability::HeatingMode
         | Capability::Lock
         | Capability::Playing
-        | Capability::Volume => true,
+        | Capability::Volume
+        | Capability::Vacuum => true,
         Capability::Temperature
         | Capability::Humidity
         | Capability::Occupancy
