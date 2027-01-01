@@ -159,3 +159,4 @@ Réservé aux administrateurs. La maison simulée n'a pas de sauvegarde.
 | `GET updates` | La version en place, celle d'avant, la dernière publiée et l'avancement |
 | `GET updates/published` | Demander à GitHub la dernière version |
 | `POST updates` | `{"wanted": "update"}` ou `{"wanted": "rollback"}`. Suivre ensuite `GET updates` |
+| `GET updates/log` | Ce que raconte l'installateur pendant la dernière demande faite ici, même après le redémarrage : cinq cents lignes au plus, comme celles de `GET logs`. Vide tant qu'une demande attend d'être prise |

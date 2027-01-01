@@ -81,6 +81,7 @@ async fn accounts_protect_the_home() {
         ("GET", "logs", &bob),
         ("GET", "updates", &bob),
         ("GET", "updates/published", &bob),
+        ("GET", "updates/log", &bob),
         ("POST", "updates", &json!({"wanted": "rollback"})),
         ("POST", "backups", &bob),
         ("POST", "backups/import", &bob),

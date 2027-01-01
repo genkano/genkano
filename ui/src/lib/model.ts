@@ -389,7 +389,7 @@ export interface Installed {
 
 export type UpdateStep = 'download' | 'prepare' | 'backup' | 'restart';
 
-/** Un message de `/api/v1/logs`, écrit aussi dans `crates/server/src/logs.rs`. */
+/** Un message de `/api/v1/logs` et de `/api/v1/updates/log`, écrit aussi dans `crates/server/src/logs.rs`. */
 export interface LogLine {
 	at_ms: number;
 	level: 'debug' | 'info' | 'warning' | 'error';

@@ -5,7 +5,8 @@
 //! lit qu'un mot : installer la dernière version publiée, ou revenir à celle
 //! d'avant. Une demande ne choisit donc jamais un programme.
 
-use std::io::{ErrorKind, Write as _};
+use std::fs::File;
+use std::io::{ErrorKind, Read as _, Seek as _, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError, Weak};
 use std::time::Duration;
@@ -15,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tokio::time::sleep;
 
+use crate::logs::Line;
 use crate::store::private_file;
 
 const LATEST: &str = "https://api.github.com/repos/Genkano/genkano/releases/latest";
@@ -27,6 +29,10 @@ pub(crate) const SETTLE: Duration = Duration::from_secs(60);
 pub(crate) const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 /// Au-delà, plus personne ne traite la demande : une coupure l'a arrêtée.
 const LONGEST: Duration = Duration::from_secs(60 * 60);
+
+/// Une compilation écrit des centaines de lignes : la fin suffit.
+const MAX_JOURNAL: u64 = 256 * 1024;
+const MAX_LINES: usize = 500;
 
 /// Ce qu'une personne peut demander.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -159,6 +165,26 @@ fn read(path: &Path) -> Option<String> {
     std::fs::read_to_string(path).ok()
 }
 
+/// La fin d'un fichier, sans sa première ligne si elle est coupée.
+fn end_of(path: &Path) -> std::io::Result<String> {
+    let mut file = File::open(path)?;
+    let start = file.metadata()?.len().saturating_sub(MAX_JOURNAL);
+    file.seek(SeekFrom::Start(start))?;
+    let mut bytes = Vec::new();
+    file.take(MAX_JOURNAL).read_to_end(&mut bytes)?;
+    let text = String::from_utf8_lossy(&bytes);
+    Ok(match text.split_once('\n') {
+        Some((_, rest)) if start > 0 => rest.to_owned(),
+        _ => text.into_owned(),
+    })
+}
+
+/// « 1798700000 Copie de la maison », écrit par `genkanoctl`.
+fn journal_line(line: &str) -> Option<Line> {
+    let (at, text) = line.split_once(' ')?;
+    Line::installer(at.parse::<u64>().ok()?.checked_mul(1000)?, text)
+}
+
 impl Updates {
     /// `folder` est préparé par l'installateur. Sans lui, l'interface dit
     /// seulement si une version plus récente existe.
@@ -199,6 +225,27 @@ impl Updates {
         };
         let step = field(&text, "step").and_then(Step::read);
         Some(Last { wanted: Wanted::read(field(&text, "wanted")?)?, state, step })
+    }
+
+    /// Ce que raconte l'installateur pendant la dernière demande, même après le
+    /// redémarrage qu'elle a causé.
+    pub(crate) fn journal(&self) -> Vec<Line> {
+        // Une demande que personne n'a encore prise : ce journal est celui d'avant.
+        let Some(folder) = self.folder.as_deref().filter(|folder| !Self::request(folder).exists()) else {
+            return Vec::new();
+        };
+        let text = match end_of(&folder.join("journal")) {
+            Ok(text) => text,
+            Err(error) => {
+                if error.kind() != ErrorKind::NotFound {
+                    tracing::warn!(%error, "journal de la mise à jour illisible");
+                }
+                return Vec::new();
+            }
+        };
+        let mut lines: Vec<Line> = text.lines().filter_map(journal_line).collect();
+        lines.drain(..lines.len().saturating_sub(MAX_LINES));
+        lines
     }
 
     /// Demande à GitHub la dernière version publiée, et la retient.
@@ -277,6 +324,39 @@ mod tests {
         }
         assert!(newest(b"{}", "0.9.0").is_none());
         assert_eq!(Version::read("0.1.0+abcdef.modifie"), Version::read("0.1.0"));
+    }
+
+    #[test]
+    fn the_installer_tells_its_work() {
+        let folder = std::env::temp_dir().join(format!("genkano-{}-journal", std::process::id()));
+        std::fs::create_dir_all(folder.join("request")).unwrap();
+        let updates = Updates::new(Some(folder.clone()));
+        let told = || serde_json::to_value(updates.journal()).unwrap();
+        assert_eq!(told(), serde_json::json!([]));
+
+        let written = "12 \n12 ==> Démarrage\n13   ! pas de place\nsans heure\n14 Erreur : \u{1b}[31mpanne\n";
+        std::fs::write(folder.join("journal"), written).unwrap();
+        let line = |at_ms: u64, level: &str, text: &str| serde_json::json!({"at_ms": at_ms, "level": level, "extension": null, "text": text});
+        assert_eq!(
+            told(),
+            serde_json::json!([
+                line(12_000, "info", "Démarrage"),
+                line(13_000, "warning", "pas de place"),
+                line(14_000, "error", "panne")
+            ])
+        );
+
+        // Un long journal perd son début, jamais sa fin.
+        let long: String = (0..20_000).map(|number| format!("{number} ligne {number}\n")).collect();
+        std::fs::write(folder.join("journal"), long).unwrap();
+        let lines = told();
+        assert_eq!(lines.as_array().unwrap().len(), MAX_LINES);
+        assert_eq!(lines[MAX_LINES - 1]["text"], "ligne 19999");
+
+        // La demande suivante n'a encore rien raconté.
+        updates.ask(Wanted::Update).unwrap();
+        assert_eq!(told(), serde_json::json!([]));
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]
