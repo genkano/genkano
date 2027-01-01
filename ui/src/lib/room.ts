@@ -1,7 +1,7 @@
 import { t } from './i18n';
 import type { IconName } from './components/Icon.svelte';
 import { amount, describe, lastPress } from './format';
-import { isOn, numberOf, switchOf, type LiveHome } from './live';
+import { isOn, numberOf, switchOf, vacuumOf, type LiveHome } from './live';
 import type { Capability, Device, State } from './model';
 
 /** Ce qui se commande, et son icône, du plus courant au plus rare. */
@@ -10,6 +10,7 @@ const CONTROLS: [Capability, IconName][] = [
 	['cover_position', 'cover'],
 	['target_temperature', 'heating'],
 	['lock', 'lock'],
+	['vacuum', 'vacuum'],
 	['volume', 'media'],
 	['playing', 'media'],
 	['power', 'plug']
@@ -39,14 +40,15 @@ export function dangersOf({ home, states }: Pick<LiveHome, 'home' | 'states'>): 
 	});
 }
 
-/** L'appareil est ouvert, allumé, chauffe, joue ou est déverrouillé : son icône s'éclaire. */
+/** L'appareil est ouvert, allumé, chauffe, joue, nettoie ou est déverrouillé : son icône s'éclaire. */
 export function isActive(live: LiveHome, device: Device): boolean {
 	if (device.capabilities.includes('power')) return isOn(live, device.id);
 	return (
 		(numberOf(live, device.id, 'cover_position') ?? 0) > 0 ||
 		switchOf(live, device.id, 'heating') === true ||
 		switchOf(live, device.id, 'lock') === false ||
-		switchOf(live, device.id, 'playing') === true
+		switchOf(live, device.id, 'playing') === true ||
+		vacuumOf(live, device.id) === 'cleaning'
 	);
 }
 
@@ -71,7 +73,7 @@ export interface Glance {
 	details: string[];
 }
 
-const DOING: Capability[] = ['heating', 'power'];
+const DOING: Capability[] = ['heating', 'vacuum', 'power'];
 const MEASURED: Capability[] = ['temperature', 'consumption', 'humidity'];
 
 /** Une mesure sans son nom, que sa carte rend évident. */

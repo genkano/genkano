@@ -1,6 +1,6 @@
 import { colorName } from './color';
 import { HOUR, LOCALE, t } from './i18n';
-import type { HeatingMode, LastAction, MeasureCapability, State, Unit } from './model';
+import type { HeatingMode, LastAction, MeasureCapability, State, Unit, Vacuum } from './model';
 
 const decimal = new Intl.NumberFormat(LOCALE, {
 	minimumFractionDigits: 1,
@@ -44,6 +44,14 @@ export const MODES: Record<HeatingMode, string> = {
 	heat: t('Manuel')
 };
 
+export const VACUUMS: Record<Vacuum, string> = {
+	docked: t('Sur sa base'),
+	cleaning: t('Nettoie'),
+	paused: t('À l’arrêt'),
+	returning: t('Rentre à sa base'),
+	stuck: t('A besoin d’aide')
+};
+
 /** Une valeur en quelques mots, par exemple « 21,4 °C ». */
 export function describe(state: State): string {
 	switch (state.capability) {
@@ -57,6 +65,8 @@ export function describe(state: State): string {
 			return state.value ? t('Chauffe') : t('Au repos');
 		case 'heating_mode':
 			return MODES[state.value];
+		case 'vacuum':
+			return VACUUMS[state.value];
 		case 'smoke':
 			return state.value ? t('Fumée détectée') : t('Pas de fumée');
 		case 'carbon_monoxide':

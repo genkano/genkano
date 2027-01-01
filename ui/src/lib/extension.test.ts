@@ -149,6 +149,17 @@ describe('permissions d’une extension', () => {
 		expect(asked.rights.map(({ text }) => text)).toEqual([
 			'ton compte Essai, relié sur compte.example.com'
 		]);
+		const scanned = {
+			service: 'Essai',
+			api: ['https://api.example.com'],
+			tuya: { client: 'moi', schema: 'essai' }
+		};
+		const [other] = rightsOf(
+			extension({ permissions: { ...none, account: scanned }, granted: null })
+		);
+		expect(other.rights.map(({ text }) => text)).toEqual([
+			'ton compte Essai, relié sur api.example.com'
+		]);
 	});
 
 	it('disent quel genre d’appareils elle joint dans la maison', () => {
