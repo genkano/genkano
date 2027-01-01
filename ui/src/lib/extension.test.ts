@@ -203,6 +203,22 @@ describe('permissions d’une extension', () => {
 		expect(groups[0]?.rights[0]).toMatchObject({ key: 'tunnel', fresh: true, serious: true });
 	});
 
+	it('disent où les caméras rencontrent un navigateur', () => {
+		const none = { ...permissions, read: [], control: [], network: [] };
+		const live = ['https://camera.example.com'];
+		const asks = (known: object) =>
+			rightsOf(
+				extension({
+					permissions: { ...none, live },
+					granted: { permissions: { ...none, ...known }, devices: 'all' }
+				})
+			)[0];
+		expect(asks({})?.title).toBe('Montrer en direct');
+		expect(asks({})?.rights[0]).toMatchObject({ key: 'live', fresh: true });
+		expect(asks({})?.rights[0]?.text).toContain('camera.example.com');
+		expect(asks({ live })?.rights[0]?.fresh).toBe(false);
+	});
+
 	it('préviennent quand une valeur peut sortir de la maison', () => {
 		expect(leaks(permissions)).toBe(true);
 		expect(leaks({ ...permissions, network: [] })).toBe(false);

@@ -241,6 +241,23 @@ export function rightsOf({
 				: []
 		},
 		{
+			title: t('Montrer en direct'),
+			rights: permissions.live?.length
+				? [
+						{
+							key: 'live',
+							text: t(
+								'l’image de ses caméras, mises en relation par {servers}. Genkano n’enregistre rien.',
+								{ servers: permissions.live.map((one) => new URL(one).hostname).join(', ') }
+							),
+							fresh:
+								known !== undefined && !permissions.live.every((one) => known.live?.includes(one)),
+							serious: false
+						}
+					]
+				: []
+		},
+		{
 			title: t('Exécuter'),
 			rights: permissions.automation
 				? [

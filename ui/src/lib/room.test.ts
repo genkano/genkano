@@ -17,6 +17,20 @@ describe('pièce', () => {
 		).toEqual(['lamp', 'plug', 'cover', 'heating', 'lock', undefined]);
 	});
 
+	it('montre une caméra, qui n’a aucune valeur', () => {
+		const camera = {
+			id: 'c',
+			name: 'Entrée',
+			placement: null,
+			capabilities: [],
+			camera: true
+		};
+		expect(controlIcon(camera)).toBe('camera');
+		expect(valuesOf(live, camera)).toBe('Caméra');
+		expect(glanceOf(live, camera)).toMatchObject({ available: true, status: 'Caméra' });
+		expect(glanceOf({ ...live, unavailable: ['c'] }, camera).status).toBe('Injoignable');
+	});
+
 	it('préfère le capteur de climat au radiateur', () => {
 		const home = {
 			...live,

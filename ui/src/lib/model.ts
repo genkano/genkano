@@ -96,6 +96,8 @@ export interface Device {
 	thermostat?: Thermostat;
 	/** Ce que ses boutons peuvent annoncer, par exemple `single`. */
 	actions?: string[];
+	/** Se regarde en direct. Ajouté par `live.ts`, d'après la liste des caméras. */
+	camera?: boolean;
 }
 
 export interface Snapshot {
@@ -226,6 +228,13 @@ export interface LastAction {
 	action: string;
 }
 
+/** Messages de `/api/v1/devices/{id}/live`, écrits par `crates/server/src/cameras.rs`. */
+export type CameraMessage =
+	| { type: 'ready'; ice_servers: RTCIceServer[] }
+	| { type: 'answer'; sdp: string }
+	| { type: 'candidate'; candidate: RTCIceCandidateInit }
+	| { type: 'failed'; reason: string };
+
 /** Messages de `/api/v1/live`, écrits par `crates/server`. */
 export type ServerMessage =
 	| ({
@@ -235,6 +244,8 @@ export type ServerMessage =
 			offline: Source[];
 			revision: number;
 			unavailable: string[];
+			/** Les appareils à voir en direct. */
+			cameras: string[];
 			/** Le dernier appui sur les boutons de chaque appareil. */
 			actions: Record<string, LastAction>;
 			/** Absent si la maison n'utilise pas Zigbee. */
@@ -250,6 +261,8 @@ export type ServerMessage =
 			automated: boolean;
 	  } & Snapshot)
 	| { type: 'theme'; theme: Theme }
+	/** Toutes les caméras de la maison. */
+	| { type: 'cameras'; cameras: string[] }
 	/** Toutes les cartes des extensions. */
 	| { type: 'cards'; cards: ExtensionCard[] }
 	/** Tous les écrans des extensions en marche. */
@@ -674,6 +687,8 @@ export interface Permissions {
 	account?: OnlineAccount;
 	/** Ouvrir la maison à Internet, derrière un second facteur. */
 	tunnel: boolean;
+	/** Les serveurs où ses caméras rencontrent un navigateur. Absent sans caméra. */
+	live?: string[];
 	/** Apporter ses propres appareils à la maison. */
 	provide: boolean;
 }

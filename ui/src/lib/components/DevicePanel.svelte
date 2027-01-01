@@ -7,6 +7,7 @@
 	import type { Capability, Device } from '#lib/model.ts';
 	import { Setting } from '#lib/setting.svelte.ts';
 	import Button from './Button.svelte';
+	import Camera from './Camera.svelte';
 	import Choice from './Choice.svelte';
 	import Slider from './Slider.svelte';
 	import Stepper from './Stepper.svelte';
@@ -133,6 +134,8 @@
 	{#if lines.length > 0}
 		<p>{lines.join(', ')}</p>
 	{/if}
+
+	{#if device.camera}<Camera {device} {disabled} />{/if}
 
 	{#if has('color_temperature')}
 		<Slider

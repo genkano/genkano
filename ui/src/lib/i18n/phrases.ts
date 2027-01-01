@@ -236,6 +236,32 @@ const PHRASES: Record<string, string> = {
 		'the Hilo account must be connected again, in the Extensions screen',
 	'Hilo a refusé la commande (statut {status})': 'Hilo refused the command (status {status})',
 
+	'Wyze ne répond pas': 'Wyze is not responding',
+	'Wyze répond trop lentement': 'Wyze is responding too slowly',
+	'Wyze répond trop longuement': 'Wyze is sending too long a response',
+	'Genkano refuse la demande': 'Genkano refuses the request',
+	'Wyze demande de patienter : trop de demandes': 'Wyze asks to wait: too many requests',
+	'Wyze refuse {what} (statut {status})': 'Wyze refuses {what} (status {status})',
+	'Wyze refuse {what} (code {code})': 'Wyze refuses {what} (code {code})',
+	"Wyze n'a pas donné {what}": 'Wyze did not give {what}',
+	'la commande': 'the command',
+	'la caméra': 'the camera',
+	"l'appareil ne répond pas à Wyze": 'the device is not responding to Wyze',
+	'le compte Wyze est à relier de nouveau': 'the Wyze account must be connected again',
+	"cet appareil n'est plus dans le compte Wyze": 'this device is no longer in the Wyze account',
+	"cette caméra n'est plus dans le compte Wyze": 'this camera is no longer in the Wyze account',
+	'la caméra est hors ligne': 'the camera is offline',
+	"la caméra est éteinte dans l'application Wyze": 'the camera is turned off in the Wyze app',
+	"Wyze ne donne pas l'image de ce modèle de caméra":
+		'Wyze does not provide the picture from this camera model',
+	"l'extension qui relie cette caméra est arrêtée":
+		'the extension that connects this camera is stopped',
+	'le service de la caméra ne répond pas': 'the camera service is not responding',
+	'le service donne une adresse de caméra inattendue':
+		'the service gives an unexpected camera address',
+	'trop de caméras sont regardées en même temps': 'too many cameras are being watched at once',
+	"Cet appareil n'est pas une caméra.": 'This device is not a camera.',
+
 	'elle a planté': 'it crashed',
 	'elle a planté : {error}': 'it crashed: {error}',
 	"elle n'a pas répondu à temps": 'it did not respond in time',
