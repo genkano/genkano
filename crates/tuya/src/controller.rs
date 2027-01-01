@@ -33,6 +33,8 @@ const MAX_HOMES: usize = 20;
 const MAX_DEVICES: usize = 300;
 /// Appareils relus en une seule demande.
 const MAX_DETAILS: usize = 20;
+/// Appareils suivis en un seul message.
+const MAX_FOLLOWED: usize = 50;
 const MAX_NAME: usize = 80;
 
 const REPLACED: &str = "une commande plus récente l'a remplacée";
@@ -370,7 +372,7 @@ impl Controller {
         let mut out = Vec::new();
         self.live = Live::Open { since_ms: now_ms };
         self.live_trouble = false;
-        out.extend(self.homes.iter().map(|home| Output::Say(live::home(home))));
+        out.push(Output::Say(live::follow(&self.homes, &[])));
         // Ce qui a changé pendant la coupure n'est pas répété.
         self.list.at_ms = self.list.at_ms.min(now_ms.saturating_add(SOON_MS));
         self.advance(now_ms, &mut out);
@@ -522,14 +524,16 @@ impl Controller {
             out.push(Output::Connect(format!("{API}/v1.0/m/life/ha/access/config")));
         }
         if matches!(self.live, Live::Open { .. }) {
+            let mut new = Vec::new();
             for known in self.devices.values_mut().filter(|known| !known.followed) {
                 if let Some(product) = self.products.get(&known.listed.product) {
                     known.followed = true;
                     if !known.parts.is_empty() {
-                        out.push(Output::Say(live::device(&known.listed.id, !product.points.is_empty())));
+                        new.push((known.listed.id.as_str(), !product.points.is_empty()));
                     }
                 }
             }
+            out.extend(new.chunks(MAX_FOLLOWED).map(|some| Output::Say(live::follow(&[], some))));
         }
         let alone = self.devices.values_mut().filter(|known| known.alone_ms.is_some_and(|at| now_ms >= at));
         let alone: Vec<_> = alone.map(|known| (known.alone_ms.take(), known.listed.id.clone()).1).collect();
@@ -1104,7 +1108,7 @@ mod tests {
         let mut house = House::ready();
         let connected = format!("{API}/v1.0/m/life/ha/access/config");
         assert!(house.out.contains(&Output::Connect(connected)));
-        let said = [live::home("77"), live::device("strip1", true), live::device("pir1", false)];
+        let said = [live::follow(&["77".into()], &[]), live::follow(&[], &[("pir1", false), ("strip1", true)])];
         assert!(said.into_iter().all(|text| house.out.contains(&Output::Say(text))));
         let offered = house.controller.offered.as_ref().unwrap();
         let names: Vec<_> = offered.iter().map(|device| device.name.as_str()).collect();

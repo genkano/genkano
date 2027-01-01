@@ -19,14 +19,11 @@ pub(crate) enum News {
     Moved,
 }
 
-/// Ce qui demande les nouvelles d'un logement.
-pub(crate) fn home(id: &str) -> String {
-    json!({"home": id}).to_string()
-}
-
-/// Ce qui demande les nouvelles d'un appareil, par numéros ou par noms.
-pub(crate) fn device(id: &str, numbered: bool) -> String {
-    json!({"device": id, "numbered": numbered}).to_string()
+/// Ce qui demande les nouvelles de logements et d'appareils. Un appareil dit les
+/// siennes par numéros (`true`) ou par noms.
+pub(crate) fn follow(homes: &[String], devices: &[(&str, bool)]) -> String {
+    let devices: Vec<_> = devices.iter().map(|(id, points)| json!({"id": id, "points": points})).collect();
+    json!({"homes": homes, "devices": devices}).to_string()
 }
 
 /// Lit un message. Rend `None` pour ce qui ne concerne pas la maison.

@@ -1,0 +1,15 @@
+{
+  "id": "tuya",
+  "name": "Tuya",
+  "version": "0.1.0",
+  "description": "Suit et commande les prises, lumières, volets, thermostats et détecteurs de ton compte Smart Life ou Tuya Smart, par Internet.",
+  "permissions": {
+    "provide": true,
+    "network": ["https://apigw.iotbing.com"],
+    "account": {
+      "service": "Tuya",
+      "api": ["https://apigw.iotbing.com"],
+      "tuya": { "client": "HA_3y9q4ak7g4ephrvke", "schema": "haauthorize" }
+    }
+  }
+}

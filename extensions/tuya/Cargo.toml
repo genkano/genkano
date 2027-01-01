@@ -1,0 +1,18 @@
+[package]
+name = "tuya"
+description = "Les appareils d'un compte Smart Life ou Tuya Smart"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+genkano-tuya.workspace = true
+genkano-kit = { workspace = true, features = ["model"] }
+genkano-model.workspace = true
+
+[lints]
+workspace = true
