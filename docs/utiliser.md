@@ -19,6 +19,8 @@ Dans « Appareils » :
 - **Matter** : saisir le code de l'appareil, 11 ou 21 chiffres à côté du logo Matter, ou un texte qui commence par `MT:`. Garder l'appareil allumé, cela peut prendre 3 minutes. Un aspirateur robot qui accepte Matter passe par ici. Voir plus bas.
 - **ESPHome** : chercher l'appareil sur le réseau ou écrire son adresse, comme `192.168.1.40` ou `ecran-salon.local`, puis sa clé de chiffrement s'il en a une. Elle est dans son fichier ESPHome, sous `api`, puis `encryption`. Lampes, prises, volets, chauffages, serrures et capteurs sont reconnus. Son nom se change dans ce fichier, pas ici.
 - **Google Cast**, **Android TV**, **Samsung TV** et **Apple TV** : installer d'abord leur extension depuis le magasin. Voir plus bas.
+- **Tuya** (Smart Life) : installer d'abord son extension depuis le magasin, puis relier le compte. Voir plus bas.
+- **eufy** : installer d'abord son extension depuis le magasin, puis relier le compte. Voir plus bas.
 - **Hilo** : installer d'abord son extension depuis le magasin, puis relier le compte. Voir plus bas.
 - **Wyze** : installer d'abord son extension depuis le magasin, puis relier le compte. Voir plus bas.
 
@@ -43,6 +45,8 @@ Un aspirateur robot qui accepte Matter se lance, se met en pause et rentre à sa
 
 L'aspirateur reste dans l'application de sa marque, qui garde la carte, les pièces et la puissance d'aspiration. Genkano ne les règle pas encore.
 
+Une extension peut ajouter à ses appareils des réglages que Genkano ne connaît pas, comme une puissance d'aspiration. Ils sont sur la fiche de l'appareil, dans sa pièce, ou sous « Réglages » tant qu'il n'a pas de place sur le plan. Les automatisations ne s'en servent pas encore.
+
 ### Téléviseurs et enceintes
 
 Quatre extensions du magasin parlent aux appareils directement, sur le réseau de la maison, sans compte en ligne :
@@ -65,6 +69,36 @@ Une fois l'extension acceptée, « Appareils » propose d'en ajouter un : allume
 - Le volume d'un Android TV se règle par appuis successifs, comme avec sa télécommande.
 - Un groupe d'enceintes Google ne se relie pas, chaque enceinte si.
 - Depuis un conteneur Docker, la recherche ne trouve rien : écrire l'adresse.
+
+### Tuya et Smart Life
+
+L'extension **Tuya** du magasin apporte les prises, multiprises, ampoules, volets, thermostats et détecteurs d'un compte Smart Life ou Tuya Smart, toutes marques confondues. Tout passe par les serveurs de Tuya : sans Internet, ces appareils ne répondent plus.
+
+Pour la relier, dans « Extensions », depuis un autre écran que le téléphone qui a l'application :
+
+1. Accepter l'extension, puis « Relier ton compte Tuya ».
+2. Recopier le code d'utilisateur que montre l'application : Moi, la roue en haut à droite, Compte et sécurité, puis Code d'utilisateur.
+3. Balayer le code QR avec le lecteur de l'application, et accepter. La demande peut nommer Home Assistant.
+
+À savoir :
+
+- Tuya ne publie pas de connexion pour Genkano. L'extension utilise celle prévue pour Home Assistant : Tuya peut la changer ou la fermer sans prévenir.
+- Une multiprise donne un appareil par prise, et un ventilateur avec lumière en donne deux.
+- Les serrures, les portes de garage, les caméras, les sirènes et les aspirateurs ne se commandent pas d'ici.
+- La carte « Liaison avec Tuya », dans « Extensions », dit combien d'appareils sont reçus, ce qui bloque, et ceux qui ne sont pas encore pris en charge.
+
+### eufy
+
+L'extension **eufy** du magasin apporte l'aspirateur robot X10 Pro Omni d'un compte eufy : ce qu'il fait, sa batterie, nettoyer, mettre en pause et renvoyer à la base. Tout passe par les serveurs d'eufy : sans Internet, il ne répond plus.
+
+Pour la relier, dans « Extensions » : accepter l'extension, puis écrire le courriel et le mot de passe du compte de l'application eufy Clean. Le mot de passe sert une fois et n'est pas gardé. Un compte ouvert avec Google ou Apple n'a pas de mot de passe et ne se relie pas ainsi.
+
+À savoir :
+
+- eufy ne publie pas de connexion pour les maisons connectées. L'extension parle comme son application : eufy peut la changer ou la fermer sans prévenir, et le compte sera peut-être à relier de temps en temps.
+- D'autres aspirateurs récents d'eufy parlent la même langue et apparaissent aussi, sans avoir été essayés. Les plus anciens ne sont pas pris en charge.
+- Le choix des pièces, la serpillière et la puissance restent dans l'application.
+- La carte « Liaison avec eufy », dans « Extensions », dit ce qui bloque.
 
 ### Hilo
 

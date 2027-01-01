@@ -58,9 +58,24 @@ export interface Rights {
 	rights: Right[];
 }
 
-/** Où la personne donne de quoi relier un compte. */
-const signInOf = (account: OnlineAccount) =>
-	account.form ? account.form.login.url : account.authorize;
+/** Comment la personne relie un compte. */
+function linkingOf(account: OnlineAccount): string {
+	const { service } = account;
+	if (account.own) return t('ton compte {service}, relié par l’extension elle-même', { service });
+	const page = account.form ? account.form.login.url : account.authorize;
+	return t('ton compte {service}, relié sur {site}', { service, site: new URL(page).hostname });
+}
+
+/** Ce qui compte dans l'accord : les textes d'une extension peuvent changer sans lui. */
+function essence(account: OnlineAccount | undefined): string | undefined {
+	return JSON.stringify(account?.own ? [account.service] : account);
+}
+
+/** Une adresse d'Internet, sans ce qui va de soi. */
+function siteOf(address: string): string {
+	const site = address.replace(/^(https|tls):\/\//, '');
+	return site.startsWith('*.') ? t('tous les sites de {site}', { site: site.slice(2) }) : site;
+}
 
 /** Les permissions demandées, en clair, sans les groupes vides. */
 export function rightsOf({
@@ -113,12 +128,7 @@ export function rightsOf({
 			(one) => DONE[one] ?? one,
 			(one) => one === 'lock'
 		),
-		group(
-			t('Échanger des données avec'),
-			'network',
-			(one) => one.replace(/^https:\/\//, ''),
-			(one) => one.startsWith('http:')
-		),
+		group(t('Échanger des données avec'), 'network', siteOf, (one) => one.startsWith('http:')),
 		group(
 			t('Lire et écrire sur le courtier MQTT'),
 			'mqtt',
@@ -215,14 +225,9 @@ export function rightsOf({
 				? [
 						{
 							key: 'account',
-							text: t('ton compte {service}, relié sur {site}', {
-								service: permissions.account.service,
-								site: new URL(signInOf(permissions.account)).hostname
-							}),
+							text: linkingOf(permissions.account),
 							// Un accord donné par une version plus ancienne n'en dit rien.
-							fresh:
-								known !== undefined &&
-								JSON.stringify(known.account) !== JSON.stringify(permissions.account),
+							fresh: known !== undefined && essence(known.account) !== essence(permissions.account),
 							serious: true
 						},
 						...(permissions.account.stream

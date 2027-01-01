@@ -6,7 +6,10 @@ use std::num::NonZeroU16;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use genkano_link::{Call, Closed, Commands, Health, Network, Node, Request, RequestError, Update};
+use genkano_link::{
+    Adjustments, Call, Choice, Closed, Commands, Control, Health, Network, Node, Panels, Range, Reading, Request,
+    RequestError, Shape, Update,
+};
 use genkano_model::{
     Celsius, Command, CommandId, Device, DeviceId, DeviceStates, Event, EventKind, Percent, State, Thermostat,
 };
@@ -14,7 +17,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::time::timeout;
 
 use crate::House;
-use crate::runtime::bindings::genkano::extension::{live, provider, types};
+use crate::runtime::bindings::genkano::extension::{controls, live, provider, types};
 use crate::supervisor::Incoming;
 
 const MAX_DEVICES: usize = 2_000;
@@ -22,6 +25,10 @@ const MAX_ACTIONS: usize = 200;
 /// Les noms qu'un appareil physique peut appeler.
 const MAX_CALLS: usize = 200;
 const MAX_TEXT: usize = 200;
+/// Les réglages décrits d'un appareil.
+const MAX_CONTROLS: usize = 40;
+/// Plus d'étapes attendues ne serviraient à rien.
+const MAX_EXPECTED: usize = 50;
 /// Le temps laissé à l'extension pour envoyer une commande.
 const ORDER_MS: u64 = 10_000;
 /// Une extension a ses propres délais, plus courts : ceux-ci couvrent un oubli.
@@ -53,6 +60,9 @@ struct Known {
     waiting: BTreeMap<CommandId, (DeviceId, Command, u64)>,
     /// Celles que l'appareil doit confirmer.
     commands: Commands,
+    /// Les réglages que l'extension décrit, et leurs changements en cours.
+    panels: Panels,
+    adjustments: Adjustments,
     asks: BTreeMap<u64, oneshot::Sender<Result<(), RequestError>>>,
     last_ask: u64,
 }
@@ -108,6 +118,8 @@ impl Provider {
         }
         let failed = known.commands.expire(u64::MAX);
         self.announce(Events(failed));
+        let failed = known.adjustments.abandon(STOPPED, now_ms());
+        self.announce(Events(failed));
         // Sans expéditeur, chaque demande est déclarée hors ligne.
         known.asks.clear();
         self.house.update(Update::Online(false));
@@ -132,7 +144,7 @@ impl Provider {
     /// Une commande attend d'être envoyée ou confirmée. Il faut appeler `tick`.
     pub(crate) fn is_waiting(&self) -> bool {
         let known = self.known();
-        !known.waiting.is_empty() || !known.commands.is_empty()
+        !known.waiting.is_empty() || !known.commands.is_empty() || !known.adjustments.is_empty()
     }
 
     /// Fait échouer les commandes trop vieilles.
@@ -145,6 +157,8 @@ impl Provider {
             self.announce(events);
         }
         let failed = known.commands.expire(now_ms);
+        self.announce(Events(failed));
+        let failed = known.adjustments.expire(now_ms);
         self.announce(Events(failed));
     }
 
@@ -179,6 +193,7 @@ impl Provider {
         }
         known.states.retain(|id, _| devices.contains_key(id));
         known.available.retain(|id, _| devices.contains_key(id));
+        known.panels.retain(|id, _| devices.contains_key(id));
         known.devices = devices;
         self.house.update(Update::Devices(known.devices.values().cloned().collect()));
         Ok(())
@@ -196,6 +211,75 @@ impl Provider {
             self.house.update(Update::Cameras(cameras));
         }
         Ok(())
+    }
+
+    /// Les réglages que l'extension décrit. Un appareil inconnu est ignoré.
+    pub(crate) fn arrange(&self, offered: Vec<controls::Panel>) -> Result<(), controls::Refusal> {
+        use controls::Refusal;
+        if offered.len() > MAX_DEVICES {
+            return Err(Refusal::TooMany);
+        }
+        let mut panels = Panels::new();
+        for panel in offered {
+            if panel.controls.len() > MAX_CONTROLS {
+                return Err(Refusal::TooMany);
+            }
+            let ids: BTreeSet<_> = panel.controls.iter().map(|control| &control.id).collect();
+            if ids.len() != panel.controls.len() {
+                return Err(Refusal::Invalid);
+            }
+            let device = self.id(&panel.device).ok_or(Refusal::Invalid)?;
+            let controls: Vec<_> = panel.controls.into_iter().map(control).collect::<Result<_, _>>()?;
+            if panels.insert(device, controls).is_some() {
+                return Err(Refusal::Invalid);
+            }
+        }
+        let mut known = self.known();
+        if known.retired {
+            return Ok(());
+        }
+        panels.retain(|device, controls| known.devices.contains_key(device) && !controls.is_empty());
+        for (device, controls) in &mut panels {
+            let before = known.panels.get(device).map(Vec::as_slice).unwrap_or_default();
+            for control in controls {
+                if let Some(before) = before.iter().find(|before| before.id() == control.id()) {
+                    control.inherit(before);
+                }
+            }
+        }
+        known.panels = panels;
+        self.house.update(Update::Controls(known.panels.clone()));
+        Ok(())
+    }
+
+    /// Ce que les appareils annoncent pour ces réglages.
+    pub(crate) fn read(&self, readings: Vec<controls::Reading>) {
+        let mut known = self.known();
+        for controls::Reading { device, control, value } in readings {
+            let Some(device) = self.id(&device) else { continue };
+            let Known { panels, adjustments, .. } = &mut *known;
+            let Some(described) = panels.get_mut(&device) else { continue };
+            let Some(described) = described.iter_mut().find(|known| known.id() == control) else { continue };
+            let value = value.map(Reading::from);
+            let confirmed = value.as_ref().map(|value| adjustments.reported(&device, &control, value, now_ms()));
+            if described.report(value.clone()) {
+                self.house.update(Update::Reading { device, control, value });
+            }
+            self.announce(Events(confirmed.unwrap_or_default()));
+        }
+    }
+
+    pub(crate) fn adjusting(&self, id: u64, expected: Vec<types::ControlValue>, within_s: Option<u32>) {
+        let expected = expected.into_iter().take(MAX_EXPECTED).map(Into::into).collect();
+        let mut known = self.known();
+        let events = known.adjustments.sent(CommandId(id), expected, within_s, now_ms());
+        self.announce(Events(events));
+    }
+
+    pub(crate) fn unadjusted(&self, id: u64, reason: &str) {
+        let mut known = self.known();
+        let events = known.adjustments.fail(CommandId(id), reason, now_ms());
+        self.announce(Events(events));
     }
 
     /// Le nom que l'extension donne à l'un de ses appareils.
@@ -320,6 +404,42 @@ impl Provider {
     }
 }
 
+fn control(offered: controls::Control) -> Result<Control, controls::Refusal> {
+    let shape = match offered.shape {
+        controls::Shape::Switch => Shape::Switch,
+        controls::Shape::Button => Shape::Button,
+        controls::Shape::Text => Shape::Text,
+        controls::Shape::Choice(options) => {
+            let option = |controls::Choice { value, label }| Choice { value, label };
+            Shape::Choice { options: options.into_iter().map(option).collect() }
+        }
+        controls::Shape::Number(controls::Range { min, max, step, decimals, unit }) => {
+            Shape::Number(Range { min, max, step, decimals, unit })
+        }
+    };
+    Control::new(offered.id, offered.name, shape, offered.confirm).map_err(|_| controls::Refusal::Invalid)
+}
+
+impl From<types::ControlValue> for Reading {
+    fn from(value: types::ControlValue) -> Self {
+        match value {
+            types::ControlValue::On(on) => Self::On(on),
+            types::ControlValue::Number(number) => Self::Number(number),
+            types::ControlValue::Text(text) => Self::Text(text),
+        }
+    }
+}
+
+impl From<Reading> for types::ControlValue {
+    fn from(value: Reading) -> Self {
+        match value {
+            Reading::On(on) => Self::On(on),
+            Reading::Number(number) => Self::Number(number),
+            Reading::Text(text) => Self::Text(text),
+        }
+    }
+}
+
 fn thermostat(limits: provider::Thermostat) -> Result<Thermostat, provider::Refusal> {
     let read = || {
         let step = NonZeroU16::new(limits.step)?;
@@ -355,6 +475,37 @@ impl Courier {
         }
         let order = types::Order { id: id.0, device: own, command: command.into() };
         self.events.send(Incoming::Direct(types::Event::Ordered(order))).await.map_err(|_| Closed)
+    }
+
+    /// Change un réglage décrit par l'extension, déjà vérifié. Son avancement arrive
+    /// comme celui d'une commande.
+    pub async fn adjust(
+        &self,
+        id: CommandId,
+        device: DeviceId,
+        control: String,
+        value: Option<Reading>,
+    ) -> Result<(), Closed> {
+        let own = device.as_str().strip_prefix(&self.provider.prefix).ok_or(Closed)?.to_owned();
+        {
+            let mut known = self.provider.known();
+            if known.retired {
+                return Err(Closed);
+            }
+            let now_ms = now_ms();
+            let deadline_ms = now_ms.saturating_add(ORDER_MS);
+            let mut events = vec![known.adjustments.request(id, device, control.clone(), deadline_ms, now_ms)];
+            let running = known.running;
+            if !running {
+                events.extend(known.adjustments.fail(id, STOPPED, now_ms));
+            }
+            self.provider.announce(Events(events));
+            if !running {
+                return Ok(());
+            }
+        }
+        let adjustment = types::Adjustment { id: id.0, device: own, control, value: value.map(Into::into) };
+        self.events.send(Incoming::Direct(types::Event::Adjusted(adjustment))).await.map_err(|_| Closed)
     }
 
     /// Change le réseau de l'extension et attend sa réponse.
@@ -637,5 +788,90 @@ mod tests {
         let [Update::Devices(devices)] = &updates[..] else { panic!("{updates:?}") };
         assert!(devices[0].capabilities.contains(&Capability::TargetTemperature));
         assert_eq!(devices[0].thermostat.as_ref().unwrap().range().1, Celsius::new(300).unwrap());
+    }
+
+    fn dial(id: &str, shape: controls::Shape) -> controls::Control {
+        controls::Control { id: id.into(), name: "Puissance".into(), shape, confirm: None }
+    }
+
+    fn panel(device: &str, controls: Vec<controls::Control>) -> controls::Panel {
+        controls::Panel { device: device.into(), controls }
+    }
+
+    fn told(control: &str, value: &str) -> Vec<controls::Reading> {
+        let value = Some(types::ControlValue::Text(value.into()));
+        vec![controls::Reading { device: "a".into(), control: control.into(), value }]
+    }
+
+    fn modes() -> controls::Shape {
+        let choice = |value: &str| controls::Choice { value: value.into(), label: value.into() };
+        controls::Shape::Choice(vec![choice("doux"), choice("fort"), choice("attente")])
+    }
+
+    #[test]
+    fn described_controls_are_checked_and_kept() {
+        let (house, courier, _) = trial();
+        let provider = &courier.provider;
+        let dials = || vec![dial("mode", modes()), dial("go", controls::Shape::Button)];
+        // Un appareil inconnu est ignoré.
+        provider.arrange(vec![panel("a", dials()), panel("absent", dials())]).unwrap();
+        let updates = house.read();
+        let [Update::Controls(panels)] = &updates[..] else { panic!("{updates:?}") };
+        let known: Vec<_> = panels.iter().map(|(id, controls)| (id.as_str(), controls.len())).collect();
+        assert_eq!(known, [("essai:a", 2)]);
+
+        // Seule une nouvelle valeur possible est annoncée.
+        provider.read([told("mode", "fort"), told("mode", "fort"), told("mode", "?"), told("autre", "fort")].concat());
+        let updates = house.read();
+        assert!(matches!(&updates[..], [Update::Reading { control, .. }] if control == "mode"), "{updates:?}");
+
+        // Une description répétée garde les valeurs.
+        provider.arrange(vec![panel("a", dials())]).unwrap();
+        house.read();
+        provider.read(told("mode", "fort"));
+        assert!(house.read().is_empty());
+
+        let twice = vec![dial("go", controls::Shape::Button), dial("go", controls::Shape::Button)];
+        let many = (0..=MAX_CONTROLS).map(|id| dial(&id.to_string(), controls::Shape::Switch)).collect();
+        for wrong in [
+            vec![panel("a", twice)],
+            vec![panel("a", dials()), panel("a", dials())],
+            vec![panel("a", many)],
+            vec![panel("a", vec![dial("mode", controls::Shape::Choice(Vec::new()))])],
+        ] {
+            assert!(provider.arrange(wrong).is_err());
+        }
+        assert!(house.read().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_described_control_is_followed_like_a_command() {
+        let (house, courier, mut received) = trial();
+        let provider = &courier.provider;
+        provider.arrange(vec![panel("a", vec![dial("mode", modes())])]).unwrap();
+        house.read();
+        let device = || DeviceId::new("essai:a").unwrap();
+        let wanted = || Some(Reading::Text("fort".into()));
+        courier.adjust(CommandId(1), device(), "mode".into(), wanted()).await.unwrap();
+        let Some(Incoming::Direct(types::Event::Adjusted(asked))) = received.recv().await else { panic!() };
+        assert_eq!((asked.id, asked.device.as_str(), asked.control.as_str()), (1, "a", "mode"));
+        assert!(provider.is_waiting());
+        // L'appareil peut confirmer par une autre valeur que celle demandée.
+        provider.adjusting(1, vec![types::ControlValue::Text("attente".into())], Some(60));
+        provider.read(told("mode", "fort"));
+        assert_eq!(house.statuses(), [(1, "demandée"), (1, "envoyée")]);
+        provider.read(told("mode", "attente"));
+        assert_eq!(house.statuses(), [(1, "confirmée")]);
+
+        courier.adjust(CommandId(2), device(), "mode".into(), wanted()).await.unwrap();
+        provider.unadjusted(2, "refusé");
+        assert_eq!(house.statuses(), [(2, "demandée"), (2, "échouée")]);
+
+        // Une extension qui tombe n'en laisse aucun sans réponse.
+        courier.adjust(CommandId(3), device(), "mode".into(), wanted()).await.unwrap();
+        provider.fall();
+        courier.adjust(CommandId(4), device(), "mode".into(), wanted()).await.unwrap();
+        assert_eq!(house.statuses(), [(3, "demandée"), (3, "échouée"), (4, "demandée"), (4, "échouée")]);
+        assert!(!provider.is_waiting());
     }
 }

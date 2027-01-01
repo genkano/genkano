@@ -7,6 +7,7 @@ use tokio::task::JoinHandle;
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep, sleep_until, timeout};
 
 use crate::esphome::Connection as EsphomeConnection;
+use crate::linking::{Linker, SignIn};
 use crate::live::{Call, WatchError, Watching};
 use crate::matter::Connection as MatterConnection;
 use crate::mqtt::Connection;
@@ -17,7 +18,7 @@ use crate::runtime::{Connections, Instance, VISIT_TIME};
 use crate::screens::Visit;
 use crate::tunnel::{EXPOSE_TIME, Exposing};
 use crate::{
-    Broker, CardId, Courier, EsphomeBoards, Exposure, ExposureError, Failure, Grant, House, LinkedAccount,
+    Account, Broker, CardId, Courier, EsphomeBoards, Exposure, ExposureError, Failure, Grant, House, LinkedAccount,
     MatterServer, Page, PeersSetup, Program, Route, Rules, Runtime, Settings,
 };
 
@@ -55,6 +56,8 @@ pub(crate) enum Incoming {
     },
     Visited(Visit),
     Exposing(Exposing),
+    SignIn(SignIn),
+    SignInStopped(u64),
     Watching(Watching),
     /// Ce qui ne concerne qu'elle.
     Direct(types::Event),
@@ -158,6 +161,12 @@ impl Extension {
     /// De quoi lui demander un tunnel, si elle en a le droit.
     pub fn exposer(&self) -> Option<Exposer> {
         self.grant.permissions.tunnel().then(|| Exposer(self.courier.events.clone()))
+    }
+
+    /// De quoi lui faire relier son compte, si elle le mène elle-même.
+    pub fn linker(&self) -> Option<Linker> {
+        let own = self.grant.permissions.account().is_some_and(Account::is_own);
+        own.then(|| Linker(self.courier.events.clone()))
     }
 
     /// De quoi voir ses caméras, si elle en a le droit.
@@ -303,6 +312,8 @@ impl Life {
                     Some(Incoming::Tapped { card, button }) => instance.tapped(card, button).await?,
                     Some(Incoming::Visited(visit)) => instance.visited(visit).await?,
                     Some(Incoming::Exposing(exposing)) => instance.exposing(exposing).await?,
+                    Some(Incoming::SignIn(asked)) => instance.signing_in(asked).await?,
+                    Some(Incoming::SignInStopped(id)) => instance.sign_in_stopped(id).await?,
                     Some(Incoming::Watching(watching)) => instance.watching(watching).await?,
                     Some(Incoming::Direct(event)) => instance.direct(event).await?,
                     None => return Ok(()),

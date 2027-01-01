@@ -15,6 +15,7 @@ use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 use crate::catalog::{INTERFACE, fingerprint, knows};
 use crate::esphome::{Connection as EsphomeConnection, MAX_SENT};
 use crate::kept::{self, Kept};
+use crate::linking::{SignIn, SignIns};
 use crate::live::{Viewings, Watching};
 use crate::manifest::Local;
 use crate::matter::Connection as MatterConnection;
@@ -25,12 +26,13 @@ use crate::peers::{Connection as PeersConnection, Hardware, Way};
 use crate::provider::Provider;
 use crate::screens::{Visit, Visits};
 use crate::signature::{self, Author};
+use crate::sockets::{self, Sockets};
 use crate::stream::Streams;
 use crate::tunnel::{Exposing, Exposings};
-use crate::{Account, Card, CardId, Grant, LinkedAccount, Manifest};
+use crate::{Account, Address, Card, CardId, Grant, LinkedAccount, Manifest};
 use bindings::genkano::extension::{
-    account, automation, cards, clock, esphome, history, home, host, live, matter, mqtt, network, peers, provider,
-    screens, tunnel, types,
+    account, automation, cards, clock, controls, esphome, history, home, host, live, matter, mqtt, network, peers,
+    provider, screens, sockets as socket, tunnel, types,
 };
 
 pub(crate) mod bindings {
@@ -375,6 +377,8 @@ impl Runtime {
             visits: Visits::default(),
             exposings: Exposings::default(),
             viewings: Viewings::default(),
+            sign_ins: SignIns::default(),
+            sockets: Sockets::new(),
             told: Budget::new(MAX_TOLD),
         };
         let mut store = Store::new(&self.engine, guest);
@@ -447,7 +451,7 @@ impl Instance {
     /// Attend la réponse d'une demande au réseau, ou une nouvelle d'un appareil
     /// local. Peut être abandonné sans rien perdre.
     pub(crate) async fn heard(&mut self) -> Option<types::Event> {
-        let Guest { waiting, streams, connections, .. } = self.store.data_mut();
+        let Guest { waiting, streams, sockets, connections, .. } = self.store.data_mut();
         let peers = async {
             match &mut connections.peers {
                 Some(peers) => peers.next().await,
@@ -457,6 +461,7 @@ impl Instance {
         tokio::select! {
             Some(answer) = waiting.join_next() => answer.ok().map(types::Event::Answered),
             answer = streams.next() => Some(types::Event::Answered(answer)),
+            event = sockets.next() => Some(event),
             event = peers => Some(event),
         }
     }
@@ -513,6 +518,20 @@ impl Instance {
             Some(event) => self.handle(event).await,
             None => Ok(()),
         }
+    }
+
+    /// Fait relier le compte. Chaque étape part d'elle-même vers la personne.
+    pub(crate) async fn signing_in(&mut self, asked: SignIn) -> Result<(), Failure> {
+        let asked = self.store.data_mut().sign_ins.open(asked);
+        self.handle(types::Event::Linking(asked)).await
+    }
+
+    /// Plus personne n'attend que le compte soit relié.
+    pub(crate) async fn sign_in_stopped(&mut self, id: u64) -> Result<(), Failure> {
+        if self.store.data_mut().sign_ins.stop(id) {
+            self.handle(types::Event::LinkingStopped(id)).await?;
+        }
+        Ok(())
     }
 
     /// Transmet une nouvelle au moteur d'automatisations. La première contient
@@ -589,6 +608,8 @@ pub(crate) struct Guest {
     visits: Visits,
     exposings: Exposings,
     viewings: Viewings,
+    sign_ins: SignIns,
+    sockets: Sockets,
     told: Budget,
 }
 
@@ -647,7 +668,7 @@ impl network::Host for Guest {
     fn fetch(&mut self, request: network::Request) -> Result<u32, network::Refusal> {
         let prepared = Prepared::try_from(request)?;
         let permissions = &self.grant.permissions;
-        if !permissions.network().contains(&prepared.address) && !self.streams_to(&prepared) {
+        if !permissions.reaches(&prepared.address) && !self.streams_to(&prepared) {
             return Err(network::Refusal::NotAllowed);
         }
         let owned = permissions.account().is_some_and(|account| account.api().contains(&prepared.address));
@@ -708,6 +729,51 @@ impl account::Host for Guest {
             Some(_) => account::Standing::Linked,
         }
     }
+
+    fn step(&mut self, sign_in: u64, step: account::Stage) {
+        self.sign_ins.step(sign_in, step.into());
+    }
+
+    fn expired(&mut self) {
+        if let Some(account) = &self.connections.account {
+            account.give_up();
+        }
+    }
+}
+
+impl socket::Host for Guest {
+    fn open(
+        &mut self,
+        host: String,
+        port: u16,
+        identity: Option<socket::Identity>,
+        authorities: Vec<Vec<u8>>,
+    ) -> Result<u32, socket::Refusal> {
+        let server = Address::socket(&host, port).ok_or(socket::Refusal::NotAllowed)?;
+        if !self.grant.permissions.reaches(&server) {
+            return Err(socket::Refusal::NotAllowed);
+        }
+        let config = sockets::config(identity, authorities).ok_or(socket::Refusal::Invalid)?;
+        if !self.published.spend() {
+            return Err(socket::Refusal::TooMany);
+        }
+        self.sockets.open(host, port, config).ok_or(socket::Refusal::TooMany)
+    }
+
+    fn send(&mut self, socket: u32, data: Vec<u8>) -> Result<(), socket::Refusal> {
+        if data.len() > MAX_PAYLOAD || !self.published.spend() {
+            return Err(socket::Refusal::TooMany);
+        }
+        match self.sockets.send(socket, data) {
+            Some(true) => Ok(()),
+            Some(false) => Err(socket::Refusal::TooMany),
+            None => Err(socket::Refusal::Invalid),
+        }
+    }
+
+    fn close(&mut self, socket: u32) {
+        self.sockets.close(socket);
+    }
 }
 
 impl Guest {
@@ -755,6 +821,26 @@ impl provider::Host for Guest {
 
     fn answer(&mut self, ask: u64, result: Result<(), provider::Failure>) {
         self.provider.answer(ask, result);
+    }
+}
+
+impl controls::Host for Guest {
+    fn offer(&mut self, panels: Vec<controls::Panel>) -> Result<(), controls::Refusal> {
+        self.provider().map_err(|_| controls::Refusal::NotAllowed)?.arrange(panels)
+    }
+
+    fn tell(&mut self, readings: Vec<controls::Reading>) {
+        if let Ok(provider) = self.provider() {
+            provider.read(readings);
+        }
+    }
+
+    fn sent(&mut self, adjustment: u64, expected: Vec<types::ControlValue>, within_s: Option<u32>) {
+        self.provider.adjusting(adjustment, expected, within_s);
+    }
+
+    fn failed(&mut self, adjustment: u64, reason: String) {
+        self.provider.unadjusted(adjustment, &shortened(&reason));
     }
 }
 

@@ -7,10 +7,13 @@
 
 mod account;
 mod controller;
+mod driver;
 mod robot;
 
-pub use account::{Account, Broker, Login, Step};
-pub use controller::{Call, Controller, Link, Output};
+use account::{Account, Broker, Login, Step};
+use controller::{Call, Controller};
+pub use controller::{Link, Output};
+pub use driver::{Action, Door, Driver};
 
 /// Les adresses du service : la connexion, le compte, puis les aspirateurs.
 pub const ADDRESSES: [&str; 3] =

@@ -1,5 +1,7 @@
 use std::fmt;
 
+use base64::Engine;
+use base64::prelude::BASE64_STANDARD;
 use md5::{Digest, Md5};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -15,6 +17,7 @@ const AGENT: &str = "EufyHome-Android-3.1.3-753";
 pub(crate) const APP: &str = "eufy_home";
 /// Le seul domaine des courtiers d'eufy.
 const BROKERS: &str = ".anker.com";
+const PORT: u16 = 8883;
 const MAX_TEXT: usize = 500;
 const MAX_PEM: usize = 16 * 1024;
 
@@ -46,6 +49,8 @@ impl fmt::Debug for Account {
 pub struct Broker {
     /// Son nom.
     pub host: String,
+    /// Son port.
+    pub port: u16,
     /// Le certificat du compte, en PEM.
     pub certificate: String,
     /// Sa clé, en PEM.
@@ -170,6 +175,24 @@ impl Login {
     }
 }
 
+/// Les blocs de ce genre dans un texte PEM, en DER. « PRIVATE KEY » prend aussi
+/// « RSA PRIVATE KEY » et « EC PRIVATE KEY ».
+pub(crate) fn pem(text: &str, kind: &str) -> Vec<Vec<u8>> {
+    let mut all = Vec::new();
+    let mut rest = text;
+    while let Some((label, after)) = rest.split_once("-----BEGIN ").and_then(|(_, after)| after.split_once("-----")) {
+        let Some((body, after)) = after.split_once("-----END ") else { break };
+        rest = after;
+        let body: String = body.chars().filter(|c| !c.is_whitespace()).collect();
+        if label.ends_with(kind)
+            && let Ok(der) = BASE64_STANDARD.decode(body)
+        {
+            all.push(der);
+        }
+    }
+    all
+}
+
 /// Un texte court, qui tient dans un en-tête.
 fn fits(text: &str) -> bool {
     (1..=4 * MAX_TEXT).contains(&text.len()) && text.chars().all(|c| c.is_ascii_graphic())
@@ -179,14 +202,18 @@ fn broker(data: &Value) -> Option<Broker> {
     let text = |name: &str| data[name].as_str().map(str::trim).filter(|text| !text.is_empty());
     let host = text("endpoint_addr")?;
     let host = host.split_once("://").map_or(host, |(_, host)| host).trim_end_matches('/');
-    let host = host.split_once(':').map_or(host, |(host, _)| host).to_ascii_lowercase();
+    let (host, port) = host.split_once(':').unwrap_or((host, ""));
+    // Le port est toujours le même, sauf celui d'un courtier simulé.
+    let port = if cfg!(feature = "simulated") { port.parse().ok()? } else { PORT };
+    let host = host.to_ascii_lowercase();
     let plain = host.chars().all(|c| c.is_ascii_alphanumeric() || "-.".contains(c));
-    if !plain || !host.ends_with(BROKERS) {
+    if !plain || !(host.ends_with(BROKERS) || cfg!(feature = "simulated") && host == "127.0.0.1") {
         return None;
     }
     let pem = |name: &str| text(name).filter(|text| text.len() <= MAX_PEM).map(str::to_owned);
     Some(Broker {
         host,
+        port,
         certificate: pem("certificate_pem")?,
         key: pem("private_key")?,
         username: text("thing_name").filter(|name| fits(name))?.to_owned(),
@@ -217,16 +244,6 @@ fn signed(url: String, phone: &str, user: &str, token: &str, body: &Value) -> Re
 }
 
 impl Account {
-    /// Relit un compte gardé.
-    pub fn read(saved: &[u8]) -> Option<Self> {
-        serde_json::from_slice(saved).ok()
-    }
-
-    /// Ce qu'il faut garder, en secret.
-    pub fn saved(&self) -> Vec<u8> {
-        serde_json::to_vec(self).unwrap_or_default()
-    }
-
     /// Son courtier.
     pub fn broker(&self) -> &Broker {
         &self.broker
@@ -251,14 +268,17 @@ impl Account {
 pub(crate) mod tests {
     use super::*;
 
+    const CERTIFICATE: &str = "-----BEGIN CERTIFICATE-----\nAQID\nBA==\n-----END CERTIFICATE-----\n-----BEGIN CERTIFICATE-----\nBQ==\n-----END CERTIFICATE-----\n";
+    const KEY: &str = "-----BEGIN RSA PRIVATE KEY-----\r\nBgc=\r\n-----END RSA PRIVATE KEY-----";
+
     pub(crate) fn reply(body: &Value) -> Result<Reply, Lost> {
         Ok(Reply { status: 200, body: body.to_string().into_bytes() })
     }
 
     pub(crate) fn given() -> Value {
         json!({"code": 0, "data": {
-            "endpoint_addr": "aiot-mqtt-us.anker.com", "certificate_pem": "CERTIFICAT", "private_key": "CLÉ",
-            "thing_name": "chose", "aws_root_ca1_pem": "AUTORITÉ",
+            "endpoint_addr": "aiot-mqtt-us.anker.com", "certificate_pem": CERTIFICATE, "private_key": KEY,
+            "thing_name": "chose", "aws_root_ca1_pem": CERTIFICATE,
         }})
     }
 
@@ -293,10 +313,10 @@ pub(crate) mod tests {
 
         let Step::Done(account) = login.answered(reply(&given())) else { panic!("compte relié") };
         assert_eq!(account.broker().host, "aiot-mqtt-us.anker.com");
-        let saved = account.saved();
+        let saved = serde_json::to_vec(&account).unwrap();
         assert!(!String::from_utf8_lossy(&saved).contains("secret"));
-        assert_eq!(Account::read(&saved).as_ref(), Some(&*account));
-        assert!(!format!("{account:?}{:?}", account.broker()).contains("CLÉ"));
+        assert_eq!(serde_json::from_slice::<Account>(&saved).unwrap(), *account);
+        assert!(!format!("{account:?}{:?}", account.broker()).contains("PRIVATE"));
         assert_eq!(account.client(5), "android-eufy_home-eufy_android_0011223344556677_moi-5");
     }
 
@@ -331,5 +351,15 @@ pub(crate) mod tests {
         for wrong in ["", "192.168.1.2", "anker.com.example", "fauxanker.com", "a/b.anker.com", "a@b.anker.com"] {
             assert_eq!(read(wrong), None, "{wrong}");
         }
+    }
+
+    #[test]
+    fn a_pem_text_gives_its_blocks() {
+        assert_eq!(pem(CERTIFICATE, "CERTIFICATE"), [vec![1, 2, 3, 4], vec![5]]);
+        assert_eq!(pem(KEY, "PRIVATE KEY"), [[6, 7]]);
+        for wrong in ["", "AQID", "-----BEGIN CERTIFICATE-----\nAQID", "-----BEGIN CERTIFICATE-----\n*\n-----END "] {
+            assert!(pem(wrong, "CERTIFICATE").is_empty(), "{wrong}");
+        }
+        assert!(pem(KEY, "CERTIFICATE").is_empty());
     }
 }

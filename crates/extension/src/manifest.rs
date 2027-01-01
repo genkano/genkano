@@ -59,6 +59,9 @@ pub enum InvalidManifest {
         "un compte a un service, une façon complète de s'y connecter, et un jeton envoyé à des adresses que la fiche demande"
     )]
     Account,
+    /// Un navigateur ne pourrait pas rencontrer une caméra là.
+    #[error("une caméra se montre chez un site nommé en entier, comme « https://camera.example.com »")]
+    Live,
     /// On ne saurait pas quelles maisons peuvent la lancer.
     #[error("l'interface demandée s'écrit en deux nombres, comme 0.12")]
     Needs,
@@ -317,6 +320,10 @@ impl TryFrom<RawPermissions> for Permissions {
         if mqtt.len() > MAX_FILTERS {
             return Err(InvalidManifest::TooManyFilters);
         }
+        // Les sous-domaines y sont déjà compris, et un navigateur y parle HTTP.
+        if !live.iter().all(Address::is_one_site) {
+            return Err(InvalidManifest::Live);
+        }
         // La personne lit ainsi, parmi les adresses, celles qui reçoivent son jeton.
         if account.as_ref().is_some_and(|account| !account.api().is_subset(&network)) {
             return Err(InvalidManifest::Account);
@@ -389,6 +396,11 @@ impl Permissions {
         &self.network
     }
 
+    /// Cette adresse est une de celles jointes.
+    pub(crate) fn reaches(&self, asked: &Address) -> bool {
+        self.network.iter().any(|accepted| accepted.permits(asked))
+    }
+
     /// L'endroit approximatif de la maison.
     pub fn place(&self) -> bool {
         self.place
@@ -454,7 +466,10 @@ impl Permissions {
             && self.esphome <= other.esphome
             && self.tunnel <= other.tunnel
             && (self.local.is_none() || self.local == other.local)
-            && (self.account.is_none() || self.account == other.account)
+            && self
+                .account
+                .as_ref()
+                .is_none_or(|own| other.account.as_ref().is_some_and(|other| own.is_granted_by(other)))
             && self.mqtt.is_subset(&other.mqtt)
             && self.read.is_subset(&other.read)
             && self.control.is_subset(&other.control)

@@ -12,6 +12,7 @@ mod convert;
 mod esphome;
 mod form;
 mod kept;
+mod linking;
 mod live;
 mod manifest;
 mod matter;
@@ -23,6 +24,7 @@ mod provider;
 mod runtime;
 mod screens;
 mod signature;
+mod sockets;
 mod stream;
 mod supervisor;
 mod tunnel;
@@ -40,6 +42,7 @@ pub use esphome::{
     MAX_BOARDS, esphome_found, esphome_identity,
 };
 pub use kept::{Kept, compile};
+pub use linking::{LinkStep, LinkSteps, Linker};
 pub use live::{Call, Candidate, IceServer, Signal, WatchError};
 pub use manifest::{Devices, ExtensionId, Grant, InvalidManifest, Local, Manifest, Permissions, Screen, ScreenIcon};
 pub use matter::MatterServer;

@@ -15,6 +15,8 @@ Une extension est un crate Rust compilé en WebAssembly. Elle voit la maison à 
 | `android-tv` | Dans le magasin : relie les téléviseurs et boîtiers Android TV. Elle montre comment relier un appareil qui affiche un code. |
 | `apple-tv` | Dans le magasin : relie les Apple TV. Elle montre comment suivre un appareil dont le port change, et chiffrer soi-même. |
 | `samsung-tv` | Dans le magasin : relie les téléviseurs Samsung. Elle montre comment relier un appareil qui demande un accord sur son écran, et le réveiller. |
+| `tuya` | Dans le magasin : relie les appareils d'un compte Smart Life ou Tuya Smart, avec un code QR. |
+| `eufy` | Dans le magasin : relie les aspirateurs d'un compte eufy, par un courtier qui demande un certificat. |
 | `hilo` | Dans le magasin : relie les appareils d'un compte Hilo. Elle montre comment agir avec un compte en ligne, et garder une connexion ouverte. |
 | `wyze` | Dans le magasin : montre les caméras et commande les prises d'un compte Wyze. Elle montre comment relier un compte par un formulaire, et montrer une caméra en direct. |
 | `automation` | Livrée avec Genkano : exécute les automatisations. |
@@ -65,7 +67,7 @@ Copier `window-heating`, l'ajouter aux `members` de `Cargo.toml`, puis changer t
 | --- | --- |
 | `read` | Les valeurs que l'extension peut lire et suivre |
 | `control` | Les réglages qu'elle peut changer |
-| `network` | Les serveurs qu'elle peut joindre, comme `https://api.example.com` |
+| `network` | Les serveurs qu'elle peut joindre, comme `https://api.example.com`. `https://*.example.com` désigne les sous-domaines, et `tls://mqtt.example.com:8883` une connexion ouverte par `sockets` |
 | `history` | Avec `true`, le passé des valeurs de `read`, sur deux ans. Seules la température, l'humidité et la consommation sont gardées |
 | `place` | L'endroit de la maison, arrondi à 0,1 degré |
 | `mqtt` | Les sujets du courtier MQTT qu'elle peut suivre et écrire, comme `zigbee2mqtt/#`, 10 au plus |
@@ -164,6 +166,29 @@ Avec la permission `provide`, une extension relie des appareils que Genkano ne c
 - `provider::tell` annonce une valeur, un geste ou la présence d'un appareil.
 - `Event::Ordered` apporte une commande. Répondre par `provider::sent` avec la valeur attendue, ou par `provider::failed`, dans les 10 secondes. Genkano attend ensuite cette valeur, et fait échouer la commande si elle n'arrive pas ou si l'extension tombe.
 
+### Décrire ses propres réglages
+
+Un appareil a souvent des réglages que Genkano ne connaît pas, comme une puissance d'aspiration ou un programme. L'extension les décrit, Genkano les montre sur la fiche de l'appareil, sans nouvelle version :
+
+```rust
+let choice = |value: &str, label: &str| Choice { value: value.into(), label: label.into() };
+let suction = Control {
+    id: "suction".into(),
+    name: "Aspiration".into(),
+    shape: Shape::Choice(vec![choice("quiet", "Douce"), choice("max", "Forte")]),
+    confirm: None,
+};
+controls::offer(&[Panel { device: "1".into(), controls: vec![suction] }])
+```
+
+- `controls::offer` vient après `provider::offer`, et remplace tous les réglages. Un appareil en a 40 au plus.
+- `Shape` vaut `Switch`, `Choice` (50 choix au plus), `Number` (des bornes, un pas, des décimales et une unité), `Button`, ou `Text` pour une information.
+- `confirm` dit ce qui va se passer. L'écrire pour tout ce qui ouvre, efface ou ne se défait pas : la personne doit alors l'accepter.
+- `controls::tell` annonce une valeur, même déjà connue.
+- `Event::Adjusted` apporte un changement. Répondre dans les 10 secondes par `controls::failed`, ou par `controls::sent` avec les valeurs qui le confirment. Elles peuvent différer de celle demandée, et l'attente peut durer 10 minutes. Sans valeur à attendre, le changement est confirmé aussitôt.
+
+Les automatisations n'utilisent pas ces réglages. L'allumage, la température ou le volume se disent donc avec `provider`. La fiche demande `"needs": "0.12"`. `crates/extension/tests/robot` est un exemple complet.
+
 Avec la permission `mqtt`, l'extension parle au courtier de la maison sans en connaître le mot de passe. `Event::Broker(true)` annonce qu'il est joint : c'est le moment d'appeler `mqtt::subscribe`, à chaque fois. Les messages arrivent dans `Event::Message`.
 
 Avec la permission `matter`, elle parle au serveur Matter en JSON, sans en connaître l'adresse. `Event::Matter(true)` annonce qu'il est joint, ses messages arrivent dans `Event::MatterMessage`, et `matter::send` lui en envoie. Un message reçu fait 8 Mo au plus : lire celui d'une grande maison appareil par appareil, comme `crates/matter`, pour tenir dans les 32 Mo.
@@ -190,6 +215,37 @@ Un service sans page de connexion prend `form` à la place de `authorize`, `toke
 | `hmac_md5` | Un texte ajouté au jeton pour signer le corps d'une demande |
 
 Genkano fait ces demandes lui-même, et ne garde que le jeton durable. Dans ses demandes vers les adresses `api`, l'extension écrit `{{access}}` là où va le jeton, dans un en-tête ou dans le corps, et `{{signature}}` dans l'en-tête qui porte la signature.
+
+### Relier le compte soi-même
+
+Quand le service demande autre chose, l'extension mène la connexion, avec `own` et sans `api`. `extensions/tuya` en est l'exemple :
+
+```json
+"account": {
+  "service": "Exemple",
+  "own": {
+    "fields": [{ "id": "email", "label": "Courriel" }, { "id": "password", "label": "Mot de passe", "secret": true }],
+    "scan": "Balaie ce code avec l'application."
+  }
+}
+```
+
+| Dans `own` | Effet |
+| --- | --- |
+| `fields` | Ce que la personne écrit d'abord, 6 champs au plus. `hint`, facultatif, dit où le trouver. Sans champ, la connexion commence aussitôt |
+| `help` | Facultatif : la page du service qui aide à les remplir |
+| `scan` | Facultatif : quoi faire du code QR, si l'extension en montre un |
+
+1. `Event::Linking` apporte un numéro et les champs remplis. Répondre en moins de 30 secondes avec `account::step` : `Stage::Scan` montre un code QR, `Stage::Failed` dit pourquoi cela échoue, `Stage::Done` finit.
+2. Garder la session avec `save` avant `Stage::Done` : l'extension redémarre aussitôt avec elle.
+3. `Event::LinkingStopped` dit que la personne a renoncé.
+4. Si le service ne veut plus du compte, `account::expired` le montre à la personne.
+
+Genkano efface la mémoire de l'extension quand la personne oublie le compte. Un mot de passe ne se garde pas, et rien de tout cela ne va dans le journal.
+
+Les appels passent par `network::fetch`, signés par l'extension. Pour un service qui parle autre chose que HTTP, `sockets::open` ouvre une connexion chiffrée, 2 au plus, vers une adresse `tls://nom:port` de `network`. Elle accepte un certificat à montrer et des autorités à ajouter, en DER. `genkano_link::mqtt` y parle MQTT.
+
+### Suivre le compte
 
 `account::state` dit si le compte manque, s'il est relié, ou si le service n'en veut plus. L'extension redémarre quand il change. Sans compte, offrir une liste vide. Avec un compte refusé, garder la liste et annoncer les appareils absents : la place qu'ils ont sur le plan ne bouge pas.
 
@@ -231,6 +287,7 @@ cargo run --release -p genkano-extension --bin sign-extension -- sign auteur.key
 - `start` a 10 secondes, chaque évènement 2 secondes. Pour attendre, `wake_in` envoie `Event::Timer` plus tard. Un nouvel appel remplace le précédent.
 - Une extension qui plante est relancée, et repart de `start`. `save` garde jusqu'à 64 Ko d'un démarrage à l'autre, `saved` les rend.
 - Elle a 32 Mo de mémoire, 60 commandes et 60 demandes réseau par minute. Elle n'a ni fichiers ni accès direct au réseau.
+- `save` écrit aussitôt sur le disque dix fois de suite, puis une fois toutes les 10 secondes : ne garder que ce qui doit survivre à un redémarrage.
 - `network::fetch` rend un numéro, et la réponse arrive plus tard dans `Event::Answered`.
 - Après un redémarrage, un appareil peut mettre un moment à annoncer ses valeurs : ne rien décider sans les connaître.
 - L'interface ne fait que grandir. Une extension compilée depuis la 0.11 marche dans les versions suivantes de Genkano sans être compilée de nouveau : ce qu'elle ne connaît pas ne lui est pas envoyé.

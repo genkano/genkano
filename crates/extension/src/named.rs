@@ -20,8 +20,8 @@ use wasmtime::{Engine, Error, Result, Store, bail, format_err};
 use crate::catalog::{PACKAGE, readable};
 use crate::runtime::Guest;
 use crate::runtime::bindings::genkano::extension::{
-    account, automation, cards, clock, esphome, history, home, host, live, matter, mqtt, network, peers, provider,
-    screens, tunnel, types,
+    account, automation, cards, clock, controls, esphome, history, home, host, live, matter, mqtt, network, peers,
+    provider, screens, sockets, tunnel, types,
 };
 
 /// Ce que l'hôte copie au plus pour un seul appel : une valeur nommée prend bien
@@ -56,6 +56,8 @@ fn answered(answer: &impl Serialize) -> Result<Value> {
 fn find(interface: &str, function: &str) -> Option<Call> {
     Some(match (interface, function) {
         ("account", "state") => now(|guest, ()| account::Host::state(guest)),
+        ("account", "step") => now(|guest, (sign_in, stage)| account::Host::step(guest, sign_in, stage)),
+        ("account", "expired") => now(|guest, ()| account::Host::expired(guest)),
         ("automation", "tell") => now(|guest, (message,)| automation::Host::tell(guest, message)),
         ("automation", "wake-in-ms") => now(|guest, (delay,)| automation::Host::wake_in_ms(guest, delay)),
         ("cards", "show") => now(|guest, (cards,)| cards::Host::show(guest, cards)),
@@ -63,6 +65,12 @@ fn find(interface: &str, function: &str) -> Option<Call> {
         ("clock", "day-start") => {
             now(|guest, (year, month, day, zone)| clock::Host::day_start(guest, year, month, day, zone))
         }
+        ("controls", "offer") => now(|guest, (panels,)| controls::Host::offer(guest, panels)),
+        ("controls", "tell") => now(|guest, (readings,)| controls::Host::tell(guest, readings)),
+        ("controls", "sent") => {
+            now(|guest, (adjustment, expected, within_s)| controls::Host::sent(guest, adjustment, expected, within_s))
+        }
+        ("controls", "failed") => now(|guest, (adjustment, reason)| controls::Host::failed(guest, adjustment, reason)),
         ("esphome", "send") => now(|guest, (board, kind, payload)| esphome::Host::send(guest, board, kind, payload)),
         ("history", "measures") => Call::Later(|guest, given| {
             Box::pin(async move {
@@ -108,6 +116,11 @@ fn find(interface: &str, function: &str) -> Option<Call> {
         ("provider", "failed") => now(|guest, (order, reason)| provider::Host::failed(guest, order, reason)),
         ("provider", "answer") => now(|guest, (ask, outcome)| provider::Host::answer(guest, ask, outcome)),
         ("screens", "answer") => now(|guest, (visit, page)| screens::Host::answer(guest, visit, page)),
+        ("sockets", "open") => now(|guest, (host, port, identity, authorities)| {
+            sockets::Host::open(guest, host, port, identity, authorities)
+        }),
+        ("sockets", "send") => now(|guest, (socket, data)| sockets::Host::send(guest, socket, data)),
+        ("sockets", "close") => now(|guest, (socket,)| sockets::Host::close(guest, socket)),
         ("tunnel", "opened") => now(|guest, (exposure, route)| tunnel::Host::opened(guest, exposure, route)),
         ("tunnel", "failed") => now(|guest, (exposure, reason)| tunnel::Host::failed(guest, exposure, reason)),
         _ => return None,

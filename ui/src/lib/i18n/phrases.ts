@@ -201,8 +201,7 @@ const PHRASES: Record<string, string> = {
 		'The simulated home does not connect a real account.',
 	'Cette extension est arrêtée, ou ne demande pas de compte.':
 		'This extension is stopped, or does not ask for an account.',
-	'Cette connexion a expiré. Ouvre de nouveau la page du service.':
-		'This connection has expired. Open the service page again.',
+	'Cette connexion a expiré. Recommence du début.': 'This connection has expired. Start over.',
 	"La connexion n'a pas pu commencer. Recommence.": 'The connection could not start. Start again.',
 	"Ce n'est pas l'adresse de la dernière page. Copie-la en entier, du début à la fin.":
 		'This is not the address of the last page. Copy it whole, from start to end.',
@@ -221,10 +220,54 @@ const PHRASES: Record<string, string> = {
 		'This account also asks for a verification code, which Genkano cannot give this service yet.',
 	"Le service a reçu trop d'essais. Attends une quinzaine de minutes, puis recommence.":
 		'The service received too many attempts. Wait about fifteen minutes, then try again.',
+	"Ce code n'est pas reconnu. Recopie celui que montre l'application, ou demandes-y un nouveau code.":
+		'This code is not recognised. Copy the one the app shows, or ask for a new code there.',
 	Courriel: 'Email',
 	'Mot de passe': 'Password',
 	'Numéro de la clé (Key ID)': 'Key ID',
 	'Clé (API Key)': 'API key',
+	'Remplis chaque champ.': 'Fill in every field.',
+	'Code d’utilisateur': 'User code',
+	'Dans l’application Smart Life ou Tuya Smart : Moi, la roue en haut à droite, Compte et sécurité, puis Code d’utilisateur, tout en bas. Ouvre cette page sur un autre écran que ton téléphone : tu y balaieras un code.':
+		'In the Smart Life or Tuya Smart app: Me, the gear at the top right, Account and Security, then User Code at the very bottom. Open this page on a screen other than your phone: you will scan a code on it.',
+	'Dans l’application, touche le + en haut à droite, puis le lecteur de code. Balaie ce code et accepte la demande. Elle peut nommer Home Assistant : c’est la porte que Tuya ouvre aux maisons comme la tienne.':
+		'In the app, tap the + at the top right, then the code scanner. Scan this code and accept the request. It may mention Home Assistant: it is the door Tuya opens to homes like yours.',
+	'Tuya ne répond pas. Vérifie la connexion à Internet, ou réessaie plus tard.':
+		'Tuya is not responding. Check the Internet connection, or try again later.',
+	"Personne n'a balayé le code à temps. Recommence du début.":
+		'Nobody scanned the code in time. Start again.',
+	'Tuya a donné une réponse illisible. Recommence du début.':
+		'Tuya gave an unreadable response. Start again.',
+	'Tuya range ce compte sur un serveur inconnu de Genkano ({host}).':
+		'Tuya keeps this account on a server unknown to Genkano ({host}).',
+	'Tuya ne répond pas': 'Tuya is not responding',
+	'Tuya répond trop lentement': 'Tuya is responding too slowly',
+	'Tuya répond trop longuement': 'The response from Tuya is too long',
+	'Tuya a donné une réponse illisible': 'Tuya gave an unreadable response',
+	'trop de demandes en peu de temps': 'too many requests in a short time',
+	'Genkano refuse la demande': 'Genkano refuses the request',
+	"cet appareil n'est plus dans le compte Tuya": 'this device is no longer in the Tuya account',
+	'cet appareil ne sait pas faire cela': 'this device cannot do this',
+	"ce volet s'ouvre ou se ferme en entier": 'this cover only opens or closes fully',
+	"l'appareil ne donne pas de quoi écrire cette valeur":
+		'the device does not say how to write this value',
+	"le compte Tuya est à relier de nouveau, dans l'écran Extensions":
+		'the Tuya account must be connected again, in the Extensions screen',
+	'Tuya a refusé la commande ({code})': 'Tuya refused the command ({code})',
+	'Celui de ton compte dans l’application eufy Clean. Un compte ouvert avec Google ou Apple n’a pas de mot de passe et ne se relie pas ainsi.':
+		'The one for your account in the eufy Clean app. An account opened with Google or Apple has no password and cannot be connected this way.',
+	'Il sert une seule fois, à relier le compte. Genkano ne le garde pas.':
+		'It is used only once, to connect the account. Genkano does not keep it.',
+	'eufy ne répond pas. Réessaie plus tard.': 'eufy is not responding. Try again later.',
+	"eufy a répondu d'une façon que Genkano ne comprend pas encore.":
+		'eufy answered in a way Genkano does not understand yet.',
+	'eufy refuse ce courriel ou ce mot de passe.': 'eufy refuses this email or password.',
+	'le hasard manque sur cet appareil': 'this device has no source of randomness',
+	"cet aspirateur n'est plus dans le compte eufy": 'this vacuum is no longer in the eufy account',
+	'eufy ne répond pas': 'eufy is not responding',
+	"l'aspirateur ne répond pas": 'the vacuum is not responding',
+	"l'aspirateur refuse la commande": 'the vacuum refuses the command',
+	"l'aspirateur est à sa base": 'the vacuum is at its base',
 	'Hilo ne répond pas': 'Hilo is not responding',
 	"cet appareil n'est plus dans le compte Hilo": 'this device is no longer in the Hilo account',
 	'cette consigne est hors des bornes': 'this setpoint is out of range',
@@ -239,7 +282,6 @@ const PHRASES: Record<string, string> = {
 	'Wyze ne répond pas': 'Wyze is not responding',
 	'Wyze répond trop lentement': 'Wyze is responding too slowly',
 	'Wyze répond trop longuement': 'Wyze is sending too long a response',
-	'Genkano refuse la demande': 'Genkano refuses the request',
 	'Wyze demande de patienter : trop de demandes': 'Wyze asks to wait: too many requests',
 	'Wyze refuse {what} (statut {status})': 'Wyze refuses {what} (status {status})',
 	'Wyze refuse {what} (code {code})': 'Wyze refuses {what} (code {code})',
@@ -261,6 +303,8 @@ const PHRASES: Record<string, string> = {
 	'la caméra ne répond pas': 'the camera is not responding',
 	'ce navigateur répond de travers': 'this browser gives an unexpected response',
 	'trop de caméras sont regardées en même temps': 'too many cameras are being watched at once',
+	"cet appareil n'a pas ce réglage": 'this device does not have this setting',
+	"ce réglage n'accepte pas cette valeur": 'this setting does not accept this value',
 	"Cet appareil n'est pas une caméra.": 'This device is not a camera.',
 
 	'elle a planté': 'it crashed',
@@ -293,8 +337,10 @@ const PHRASES: Record<string, string> = {
 		'nothing can be controlled with the capability {capability}',
 	'un sujet MQTT a de 1 à {max} caractères, « + » remplace un niveau et « # » tous les derniers':
 		'an MQTT topic has 1 to {max} characters, “+” stands for one level and “#” for all the last ones',
-	"une adresse s'écrit « https://nom » ou « https://nom:port », sans chemin":
-		'an address is written “https://name” or “https://name:port”, without a path',
+	"une adresse s'écrit « https://nom », « https://nom:port » ou « tls://nom:port », sans chemin ; « *. » devant un domaine complet désigne ses sous-domaines":
+		'an address is written “https://name”, “https://name:port” or “tls://name:port”, without a path; “*.” before a full domain means its subdomains',
+	'une caméra se montre chez un site nommé en entier, comme « https://camera.example.com »':
+		'a camera is shown by a site named in full, like “https://camera.example.com”',
 	"une adresse d'Internet commence par https ; http est réservé au réseau de la maison":
 		'an Internet address starts with https; http is reserved for the home network',
 	'appareil inconnu': 'unknown device',

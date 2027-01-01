@@ -5,7 +5,9 @@
 
 mod code;
 mod commands;
+mod controls;
 pub mod local;
+pub mod mqtt;
 mod network;
 mod node;
 pub mod wire;
@@ -15,6 +17,7 @@ use std::fmt;
 
 pub use code::{Code, ShownCode};
 pub use commands::Commands;
+pub use controls::{Adjustments, Choice, Control, InvalidControl, Panels, Range, Reading, Shape, Unsettable, settable};
 use genkano_model::{Device, DeviceId, Event};
 pub use network::{Network, Request};
 pub use node::{Call, Health, Node, Progress};
@@ -28,6 +31,17 @@ pub enum Update {
     Devices(Vec<Device>),
     /// Ceux de ces appareils qui sont des caméras, après chaque liste.
     Cameras(BTreeSet<DeviceId>),
+    /// Les réglages que l'extension décrit, après chaque liste.
+    Controls(Panels),
+    /// La valeur d'un de ces réglages a changé.
+    Reading {
+        /// L'appareil réglé.
+        device: DeviceId,
+        /// L'identifiant du réglage dans cet appareil.
+        control: String,
+        /// Absente si elle n'est plus connue.
+        value: Option<Reading>,
+    },
     /// Le réseau, à la connexion puis à chaque changement.
     Network(Network),
     /// Un changement sur un appareil.

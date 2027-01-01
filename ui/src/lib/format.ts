@@ -1,6 +1,15 @@
 import { colorName } from './color';
 import { HOUR, LOCALE, t } from './i18n';
-import type { HeatingMode, LastAction, MeasureCapability, State, Unit, Vacuum } from './model';
+import { said } from './i18n/phrases';
+import type {
+	Control,
+	HeatingMode,
+	LastAction,
+	MeasureCapability,
+	State,
+	Unit,
+	Vacuum
+} from './model';
 
 const decimal = new Intl.NumberFormat(LOCALE, {
 	minimumFractionDigits: 1,
@@ -9,6 +18,15 @@ const decimal = new Intl.NumberFormat(LOCALE, {
 
 const whole = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 0 });
 const short = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 1 });
+
+/** Un nombre réglé par une extension, avec son unité : 215 donne « 21,5 min ». */
+export function readingText(control: Control, value: number): string {
+	if (control.kind !== 'number') return String(value);
+	const { decimals, unit } = control;
+	const digits = { minimumFractionDigits: decimals, maximumFractionDigits: decimals };
+	const text = new Intl.NumberFormat(LOCALE, digits).format(value / 10 ** decimals);
+	return unit ? `${text}\u00a0${said(unit)}` : text;
+}
 
 /** L'unité de chaque mesure gardée dans l'historique. */
 export const UNITS: Record<MeasureCapability, Unit> = {

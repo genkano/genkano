@@ -21,6 +21,7 @@ use tokio::time::Instant;
 
 use crate::cards::clean;
 use crate::form::Form;
+use crate::linking::Questions;
 use crate::network::{client, public_roots};
 use crate::{Address, InvalidManifest};
 
@@ -62,6 +63,11 @@ pub(crate) enum Way {
         /// Les champs et les demandes qui les utilisent.
         form: Box<Form>,
     },
+    /// L'extension se connecte elle-même, et garde elle-même sa session.
+    Own {
+        /// Ce que la personne doit écrire d'abord.
+        own: Questions,
+    },
 }
 
 /// Une connexion OAuth 2.0.
@@ -90,6 +96,9 @@ struct RawAccount {
     redirect: Option<String>,
     #[serde(default)]
     form: Option<Form>,
+    #[serde(default)]
+    own: Option<Questions>,
+    #[serde(default)]
     api: BTreeSet<Address>,
     #[serde(default)]
     stream: Option<Address>,
@@ -99,19 +108,23 @@ impl TryFrom<RawAccount> for Account {
     type Error = InvalidManifest;
 
     fn try_from(raw: RawAccount) -> Result<Self, InvalidManifest> {
-        let RawAccount { service, authorize, token, client, scope, redirect, form, api, stream } = raw;
-        let way = match (authorize, token, client, scope, redirect, form) {
-            (Some(authorize), Some(token), Some(client), Some(scope), Some(redirect), None) => {
+        let RawAccount { service, authorize, token, client, scope, redirect, form, own, api, stream } = raw;
+        let way = match (authorize, token, client, scope, redirect, form, own) {
+            (Some(authorize), Some(token), Some(client), Some(scope), Some(redirect), None, None) => {
                 Way::Page(SignInPage { authorize, token, client, scope, redirect }.checked()?)
             }
-            (None, None, None, None, None, Some(form)) => Way::Form { form: Box::new(form) },
+            (None, None, None, None, None, Some(form), None) => Way::Form { form: Box::new(form) },
+            (None, None, None, None, None, None, Some(own)) => Way::Own { own },
             _ => return Err(InvalidManifest::Account),
         };
         let service = clean(&service);
         let named = (1..=MAX_SERVICE).contains(&service.chars().count());
         // « https://com » ouvrirait presque tout Internet.
         let narrow = stream.as_ref().is_none_or(|stream| stream.as_str().contains('.'));
-        if !named || !narrow || api.is_empty() {
+        // Genkano n'a aucun jeton à envoyer pour un compte que l'extension mène.
+        let sent = if matches!(way, Way::Own { .. }) { api.is_empty() && stream.is_none() } else { !api.is_empty() };
+        let exact = api.iter().chain(&stream).all(Address::is_one_site);
+        if !named || !narrow || !sent || !exact {
             return Err(InvalidManifest::Account);
         }
         Ok(Self { service, way, api, stream })
@@ -158,6 +171,7 @@ impl Account {
         match &self.way {
             Way::Page(page) => format!("{} {}", page.token, page.client),
             Way::Form { form } => form.issuer().to_owned(),
+            Way::Own { .. } => "own".into(),
         }
     }
 
@@ -182,6 +196,22 @@ impl Account {
     /// Ce compte se relie avec ce que la personne écrit dans Genkano.
     pub fn is_form(&self) -> bool {
         matches!(self.way, Way::Form { .. })
+    }
+
+    /// L'extension relie ce compte elle-même.
+    pub fn is_own(&self) -> bool {
+        matches!(self.way, Way::Own { .. })
+    }
+
+    /// Ce que la personne a écrit remplit les champs que l'extension attend.
+    pub fn is_answered_by(&self, written: &BTreeMap<String, String>) -> bool {
+        matches!(&self.way, Way::Own { own } if own.answered_by(written))
+    }
+
+    /// L'accord donné à cette fiche vaut pour l'autre : elle demande le même compte. Les
+    /// textes montrés à la personne peuvent changer.
+    pub(crate) fn is_granted_by(&self, other: &Self) -> bool {
+        self == other || (self.is_own() && other.is_own() && self.service == other.service)
     }
 
     /// Relie le compte avec ce que la personne a écrit, oublié ensuite.
@@ -505,7 +535,21 @@ impl LinkedAccount {
                 Ok(())
             }
             Way::Form { form } => form.sign(access, request).ok_or(NoToken),
+            Way::Own { .. } => Err(NoToken),
         }
+    }
+
+    /// L'extension mène ce compte, et dit que le service n'en veut plus.
+    pub(crate) fn give_up(&self) {
+        if !self.0.account.is_own() || self.0.expired.send_replace(true) {
+            return;
+        }
+        let inner = Arc::clone(&self.0);
+        tokio::spawn(async move {
+            if let Some(old) = inner.held.lock().await.refresh.take() {
+                inner.keeper.keep(old, None).await;
+            }
+        });
     }
 
     /// Cette réponse dit que le jeton ne vaut plus.
@@ -528,6 +572,7 @@ impl Inner {
         let SignInPage { token, client, scope, redirect, .. } = match &self.account.way {
             Way::Page(page) => page,
             Way::Form { form } => return form.renew(&self.client, old).await,
+            Way::Own { .. } => return Err(AskError::Unreachable),
         };
         let form = [
             ("grant_type", "refresh_token"),
@@ -605,6 +650,19 @@ mod tests {
             serde_json::from_value::<Account>(written)
         };
         assert!(with("service", "Hilo".into()).is_ok());
+        let own = |extra: serde_json::Value| {
+            let mut written = serde_json::json!({"service": "Essai", "own": {"scan": "Balaie-le."}});
+            written.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            serde_json::from_value::<Account>(written)
+        };
+        let known = own(serde_json::json!({})).unwrap();
+        assert!(known.is_own() && known.is_answered_by(&BTreeMap::new()));
+        // D'autres textes gardent l'accord donné, mais pas un autre service.
+        assert!(own(serde_json::json!({"own": {}})).unwrap().is_granted_by(&known));
+        assert!(!own(serde_json::json!({"service": "Autre"})).unwrap().is_granted_by(&known));
+        assert!(!own(serde_json::json!({})).unwrap().is_granted_by(&account("https://id.example.com")));
+        assert!(own(serde_json::json!({"api": ["https://api.example.com"]})).is_err());
+        assert!(own(serde_json::json!({"client": "moi"})).is_err());
         for (name, wrong) in [
             ("service", ""),
             ("service", "Un nom de service beaucoup trop long"),
@@ -615,6 +673,8 @@ mod tests {
             ("scope", "a\nb"),
             ("redirect", "com.exemple://retour"),
             ("stream", "https://localhost"),
+            ("stream", "https://*.example.com"),
+            ("stream", "tls://live.example.com:443"),
             ("inconnu", "a"),
         ] {
             assert!(with(name, wrong.into()).is_err(), "{name} {wrong}");

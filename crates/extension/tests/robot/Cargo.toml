@@ -1,0 +1,18 @@
+[package]
+name = "robot"
+description = "Extension d'essai : un aspirateur imaginaire, avec des réglages qu'elle décrit"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+genkano-kit = { path = "../../../../extensions/kit" }
+
+[profile.release]
+opt-level = "s"
+strip = true
+
+[workspace]

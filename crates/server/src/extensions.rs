@@ -8,15 +8,15 @@ use std::time::Duration;
 
 use genkano_extension::{
     Account, Author, Broker, Card, CardId, Courier, Devices, EsphomeBoards, Exposer, Extension, ExtensionId, Failure,
-    Gathered, Grant, Health, HistoryError, House, Kept, LinkedAccount, LoadError, Local, Manifest, MatterServer,
-    Measure, Offer, Permissions, Program, Refusal, Rules, Runtime, Screen, SeenDevice, SeenRoom, Setup, Shelves, Used,
-    Version, Visitor, Watcher,
+    Gathered, Grant, Health, HistoryError, House, Kept, LinkedAccount, Linker, LoadError, Local, Manifest,
+    MatterServer, Measure, Offer, Permissions, Program, Refusal, Rules, Runtime, Screen, SeenDevice, SeenRoom, Setup,
+    Shelves, Used, Version, Visitor, Watcher,
 };
 use genkano_link::Update;
 use genkano_model::{Capability, Command, Device, DeviceId, DeviceStates, Event};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, watch};
-use tokio::time::sleep;
+use tokio::time::{sleep, timeout};
 
 use crate::Hub;
 use crate::automations::Seat;
@@ -45,6 +45,9 @@ const CLOUDFLARE: &str = "cloudflare";
 const QUEUE: usize = 60;
 /// Temps entre deux écritures de la mémoire d'une extension, pour ménager la carte SD.
 const SAVE_GAP: Duration = Duration::from_secs(10);
+/// Écritures qui peuvent se suivre sans attendre : la session d'un compte, remplacée à
+/// chaque usage par bien des services, ne se perd pas dans une coupure.
+const SAVE_BURST: u32 = 10;
 
 /// Ce que le serveur donne aux extensions.
 #[derive(Debug, Default)]
@@ -333,6 +336,18 @@ impl Extensions {
         installed.program.manifest().permissions().account().cloned()
     }
 
+    /// De quoi faire relier son compte à une extension en marche qui le mène elle-même.
+    pub(crate) fn linker(&self, id: &ExtensionId) -> Option<Linker> {
+        self.all().get(id)?.running.as_ref()?.linker()
+    }
+
+    /// L'extension garde elle-même sa session, même arrêtée.
+    pub(crate) fn keeps_account(&self, id: &ExtensionId) -> bool {
+        let all = self.all();
+        let account = all.get(id).and_then(|installed| installed.program.manifest().permissions().account());
+        account.is_some_and(Account::is_own)
+    }
+
     /// Transmet un évènement à qui peut le connaître, sans attendre.
     pub(crate) fn notify(&self, event: &Event) {
         for installed in self.all().values() {
@@ -553,6 +568,23 @@ impl Hub {
         self.settle(id.clone(), program, standing).await.map(drop)
     }
 
+    /// Relance une extension sans rien de ce qu'elle gardait.
+    pub(crate) async fn restart_blank(self: &Arc<Self>, id: &ExtensionId) -> Result<(), ExtensionRefused> {
+        let _changing = self.extensions.changing.lock().await;
+        let (program, standing) = {
+            let all = self.extensions.all();
+            let known = all.get(id).ok_or(ExtensionRefused::Unknown)?;
+            (known.program.clone(), known.standing.clone())
+        };
+        self.stop(id);
+        // L'ancienne finit peut-être un dernier geste : ce qu'elle garderait encore
+        // n'a plus de place où aller.
+        standing.memory.send_replace(Vec::new());
+        self.store().save_memory(id, Vec::new()).await?;
+        let memory = self.remember(id, Vec::new());
+        self.settle(id.clone(), program, Standing { memory, ..standing }).await.map(drop)
+    }
+
     /// Retire une extension. Une extension livrée reste : seule la version du
     /// magasin s'en va, et celle de Genkano revient.
     pub(crate) async fn uninstall(self: &Arc<Self>, id: &ExtensionId) -> Result<(), ExtensionRefused> {
@@ -703,7 +735,7 @@ impl Hub {
             let house = Arc::new(Residence {
                 hub: Arc::downgrade(self),
                 orders,
-                memory: Arc::clone(memory),
+                memory: Arc::downgrade(memory),
                 cards: Arc::clone(&cards),
                 source,
             });
@@ -849,17 +881,37 @@ async fn follow_orders(hub: Weak<Hub>, id: ExtensionId, mut orders: mpsc::Receiv
     }
 }
 
-/// Écrit la mémoire d'une extension à chaque changement, sans la suivre de trop près.
+/// Écrit la mémoire d'une extension à chaque changement, sans la suivre de trop près :
+/// une écriture par [`SAVE_GAP`] en moyenne, et [`SAVE_BURST`] d'avance.
 async fn save_memory(store: Arc<Store>, id: ExtensionId, mut memory: watch::Receiver<Vec<u8>>) {
-    while memory.changed().await.is_ok() {
-        let data = memory.borrow_and_update().clone();
-        if let Err(error) = store.save_memory(&id, data).await {
-            tracing::error!(extension = id.as_str(), %error, "mémoire d'une extension non enregistrée");
+    let mut spare = SAVE_BURST;
+    loop {
+        // Le calme rend une écriture à la fois.
+        let changed = match spare {
+            SAVE_BURST.. => memory.changed().await,
+            _ => match timeout(SAVE_GAP, memory.changed()).await {
+                Ok(changed) => changed,
+                Err(_) => {
+                    spare += 1;
+                    continue;
+                }
+            },
+        };
+        if changed.is_err() {
+            return;
         }
-        sleep(SAVE_GAP).await;
+        if spare == 0 {
+            sleep(SAVE_GAP).await;
+            spare = 1;
+        }
         // Retirée entre-temps, l'extension ne laisse rien à celle qui la remplacerait.
         if memory.has_changed().is_err() {
             return;
+        }
+        spare -= 1;
+        let data = memory.borrow_and_update().clone();
+        if let Err(error) = store.save_memory(&id, data).await {
+            tracing::error!(extension = id.as_str(), %error, "mémoire d'une extension non enregistrée");
         }
     }
 }
@@ -868,7 +920,8 @@ async fn save_memory(store: Arc<Store>, id: ExtensionId, mut memory: watch::Rece
 struct Residence {
     hub: Weak<Hub>,
     orders: mpsc::Sender<(DeviceId, Command)>,
-    memory: Memory,
+    /// Disparaît quand la personne oublie ce que l'extension gardait.
+    memory: Weak<watch::Sender<Vec<u8>>>,
     cards: Shelf,
     source: Source,
 }
@@ -924,11 +977,12 @@ impl House for Residence {
     }
 
     fn saved(&self) -> Vec<u8> {
-        self.memory.borrow().clone()
+        self.memory.upgrade().map(|memory| memory.borrow().clone()).unwrap_or_default()
     }
 
     fn save(&self, data: Vec<u8>) {
-        self.memory.send_if_modified(|known| {
+        let Some(memory) = self.memory.upgrade() else { return };
+        memory.send_if_modified(|known| {
             let changed = *known != data;
             *known = data;
             changed

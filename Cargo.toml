@@ -16,6 +16,7 @@ members = [
     "crates/samsung-tv",
     "crates/server",
     "crates/sim",
+    "crates/tuya",
     "crates/wyze",
     "crates/zigbee",
 ]
@@ -31,6 +32,7 @@ repository = "https://github.com/Genkano/genkano"
 publish = false
 
 [workspace.dependencies]
+aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc"] }
 argon2 = "0.6"
 base64 = "0.23"
 axum = { version = "0.8", default-features = false, features = ["http1", "query", "tokio", "ws"] }

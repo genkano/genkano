@@ -2,6 +2,7 @@ import { t } from './i18n';
 import { said } from './i18n/phrases';
 import type {
 	Color,
+	Control,
 	EsphomeNetwork,
 	ExtensionCard,
 	ExtensionScreen,
@@ -93,6 +94,11 @@ function film(live: LiveHome, cameras: string[]) {
 	for (const device of live.home.devices) device.camera = cameras.includes(device.id);
 }
 
+/** Donne à chaque appareil les réglages que son extension décrit. */
+function equip(live: LiveHome, controls: Record<string, Control[]>) {
+	for (const device of live.home.devices) device.controls = controls[device.id];
+}
+
 /** Applique un message du serveur. */
 export function apply(live: LiveHome, message: ServerMessage): void {
 	switch (message.type) {
@@ -100,6 +106,7 @@ export function apply(live: LiveHome, message: ServerMessage): void {
 			const { simulated, offline, revision, home, states, unavailable, actions, matter } = message;
 			Object.assign(live, { simulated, offline, revision, home, states, unavailable, actions });
 			film(live, message.cameras);
+			equip(live, message.controls);
 			live.matter = matter;
 			live.esphome = message.esphome;
 			live.linked = message.linked;
@@ -114,6 +121,15 @@ export function apply(live: LiveHome, message: ServerMessage): void {
 		case 'cameras':
 			film(live, message.cameras);
 			return;
+		case 'controls':
+			equip(live, message.controls);
+			return;
+		case 'reading': {
+			const device = live.home.devices.find(({ id }) => id === message.device);
+			const control = device?.controls?.find(({ id }) => id === message.control);
+			if (control) control.value = message.value;
+			return;
+		}
 		case 'offline':
 			live.offline = message.offline;
 			return;

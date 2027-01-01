@@ -45,9 +45,10 @@ pub mod bindings {
 pub use wit_bindgen;
 
 pub use bindings::genkano::extension::types::{
-    Answer, Ask, Candidate, Capability, Color, Command, Device, EsphomeLink, EsphomeMessage, Event, Exposure, Header,
-    Heating, Linking, Message, Order, Pairing, Peer, PeerData, PeerLine, PeerOpened, Press, Removal, Renaming,
-    RequestFailure, Response, Room, Setting, Signal, Signaling, State, StateChange, Tap, Viewing, Visit, Wish,
+    Adjustment, Answer, Ask, Candidate, Capability, Color, Command, ControlValue, Device, Entry, EsphomeLink,
+    EsphomeMessage, Event, Exposure, Header, Heating, Linking, Message, Order, Pairing, Peer, PeerData, PeerLine,
+    PeerOpened, Press, Removal, Renaming, RequestFailure, Response, Room, Setting, SignIn, Signal, Signaling,
+    SocketData, State, StateChange, Tap, Viewing, Visit, Wish,
 };
 
 /// Le chemin que `convert.rs` attend, ici comme dans l'hôte.
@@ -81,9 +82,21 @@ pub mod home {
     pub use crate::bindings::genkano::extension::home::{Coordinates, Refusal, devices, place, send, states};
 }
 
-/// Le compte en ligne que la fiche demande, relié par un administrateur.
+/// Le compte en ligne que la fiche demande, relié par un administrateur. Avec `own`,
+/// l'extension mène la connexion : elle commence par
+/// [`Event::Linking`](crate::Event::Linking), et chaque étape se dit avec
+/// [`step`](account::step).
 pub mod account {
-    pub use crate::bindings::genkano::extension::account::{Standing, state};
+    pub use crate::bindings::genkano::extension::account::{Stage, Standing, expired, state, step};
+}
+
+/// Des octets vers un serveur d'Internet, limités aux adresses `tls://` de la fiche. La
+/// suite arrive dans [`Event::SocketOpened`](crate::Event::SocketOpened),
+/// [`Event::SocketData`](crate::Event::SocketData) et
+/// [`Event::SocketClosed`](crate::Event::SocketClosed). Le MQTT d'un service est dans
+/// `genkano_link::mqtt`.
+pub mod sockets {
+    pub use crate::bindings::genkano::extension::sockets::{Identity, Refusal, close, open, send};
 }
 
 /// Le réseau, limité aux adresses de la fiche. Les réponses arrivent dans
@@ -105,6 +118,14 @@ pub mod provider {
     pub use crate::bindings::genkano::extension::provider::{
         Availability, Call, Failure, Health, Network, Node, Offered, Progress, Refusal, Report, Thermostat, answer,
         describe, failed, offer, reachable, sent, tell,
+    };
+}
+
+/// Les réglages propres à ses appareils, que l'extension décrit et que Genkano montre.
+/// Un changement arrive dans [`Event::Adjusted`](crate::Event::Adjusted).
+pub mod controls {
+    pub use crate::bindings::genkano::extension::controls::{
+        Choice, Control, Panel, Range, Reading, Refusal, Shape, failed, offer, sent, tell,
     };
 }
 

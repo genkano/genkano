@@ -9,6 +9,8 @@
 
 	interface Props {
 		label: string;
+		/** L'appareil réglé, lu à voix haute quand la page en montre plusieurs. */
+		owner?: string;
 		value: number;
 		/** La valeur en toutes lettres, affichée et lue à voix haute. */
 		text: string;
@@ -16,8 +18,9 @@
 		max?: number;
 		step?: number;
 		disabled?: boolean;
-		/** `level` remplit la barre. Les autres montrent les couleurs à choisir. */
-		tint?: 'level' | 'white' | 'hue' | 'light' | 'strength' | 'lamp-hue' | 'lamp-strength';
+		/** `level` et `plain` remplissent la barre, `plain` avec un petit texte. Les autres montrent les couleurs à choisir. */
+		tint?:
+			'level' | 'plain' | 'white' | 'hue' | 'light' | 'strength' | 'lamp-hue' | 'lamp-strength';
 		/** La teinte que `lamp-strength` rend plus ou moins vive, en degrés. */
 		hue?: number;
 		onchange: (value: number) => void;
@@ -25,6 +28,7 @@
 
 	let {
 		label,
+		owner,
 		value,
 		text,
 		min = 0,
@@ -53,8 +57,8 @@
 	>
 		<SliderControl class="control">
 			<SliderTrack class="track">
-				{#if tint === 'level'}<SliderIndicator class="level" />{/if}
-				<SliderThumb class="thumb" aria-label={label} />
+				{#if tint === 'level' || tint === 'plain'}<SliderIndicator class="level" />{/if}
+				<SliderThumb class="thumb" aria-label={owner ? `${label}, ${owner}` : label} />
 			</SliderTrack>
 		</SliderControl>
 	</Slider>

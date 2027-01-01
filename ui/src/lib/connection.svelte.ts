@@ -2,7 +2,16 @@ import { createContext } from 'svelte';
 import { read, request } from './api';
 import { lampsOf } from './lighting';
 import { apply, emptyHome, reachable } from './live';
-import type { Board, Command, Numbered, Plan, ServerMessage, Session, Theme } from './model';
+import type {
+	Board,
+	Command,
+	Numbered,
+	Plan,
+	Reading,
+	ServerMessage,
+	Session,
+	Theme
+} from './model';
 
 const FIRST_RETRY = 500;
 const LONGEST_RETRY = 10_000;
@@ -108,9 +117,18 @@ export class Connection {
 
 	/** Envoie une commande et oublie le problème précédent. */
 	send(device: string, command: Command) {
+		this.#ask({ device, ...command });
+	}
+
+	/** Change un réglage décrit par une extension. Un bouton n'a pas de valeur. */
+	adjust(device: string, control: string, value?: Reading) {
+		this.#ask({ device, control, value });
+	}
+
+	#ask(request: object) {
 		if (!this.ready) return;
 		this.live.problem = null;
-		this.#socket?.send(JSON.stringify({ device, ...command }));
+		this.#socket?.send(JSON.stringify(request));
 	}
 
 	/** Allume ou éteint un appareil. */

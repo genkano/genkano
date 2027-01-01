@@ -1,15 +1,20 @@
 //! Le compte en ligne qu'une extension demande : sa connexion, par le navigateur
-//! d'un administrateur, et son jeton, que l'extension ne voit jamais.
+//! d'un administrateur, et son jeton, que l'extension ne voit jamais. Une extension qui
+//! mène elle-même son compte garde elle-même sa session : le serveur montre ses étapes.
 
 use std::collections::BTreeMap;
 use std::pin::Pin;
 use std::sync::{Arc, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
-use genkano_extension::{Account, ExtensionId, Keeper, LinkError, LinkedAccount, Linking, Manifest};
+use genkano_extension::{
+    Account, ExtensionId, Keeper, LinkError, LinkStep, LinkSteps, LinkedAccount, Linking, Manifest,
+};
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
-use tokio::time::Instant;
+use tokio::sync::watch;
+use tokio::task::AbortHandle;
+use tokio::time::{Instant, sleep_until, timeout};
 
 use crate::Hub;
 use crate::extensions::ExtensionRefused;
@@ -17,12 +22,50 @@ use crate::store::{Store, StoreError};
 
 /// Le temps de retrouver un mot de passe et de recevoir un code.
 const PATIENCE: Duration = Duration::from_secs(15 * 60);
+/// Le temps qu'a une extension pour montrer un code ou répondre.
+const ANSWER: Duration = Duration::from_secs(30);
+/// Sans question de l'écran pendant ce temps, la personne est partie. Un navigateur
+/// caché n'en pose qu'une par minute.
+const AWAY: Duration = Duration::from_secs(2 * 60);
+const TOO_LATE: &str = "La connexion a pris trop de temps. Recommence du début.";
 
 /// Les comptes reliés et les connexions commencées, par extension.
 #[derive(Default)]
 pub(crate) struct Accounts {
     linked: std::sync::Mutex<BTreeMap<ExtensionId, LinkedAccount>>,
-    begun: std::sync::Mutex<BTreeMap<ExtensionId, (Arc<Linking>, Instant)>>,
+    begun: std::sync::Mutex<BTreeMap<ExtensionId, Pending>>,
+}
+
+/// Une connexion commencée.
+#[derive(Clone)]
+enum Pending {
+    /// Dans le navigateur de la personne, jusqu'à ce moment.
+    Page(Arc<Linking>, Instant),
+    /// Par l'extension elle-même.
+    Own(Arc<Led>),
+}
+
+/// Une connexion que mène l'extension. Elle s'arrête avec cette valeur.
+struct Led {
+    stage: watch::Receiver<Stage>,
+    /// Quand l'écran a demandé des nouvelles pour la dernière fois.
+    asked: watch::Sender<Instant>,
+    task: AbortHandle,
+}
+
+impl Drop for Led {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+/// Où en est une connexion que mène l'extension.
+#[derive(Clone)]
+enum Stage {
+    Begun,
+    Scan(String),
+    Linked,
+    Failed(String),
 }
 
 fn locked<T>(all: &std::sync::Mutex<T>) -> MutexGuard<'_, T> {
@@ -57,10 +100,15 @@ pub(crate) enum AccountRefused {
     Simulated,
     #[error("Cette extension est arrêtée, ou ne demande pas de compte.")]
     Stopped,
-    #[error("Cette connexion a expiré. Ouvre de nouveau la page du service.")]
+    #[error("Cette connexion a expiré. Recommence du début.")]
     Forgotten,
     #[error("Ce compte se relie sans page de connexion.")]
     NoPage,
+    #[error("Remplis chaque champ.")]
+    Incomplete,
+    /// L'extension dit pourquoi.
+    #[error("{0}")]
+    Service(String),
     #[error("La connexion n'a pas pu commencer. Recommence.")]
     NoRandom,
     #[error(transparent)]
@@ -72,11 +120,13 @@ pub(crate) enum AccountRefused {
 }
 
 /// Ce que la personne doit faire ensuite, selon la façon de relier ce compte.
-#[derive(Debug, Serialize)]
-#[serde(tag = "way", rename_all = "snake_case")]
 pub(crate) enum Begun {
     /// Se connecter sur cette page.
-    Page { url: String },
+    Page(String),
+    /// Balayer un code QR qui porte ce texte. Il ne s'écrit jamais dans le journal.
+    Scan(String),
+    /// Rien : le compte est déjà relié.
+    Linked,
 }
 
 /// Ce que la personne donne pour relier le compte. Rien de cela ne s'écrit jamais dans
@@ -88,6 +138,8 @@ pub(crate) enum Finished {
     Page { address: String },
     /// Ce qu'elle a écrit dans chaque champ, oublié ensuite.
     Form { fields: BTreeMap<String, String> },
+    /// Rien : l'extension continue seule.
+    Waiting { waiting: bool },
 }
 
 impl Hub {
@@ -118,43 +170,141 @@ impl Hub {
     }
 
     /// Commence une connexion. La précédente ne peut plus se finir.
-    pub(crate) fn begin_account(&self, id: &ExtensionId) -> Result<Begun, AccountRefused> {
+    /// L'extension qui mène elle-même son compte reçoit ce que la personne a écrit.
+    pub(crate) async fn begin_account(
+        self: &Arc<Self>,
+        id: &ExtensionId,
+        fields: BTreeMap<String, String>,
+    ) -> Result<Begun, AccountRefused> {
         let account = self.wanted(id)?;
+        if account.is_own() {
+            return self.lead(id, account, fields).await;
+        }
         if account.is_form() {
             return Err(AccountRefused::NoPage);
         }
         let linking = account.begin().ok_or(AccountRefused::NoRandom)?;
         let url = linking.url().to_owned();
-        locked(&self.extensions.accounts.begun).insert(id.clone(), (Arc::new(linking), Instant::now() + PATIENCE));
-        Ok(Begun::Page { url })
+        locked(&self.extensions.accounts.begun)
+            .insert(id.clone(), Pending::Page(Arc::new(linking), Instant::now() + PATIENCE));
+        Ok(Begun::Page(url))
     }
 
-    /// Finit une connexion, garde le compte et relance l'extension avec lui.
+    /// Laisse l'extension mener la connexion, et attend ce qu'elle montre d'abord.
+    async fn lead(
+        self: &Arc<Self>,
+        id: &ExtensionId,
+        account: Account,
+        fields: BTreeMap<String, String>,
+    ) -> Result<Begun, AccountRefused> {
+        if !account.is_answered_by(&fields) {
+            return Err(AccountRefused::Incomplete);
+        }
+        // L'essai d'avant s'arrête d'abord.
+        self.cancel_account(id);
+        let linker = self.extensions.linker(id).ok_or(AccountRefused::Stopped)?;
+        let steps = linker.link(fields).ok_or(ExtensionRefused::Busy)?;
+        let (sender, mut stage) = watch::channel(Stage::Begun);
+        let (asked, seen) = watch::channel(Instant::now());
+        let leading = Leading { hub: Arc::downgrade(self), id: id.clone(), account, steps, seen };
+        let task = tokio::spawn(async move {
+            let last = leading.run(&sender).await;
+            sender.send_replace(last);
+        });
+        let led = Led { stage: stage.clone(), asked, task: task.abort_handle() };
+        locked(&self.extensions.accounts.begun).insert(id.clone(), Pending::Own(Arc::new(led)));
+        let shown = timeout(ANSWER, stage.wait_for(|stage| !matches!(stage, Stage::Begun))).await;
+        let shown = match shown {
+            Ok(Ok(stage)) => stage.clone(),
+            _ => Stage::Failed("L'extension n'a pas répondu. Recommence.".into()),
+        };
+        match shown {
+            Stage::Scan(text) => Ok(Begun::Scan(text)),
+            Stage::Linked => {
+                self.cancel_account(id);
+                Ok(Begun::Linked)
+            }
+            Stage::Begun => Err(AccountRefused::Forgotten),
+            Stage::Failed(reason) => {
+                self.cancel_account(id);
+                Err(AccountRefused::Service(reason))
+            }
+        }
+    }
+
+    /// La personne renonce à relier le compte. Celui d'avant reste.
+    pub(crate) fn cancel_account(&self, id: &ExtensionId) {
+        locked(&self.extensions.accounts.begun).remove(id);
+    }
+
+    /// Le compte que mène une extension est relié : rien de ce qu'elle vient de garder ne
+    /// se perd, et elle repart avec lui.
+    async fn adopt(self: &Arc<Self>, id: &ExtensionId, account: &Account) -> Result<(), AccountRefused> {
+        self.keep_memory(&id.into()).await?;
+        self.store().save_account(id.clone(), account.issuer(), Some(String::new())).await?;
+        locked(&self.extensions.accounts.linked).remove(id);
+        Ok(self.restart(id).await?)
+    }
+
+    /// Finit une connexion, garde le compte et relance l'extension avec lui. Rend faux si
+    /// l'extension attend encore la personne.
     pub(crate) async fn finish_account(
         self: &Arc<Self>,
         id: &ExtensionId,
         finished: Finished,
-    ) -> Result<(), AccountRefused> {
+    ) -> Result<bool, AccountRefused> {
         let account = self.wanted(id)?;
         let tokens = match finished {
             Finished::Page { address } => {
                 let begun = locked(&self.extensions.accounts.begun).get(id).cloned();
-                let begun = begun.filter(|(linking, until)| *until > Instant::now() && *linking.account() == account);
-                let (linking, _) = begun.ok_or(AccountRefused::Forgotten)?;
+                let linking = match begun {
+                    Some(Pending::Page(linking, until)) if until > Instant::now() => linking,
+                    _ => return Err(AccountRefused::Forgotten),
+                };
+                if *linking.account() != account {
+                    return Err(AccountRefused::Forgotten);
+                }
                 linking.finish(&address).await?
             }
             Finished::Form { fields } => account.sign_in(&fields).await?,
+            Finished::Waiting { waiting: true } => return self.follow_account(id),
+            Finished::Waiting { waiting: false } => return Err(AccountRefused::Forgotten),
         };
         let refresh = tokens.refresh().map(str::to_owned);
         self.store().save_account(id.clone(), account.issuer(), refresh).await?;
         self.forget_account(id);
-        Ok(self.restart(id).await?)
+        self.restart(id).await?;
+        Ok(true)
     }
 
-    /// Oublie le compte d'une extension, qui redémarre sans lui.
+    /// Où en est la connexion que mène l'extension.
+    fn follow_account(&self, id: &ExtensionId) -> Result<bool, AccountRefused> {
+        let begun = locked(&self.extensions.accounts.begun).get(id).cloned();
+        let Some(Pending::Own(led)) = begun else { return Err(AccountRefused::Forgotten) };
+        led.asked.send_replace(Instant::now());
+        let stage = led.stage.borrow().clone();
+        match stage {
+            Stage::Begun | Stage::Scan(_) => Ok(false),
+            Stage::Linked => {
+                self.cancel_account(id);
+                Ok(true)
+            }
+            Stage::Failed(reason) => {
+                self.cancel_account(id);
+                Err(AccountRefused::Service(reason))
+            }
+        }
+    }
+
+    /// Oublie le compte d'une extension, qui redémarre sans lui. Ce qu'elle gardait
+    /// elle-même d'un compte qu'elle mène s'en va aussi.
     pub(crate) async fn unlink_account(self: &Arc<Self>, id: &ExtensionId) -> Result<(), AccountRefused> {
+        let own = self.extensions.keeps_account(id);
         self.store().remove_account(id.clone()).await?;
         self.forget_account(id);
+        if own {
+            return Ok(self.restart_blank(id).await?);
+        }
         Ok(self.restart(id).await?)
     }
 
@@ -162,6 +312,56 @@ impl Hub {
     pub(crate) fn forget_account(&self, id: &ExtensionId) {
         locked(&self.extensions.accounts.linked).remove(id);
         locked(&self.extensions.accounts.begun).remove(id);
+    }
+}
+
+/// Suit une connexion que mène l'extension, jusqu'à sa fin.
+struct Leading {
+    hub: Weak<Hub>,
+    id: ExtensionId,
+    account: Account,
+    steps: LinkSteps,
+    /// Quand l'écran a demandé des nouvelles pour la dernière fois.
+    seen: watch::Receiver<Instant>,
+}
+
+impl Leading {
+    async fn run(self, stage: &watch::Sender<Stage>) -> Stage {
+        let Self { hub, id, account, mut steps, seen } = self;
+        let failed = |reason: String| Stage::Failed(reason);
+        let end = Instant::now() + PATIENCE;
+        loop {
+            let until = end.min(*seen.borrow() + AWAY);
+            let step = tokio::select! {
+                step = steps.next() => step,
+                () = sleep_until(until) => {
+                    if Instant::now() < end.min(*seen.borrow() + AWAY) {
+                        continue;
+                    }
+                    return failed(TOO_LATE.into());
+                }
+            };
+            match step {
+                Some(LinkStep::Scan(text)) => drop(stage.send_replace(Stage::Scan(text))),
+                Some(LinkStep::Failed(reason)) => return failed(reason),
+                Some(LinkStep::Done) => {
+                    let Some(hub) = hub.upgrade() else { return failed(AccountRefused::Stopped.to_string()) };
+                    // À part : la personne peut renoncer pendant que l'extension redémarre.
+                    let adopting = tokio::spawn(async move {
+                        hub.adopt(&id, &account).await.map_err(|error| {
+                            tracing::error!(extension = id.as_str(), %error, "compte relié, mais non enregistré");
+                            error.to_string()
+                        })
+                    });
+                    return match adopting.await {
+                        Ok(Ok(())) => Stage::Linked,
+                        Ok(Err(reason)) => failed(reason),
+                        Err(_) => failed(AccountRefused::Stopped.to_string()),
+                    };
+                }
+                None => return failed(AccountRefused::Stopped.to_string()),
+            }
+        }
     }
 }
 

@@ -5,6 +5,7 @@ use std::cell::Cell;
 use genkano::extension::automation;
 use genkano::extension::cards::{Button, Card, Line, Refusal as Hidden, show};
 use genkano::extension::clock::day_start;
+use genkano::extension::controls;
 use genkano::extension::esphome;
 use genkano::extension::history::{self, energy, measures};
 use genkano::extension::home::{devices, place, send, states};
@@ -15,6 +16,7 @@ use genkano::extension::network::{Method, Refusal, Request, fetch};
 use genkano::extension::peers;
 use genkano::extension::provider;
 use genkano::extension::screens::{self, Arrangement, Content, Figure, Page, Section};
+use genkano::extension::sockets;
 use genkano::extension::tunnel;
 use genkano::extension::types::{Capability, Command, Header, PeerLine, RequestFailure, State, Visit};
 
@@ -152,12 +154,14 @@ impl Guest for Trial {
                     provider::reachable(true);
                     let refused = [
                         provider::offer(&[]) == Err(provider::Refusal::NotAllowed),
+                        controls::offer(&[]) == Err(controls::Refusal::NotAllowed),
                         mqtt::subscribe("a/#") == Err(mqtt::Refusal::NotAllowed),
                         mqtt::publish("a/b", b"1") == Err(mqtt::Refusal::NotAllowed),
                         matter::send("{}") == Err(matter::Refusal::NotAllowed),
                         esphome::send("7c:9e:bd:00:11:22", 7, &[]) == Err(esphome::Refusal::NotAllowed),
                         peers::open(&PeerLine { peer: "1".into(), port: 80 }) == Err(peers::Refusal::NotAllowed),
                         automation::tell("{}") == Err(automation::Refusal::NotAllowed),
+                        sockets::open("127.0.0.1", 55555, None, &[]) == Err(sockets::Refusal::NotAllowed),
                     ];
                     answer(refused.into_iter().filter(|refused| *refused).count());
                 }
@@ -210,10 +214,16 @@ impl Guest for Trial {
             | Event::PeerData(_)
             | Event::Ordered(_)
             | Event::Asked(_)
+            | Event::Automation(_)
+            | Event::Linking(_)
+            | Event::LinkingStopped(_)
+            | Event::SocketOpened(_)
+            | Event::SocketData(_)
+            | Event::SocketClosed(_)
             | Event::Watched(_)
             | Event::Signaled(_)
             | Event::Unwatched(_)
-            | Event::Automation(_) => {}
+            | Event::Adjusted(_) => {}
         }
     }
 }

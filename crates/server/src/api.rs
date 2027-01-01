@@ -1,5 +1,6 @@
 //! L'interface web et sa connexion en direct, version 1.
 
+use std::collections::BTreeMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::Path;
 use std::sync::Arc;
@@ -14,7 +15,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{any, delete, get, post, put};
 use axum::{Extension as Known, Router};
 use genkano_extension::{CardId, ExposureError, ExtensionId, LinkError, MAX_PROGRAM, Settings, at_home};
-use genkano_link::{Code, Request, RequestError};
+use genkano_link::{Code, Reading, Request, RequestError};
 use genkano_model::{Capability, Command, DeviceId, Plan};
 use qrcodegen::{QrCode, QrCodeEcc};
 use serde::de::DeserializeOwned;
@@ -34,7 +35,7 @@ use crate::extensions::ExtensionRefused;
 use crate::history::{Period, now_s, recorded};
 use crate::hub::{Hub, PlanRefused, Source, alive, rejected};
 use crate::logs::Logs;
-use crate::online::{AccountRefused, Finished};
+use crate::online::{AccountRefused, Begun, Finished};
 use crate::peers::PeerRefused;
 use crate::store::{Store, StoreError};
 use crate::tunnel::{Remote, RemoteRefused, Wanted as WantedName};
@@ -59,6 +60,16 @@ struct DeviceCommand {
     device: DeviceId,
     #[serde(flatten)]
     command: Command,
+}
+
+/// Un réglage décrit par une extension, changé dans l'interface.
+#[derive(Deserialize)]
+struct Adjusted {
+    device: DeviceId,
+    control: String,
+    /// Absente pour un bouton.
+    #[serde(default)]
+    value: Option<Reading>,
 }
 
 /// Un plan dessiné dans l'interface.
@@ -180,6 +191,7 @@ fn served(api: Api, interface: &Path, from: Recognize) -> Router {
         .route("/extensions", get(list_extensions).post(install_extension))
         .route("/extensions/{id}", put(choose_extension).delete(remove_extension))
         .route("/extensions/{id}/account", post(begin_account).put(finish_account).delete(unlink_account))
+        .route("/extensions/{id}/account/linking", delete(cancel_account))
         .route("/extensions/{id}/peers", post(add_peer))
         .route("/extensions/{id}/peers/found", get(find_peers))
         .route("/extensions/{id}/peers/{peer}", delete(remove_peer))
@@ -374,6 +386,7 @@ impl From<AccountRefused> for Refused {
                 LinkError::Unreadable | LinkError::Stale | LinkError::Denied | LinkError::CodeNeeded,
             ) => StatusCode::UNPROCESSABLE_ENTITY,
             AccountRefused::Link(LinkError::TooMany) => StatusCode::TOO_MANY_REQUESTS,
+            AccountRefused::Incomplete | AccountRefused::Service(_) => StatusCode::UNPROCESSABLE_ENTITY,
             AccountRefused::NoRandom => StatusCode::INTERNAL_SERVER_ERROR,
             AccountRefused::Store(_) => {
                 tracing::error!(?error, "compte en ligne non enregistré");
@@ -947,9 +960,47 @@ async fn begin_account(
     State(api): State<Api>,
     UrlPath(id): UrlPath<String>,
     headers: HeaderMap,
+    body: Bytes,
 ) -> Result<Response, Refused> {
+    #[derive(Deserialize)]
+    struct Written {
+        fields: BTreeMap<String, String>,
+    }
     api.visitor(&headers).await?.admin()?;
-    Ok(json(&api.hub.begin_account(&extension(id)?)?))
+    // Une page de connexion n'a rien à savoir d'avance : la demande est vide, ou `null`.
+    let written = if body.is_empty() { None } else { secret::<Option<Written>>(&body)? };
+    let fields = written.map(|written| written.fields).unwrap_or_default();
+    Ok(match api.hub.begin_account(&extension(id)?, fields).await? {
+        Begun::Page(url) => json(&LinkNext::Page { url }),
+        Begun::Scan(text) => json(&LinkNext::Scan(Squares::of(&text)?)),
+        Begun::Linked => StatusCode::NO_CONTENT.into_response(),
+    })
+}
+
+/// Ce que la personne doit faire ensuite pour relier un compte.
+#[derive(Serialize)]
+#[serde(tag = "way", rename_all = "snake_case")]
+enum LinkNext {
+    /// Se connecter sur cette page.
+    Page { url: String },
+    /// Balayer ce code QR avec l'application du service.
+    Scan(Squares),
+}
+
+/// Lit une demande qui porte un secret : le détail d'une erreur pourrait en reprendre un
+/// bout.
+fn secret<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T, Refused> {
+    serde_json::from_slice(body).map_err(|_| Refused(StatusCode::UNPROCESSABLE_ENTITY, "Demande illisible.".into()))
+}
+
+async fn cancel_account(
+    State(api): State<Api>,
+    UrlPath(id): UrlPath<String>,
+    headers: HeaderMap,
+) -> Result<StatusCode, Refused> {
+    api.visitor(&headers).await?.admin()?;
+    api.hub.cancel_account(&extension(id)?);
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn finish_account(
@@ -959,11 +1010,9 @@ async fn finish_account(
     body: Bytes,
 ) -> Result<StatusCode, Refused> {
     api.visitor(&headers).await?.admin()?;
-    // Le détail d'une erreur de lecture pourrait reprendre un bout du code.
-    let finished: Finished = serde_json::from_slice(&body)
-        .map_err(|_| Refused(StatusCode::UNPROCESSABLE_ENTITY, "Demande illisible.".into()))?;
-    api.hub.finish_account(&extension(id)?, finished).await?;
-    Ok(StatusCode::NO_CONTENT)
+    let linked = api.hub.finish_account(&extension(id)?, secret::<Finished>(&body)?).await?;
+    // La personne n'a pas encore fini dans l'application du service.
+    Ok(if linked { StatusCode::NO_CONTENT } else { StatusCode::ACCEPTED })
 }
 
 async fn unlink_account(
@@ -1380,12 +1429,29 @@ fn json(value: &impl Serialize) -> Response {
     }
 }
 
-/// Le code QR d'un secret : un carré de `size` cases, et le tracé SVG des noires.
+/// Un code QR : un carré de `size` cases, et le tracé SVG des noires.
+#[derive(Serialize)]
+struct Squares {
+    size: i32,
+    path: String,
+}
+
+impl Squares {
+    fn of(text: &str) -> Result<Self, Refused> {
+        let code = QrCode::encode_text(text, QrCodeEcc::Medium)
+            .map_err(|_| Refused(StatusCode::INTERNAL_SERVER_ERROR, "Le code QR n'a pas pu être dessiné.".into()))?;
+        let size = code.size();
+        let squares = (0..size).flat_map(|y| (0..size).map(move |x| (x, y))).filter(|(x, y)| code.get_module(*x, *y));
+        Ok(Self { size, path: squares.map(|(x, y)| format!("M{x} {y}h1v1h-1z")).collect() })
+    }
+}
+
+/// Le code QR d'un secret.
 #[derive(Serialize)]
 struct Drawing {
     secret: String,
-    size: i32,
-    path: String,
+    #[serde(flatten)]
+    squares: Squares,
 }
 
 #[derive(Deserialize)]
@@ -1402,12 +1468,8 @@ async fn begin_pairing(
     let Visitor::Known(accounts, _, account) = api.visitor(&headers).await? else { return Err(no_accounts()) };
     let Confirmation { password } = read(&body)?;
     let secret = accounts.begin_pairing(caller.home()?.address, &account, password).await?;
-    let code = QrCode::encode_text(&secret.uri(&account.name), QrCodeEcc::Medium)
-        .map_err(|_| Refused(StatusCode::INTERNAL_SERVER_ERROR, "Le code QR n'a pas pu être dessiné.".into()))?;
-    let size = code.size();
-    let squares = (0..size).flat_map(|y| (0..size).map(move |x| (x, y))).filter(|(x, y)| code.get_module(*x, *y));
-    let path = squares.map(|(x, y)| format!("M{x} {y}h1v1h-1z")).collect();
-    Ok(json(&Drawing { secret: secret.text(), size, path }))
+    let squares = Squares::of(&secret.uri(&account.name))?;
+    Ok(json(&Drawing { secret: secret.text(), squares }))
 }
 
 #[derive(Deserialize)]
@@ -1617,6 +1679,9 @@ pub(crate) async fn send(socket: &mut WebSocket, message: Message) -> Result<(),
 }
 
 async fn handle(hub: &Hub, text: &str) -> Result<(), Utf8Bytes> {
+    if let Ok(Adjusted { device, control, value }) = serde_json::from_str(text) {
+        return hub.adjust(device, control, value).await.map_err(|reason| rejected(&reason));
+    }
     let DeviceCommand { device, command } =
         serde_json::from_str(text).map_err(|error| rejected(&format!("commande illisible : {error}")))?;
     hub.command(device, command, None).await.map_err(|reason| rejected(&reason))

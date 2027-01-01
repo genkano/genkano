@@ -102,7 +102,33 @@ export interface Device {
 	actions?: string[];
 	/** Se regarde en direct. Ajouté par `live.ts`, d'après la liste des caméras. */
 	camera?: boolean;
+	/** Les réglages que son extension décrit. Ajoutés par `live.ts`. */
+	controls?: Control[];
 }
+
+/** La valeur d'un réglage décrit par une extension, écrite aussi dans `crates/link/src/controls.rs`. */
+export type Reading = boolean | number | string;
+
+/** Un réglage décrit par une extension. Genkano le montre sans savoir ce qu'il fait. */
+export type Control = {
+	id: string;
+	name: string;
+	/** Ce qui va se passer, à accepter avant. */
+	confirm?: string;
+	value: Reading | null;
+} & (
+	| { kind: 'switch' | 'button' | 'text' }
+	| { kind: 'choice'; options: { value: string; label: string }[] }
+	| {
+			kind: 'number';
+			/** Sans virgule, comme la valeur : 215 vaut 21,5 avec une décimale. */
+			min: number;
+			max: number;
+			step: number;
+			decimals: number;
+			unit: string | null;
+	  }
+);
 
 export interface Snapshot {
 	home: { floors: Floor[]; devices: Device[] };
@@ -251,6 +277,8 @@ export type ServerMessage =
 			unavailable: string[];
 			/** Les appareils à voir en direct. */
 			cameras: string[];
+			/** Les réglages décrits par les extensions, par appareil. */
+			controls: Record<string, Control[]>;
 			/** Le dernier appui sur les boutons de chaque appareil. */
 			actions: Record<string, LastAction>;
 			/** Absent si la maison n'utilise pas Zigbee. */
@@ -268,6 +296,9 @@ export type ServerMessage =
 	| { type: 'theme'; theme: Theme }
 	/** Toutes les caméras de la maison. */
 	| { type: 'cameras'; cameras: string[] }
+	/** Tous les réglages décrits par les extensions. */
+	| { type: 'controls'; controls: Record<string, Control[]> }
+	| { type: 'reading'; device: string; control: string; value: Reading | null }
 	/** Toutes les cartes des extensions. */
 	| { type: 'cards'; cards: ExtensionCard[] }
 	/** Tous les écrans des extensions en marche. */
@@ -313,10 +344,14 @@ export type Session =
 	{ status: 'open' | 'setup' | 'signed_out' } | { status: 'signed_in'; account: Account };
 
 /** Un téléphone à relier. Réponse de `/api/v1/second-factor`, écrite aussi dans `crates/server/src/api.rs`. */
-export interface Pairing {
+export interface Pairing extends Squares {
 	/** À recopier si le code QR ne se lit pas. */
 	secret: string;
-	/** Le côté du code QR, en cases. */
+}
+
+/** Le dessin d'un code QR. */
+export interface Squares {
+	/** Son côté, en cases. */
 	size: number;
 	/** Le tracé SVG des cases noires. */
 	path: string;
@@ -626,7 +661,7 @@ export interface ScreenPage {
 export type OnlineAccount = {
 	service: string;
 	/** Les seules adresses qui reçoivent l'accès au compte. */
-	api: string[];
+	api?: string[];
 	/** Un serveur et ses sous-domaines, avec qui garder une connexion ouverte. */
 	stream?: string;
 } & (
@@ -635,9 +670,31 @@ export type OnlineAccount = {
 			authorize: string;
 			redirect: string;
 			form?: undefined;
+			own?: undefined;
 	  }
-	| { form: AccountForm }
+	| { form: AccountForm; own?: undefined }
+	/** L'extension relie elle-même le compte. */
+	| { own: OwnSignIn; form?: undefined }
 );
+
+/** Ce qu'une extension montre pour relier elle-même un compte. */
+export interface OwnSignIn {
+	fields: {
+		id: string;
+		label: string;
+		/** Où le trouver. */
+		hint?: string;
+		/** Il ne se montre pas pendant qu'il s'écrit. */
+		secret: boolean;
+	}[];
+	/** La page du service qui aide à les remplir. */
+	help?: string;
+	/** Quoi faire du code QR. */
+	scan?: string;
+}
+
+/** Ce qu'il faut faire ensuite pour relier un compte. Rien : il est relié. */
+export type SignInStep = { way: 'page'; url: string } | ({ way: 'scan' } & Squares) | undefined;
 
 /** Ce que la personne écrit pour relier un compte sans page de connexion. */
 export interface AccountForm {

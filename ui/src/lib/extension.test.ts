@@ -149,6 +149,32 @@ describe('permissions d’une extension', () => {
 		expect(asked.rights.map(({ text }) => text)).toEqual([
 			'ton compte Essai, relié sur compte.example.com'
 		]);
+		const scanned = {
+			service: 'Essai',
+			own: { fields: [] }
+		};
+		const [other] = rightsOf(
+			extension({ permissions: { ...none, account: scanned }, granted: null })
+		);
+		expect(other.rights.map(({ text }) => text)).toEqual([
+			'ton compte Essai, relié par l’extension elle-même'
+		]);
+		// Ses textes peuvent changer sans un nouvel accord.
+		const before = { ...scanned, own: { fields: [], scan: 'Balaie' } };
+		const granted = { permissions: { ...none, account: before }, devices: 'all' as const };
+		const [same] = rightsOf(extension({ permissions: { ...none, account: scanned }, granted }));
+		expect(same.rights[0].fresh).toBe(false);
+	});
+
+	it('disent une étoile en mots', () => {
+		const network = ['https://a.example.com', 'https://*.example.com', 'tls://*.example.com:8883'];
+		const none = { ...permissions, read: [], control: [], network };
+		const [asked] = rightsOf(extension({ permissions: none, granted: null }));
+		expect(asked.rights.map(({ text }) => text)).toEqual([
+			'a.example.com',
+			'tous les sites de example.com',
+			'tous les sites de example.com:8883'
+		]);
 	});
 
 	it('disent quel genre d’appareils elle joint dans la maison', () => {
