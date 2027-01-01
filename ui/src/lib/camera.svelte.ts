@@ -7,6 +7,9 @@ const PATIENCE = 15_000;
 /** Certaines caméras ignorent la première demande. */
 const TRIES = 2;
 
+/** Le serveur donne une raison sans majuscule ni point. */
+const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
+
 /** Regarde une caméra en direct, d'elle à ce navigateur (WebRTC). */
 export class Viewer {
 	status = $state<'idle' | 'waiting' | 'playing'>('idle');
@@ -113,7 +116,7 @@ export class Viewer {
 					else early.push(message.candidate);
 					return;
 				case 'failed':
-					this.#fail(`${said(message.reason)}.`);
+					this.#fail(sentence(said(message.reason)));
 			}
 		};
 		socket.onmessage = ({ data }) => {
