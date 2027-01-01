@@ -3,10 +3,10 @@
 //! leur parle que par des connexions vers les ports acceptés, chiffrées sauf ceux
 //! que sa fiche nomme, et celui que l'appareil annonce.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
 use std::io;
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -49,6 +49,8 @@ const KEY_BITS: usize = 2048;
 const MAX_FOUND: usize = 200;
 /// Un appareil annonce son port d'habitude en une seconde.
 const SEARCH: Duration = Duration::from_secs(5);
+/// Une adresse qui ne mène nulle part ne cache pas les autres.
+const TRY: Duration = Duration::from_secs(1);
 /// Le port où une carte réseau en veille attend, par habitude.
 const WAKE_PORT: u16 = 9;
 
@@ -184,25 +186,40 @@ async fn announced(service: &str, host: &str) -> io::Result<TcpStream> {
     } else {
         resolved(host, ANNOUNCED).await.into_iter().map(|address| address.ip()).collect()
     };
+    // Les adresses arrivent parfois en plusieurs fois, et la première ne mène pas
+    // toujours à l'appareil : une adresse IPv6 locale, par exemple.
+    let mut tried = BTreeSet::new();
+    let mut port = None;
     let search = async {
         while let Ok(event) = events.recv_async().await {
             let ServiceEvent::ServiceResolved(seen) = event else { continue };
-            if let Some(address) = answers_to(&seen, host, &known) {
-                return Some((address, seen.get_port()));
+            let Some(addresses) = answers_to(&seen, host, &known) else { continue };
+            port = Some(seen.get_port());
+            for address in addresses {
+                let at = SocketAddr::new(address, seen.get_port());
+                if !tried.insert(at) {
+                    continue;
+                }
+                if let Ok(Ok(stream)) = timeout(TRY, TcpStream::connect(at)).await {
+                    return Some(stream);
+                }
             }
         }
         None
     };
-    let (address, port) = timeout(SEARCH, search).await.ok().flatten().ok_or_else(missing)?;
-    Ok(joined(&address.to_string(), port).await?.0)
+    if let Some(stream) = timeout(SEARCH, search).await.ok().flatten() {
+        return Ok(stream);
+    }
+    Ok(joined(host, port.ok_or_else(missing)?).await?.0)
 }
 
-/// L'adresse de cet appareil, si c'est lui qui s'annonce.
-fn answers_to(seen: &ResolvedService, host: &str, known: &[IpAddr]) -> Option<IpAddr> {
-    let named = seen.get_hostname().trim_end_matches('.').eq_ignore_ascii_case(host);
+/// Les adresses de cet appareil, si c'est lui qui s'annonce.
+fn answers_to(seen: &ResolvedService, host: &str, known: &[IpAddr]) -> Option<Vec<IpAddr>> {
     let mut addresses: Vec<_> = seen.get_addresses().iter().map(mdns_sd::ScopedIp::to_ip_addr).collect();
+    addresses.retain(|address| private(*address));
     addresses.sort_by_key(IpAddr::is_ipv6);
-    addresses.into_iter().filter(|address| private(*address)).find(|address| named || known.contains(address))
+    let named = seen.get_hostname().trim_end_matches('.').eq_ignore_ascii_case(host);
+    (named || addresses.iter().any(|address| known.contains(address))).then_some(addresses)
 }
 
 /// Un nom du réseau ne mène jamais une extension sur internet.
