@@ -58,6 +58,11 @@ const SOURCES: [string, RegExp][] = [
 		/(?:failed\("|Output::Failed\(order, ")([^"]+)"/g
 	]),
 	['crates/tuya/src/account.rs', /(?:: &str =|fail\((?:&format!\()?)\s*"([^"{]+\.)"/g],
+	['crates/eufy/src/account.rs', /const [A-Z]+: &str = "([^"]+\.)";/g],
+	[
+		'crates/eufy/src/controller.rs',
+		/(?:(?:GONE|OFFLINE|SILENT): &str = |return failed\(|Output::Failed\(order, )"([^"]+)"/g
+	],
 	['crates/hilo/src/controller.rs', /(?:: &str =|Err\(|ok_or\(|\|_\||\(order,)\s*"([^"]+)"/g],
 	[
 		'crates/wyze/src/controller.rs',

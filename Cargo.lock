@@ -1170,6 +1170,7 @@ dependencies = [
  "base64 0.23.1",
  "genkano-link",
  "genkano-model",
+ "getrandom 0.4.4",
  "md-5",
  "serde",
  "serde_json",

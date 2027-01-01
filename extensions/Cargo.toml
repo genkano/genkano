@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["android-tv", "apple-tv", "automation", "cast", "cloudflare", "energy", "esphome", "heat-shield", "hilo", "history", "kit", "matter", "samsung-tv", "tuya", "window-heating", "wyze", "zigbee"]
+members = ["android-tv", "apple-tv", "automation", "cast", "cloudflare", "energy", "esphome", "eufy", "heat-shield", "hilo", "history", "kit", "matter", "samsung-tv", "tuya", "window-heating", "wyze", "zigbee"]
 
 [workspace.package]
 version = "0.1.0"
@@ -16,6 +16,7 @@ genkano-automation = { path = "../crates/automation" }
 genkano-cast = { path = "../crates/cast" }
 genkano-cloudflare = { path = "../crates/cloudflare" }
 genkano-esphome = { path = "../crates/esphome" }
+genkano-eufy = { path = "../crates/eufy" }
 genkano-kit = { path = "kit" }
 genkano-link = { path = "../crates/link" }
 genkano-matter = { path = "../crates/matter" }

@@ -20,6 +20,7 @@ Dans « Appareils » :
 - **ESPHome** : chercher l'appareil sur le réseau ou écrire son adresse, comme `192.168.1.40` ou `ecran-salon.local`, puis sa clé de chiffrement s'il en a une. Elle est dans son fichier ESPHome, sous `api`, puis `encryption`. Lampes, prises, volets, chauffages, serrures et capteurs sont reconnus. Son nom se change dans ce fichier, pas ici.
 - **Google Cast**, **Android TV**, **Samsung TV** et **Apple TV** : installer d'abord leur extension depuis le magasin. Voir plus bas.
 - **Tuya** (Smart Life) : installer d'abord son extension depuis le magasin, puis relier le compte. Voir plus bas.
+- **eufy** : installer d'abord son extension depuis le magasin, puis relier le compte. Voir plus bas.
 - **Hilo** : installer d'abord son extension depuis le magasin, puis relier le compte. Voir plus bas.
 - **Wyze** : installer d'abord son extension depuis le magasin, puis relier le compte. Voir plus bas.
 
@@ -85,6 +86,19 @@ Pour la relier, dans « Extensions », depuis un autre écran que le téléphone
 - Une multiprise donne un appareil par prise, et un ventilateur avec lumière en donne deux.
 - Les serrures, les portes de garage, les caméras, les sirènes et les aspirateurs ne se commandent pas d'ici.
 - La carte « Liaison avec Tuya », dans « Extensions », dit combien d'appareils sont reçus, ce qui bloque, et ceux qui ne sont pas encore pris en charge.
+
+### eufy
+
+L'extension **eufy** du magasin apporte l'aspirateur robot X10 Pro Omni d'un compte eufy : ce qu'il fait, sa batterie, nettoyer, mettre en pause et renvoyer à la base. Tout passe par les serveurs d'eufy : sans Internet, il ne répond plus.
+
+Pour la relier, dans « Extensions » : accepter l'extension, puis écrire le courriel et le mot de passe du compte de l'application eufy Clean. Le mot de passe sert une fois et n'est pas gardé. Un compte ouvert avec Google ou Apple n'a pas de mot de passe et ne se relie pas ainsi.
+
+À savoir :
+
+- eufy ne publie pas de connexion pour les maisons connectées. L'extension parle comme son application : eufy peut la changer ou la fermer sans prévenir, et le compte sera peut-être à relier de temps en temps.
+- D'autres aspirateurs récents d'eufy parlent la même langue et apparaissent aussi, sans avoir été essayés. Les plus anciens ne sont pas pris en charge.
+- Le choix des pièces, la serpillière et la puissance restent dans l'application.
+- La carte « Liaison avec eufy », dans « Extensions », dit ce qui bloque.
 
 ### Hilo
 
