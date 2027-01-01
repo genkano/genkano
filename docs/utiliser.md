@@ -19,6 +19,7 @@ Dans « Appareils » :
 - **Matter** : saisir le code de l'appareil, 11 ou 21 chiffres à côté du logo Matter, ou un texte qui commence par `MT:`. Garder l'appareil allumé, cela peut prendre 3 minutes.
 - **ESPHome** : chercher l'appareil sur le réseau ou écrire son adresse, comme `192.168.1.40` ou `ecran-salon.local`, puis sa clé de chiffrement s'il en a une. Elle est dans son fichier ESPHome, sous `api`, puis `encryption`. Lampes, prises, volets, chauffages, serrures et capteurs sont reconnus. Son nom se change dans ce fichier, pas ici.
 - **Google Cast**, **Android TV** et **Samsung TV** : installer d'abord leur extension depuis le magasin. Voir plus bas.
+- **Tuya** (Smart Life) : installer d'abord son extension depuis le magasin, puis relier le compte. Voir plus bas.
 - **Hilo** : installer d'abord son extension depuis le magasin, puis relier le compte. Voir plus bas.
 
 Cet écran signale aussi un appareil muet, une pile faible ou une liaison fragile.
@@ -50,6 +51,23 @@ Une fois l'extension acceptée, « Appareils » propose d'en ajouter un : allume
 - Le volume d'un Android TV se règle par appuis successifs, comme avec sa télécommande.
 - Un groupe d'enceintes Google ne se relie pas, chaque enceinte si.
 - Depuis un conteneur Docker, la recherche ne trouve rien : écrire l'adresse.
+
+### Tuya et Smart Life
+
+L'extension **Tuya** du magasin apporte les prises, multiprises, ampoules, volets, thermostats et détecteurs d'un compte Smart Life ou Tuya Smart, toutes marques confondues. Tout passe par les serveurs de Tuya : sans Internet, ces appareils ne répondent plus.
+
+Pour la relier, dans « Extensions », depuis un autre écran que le téléphone qui a l'application :
+
+1. Accepter l'extension, puis « Relier ton compte Tuya ».
+2. Recopier le code d'utilisateur que montre l'application : Moi, la roue en haut à droite, Compte et sécurité, puis Code d'utilisateur.
+3. Balayer le code QR avec le lecteur de l'application, et accepter. La demande peut nommer Home Assistant.
+
+À savoir :
+
+- Tuya ne publie pas de connexion pour Genkano. L'extension utilise celle prévue pour Home Assistant : Tuya peut la changer ou la fermer sans prévenir.
+- Une multiprise donne un appareil par prise, et un ventilateur avec lumière en donne deux.
+- Les serrures, les portes de garage, les caméras, les sirènes et les aspirateurs ne se commandent pas d'ici.
+- La carte « Liaison avec Tuya », dans « Extensions », dit combien d'appareils sont reçus, ce qui bloque, et ceux qui ne sont pas encore pris en charge.
 
 ### Hilo
 

@@ -57,8 +57,10 @@ export interface Rights {
 }
 
 /** Où la personne donne de quoi relier un compte. */
-const signInOf = (account: OnlineAccount) =>
-	account.form ? account.form.login.url : account.authorize;
+function signInOf(account: OnlineAccount): string {
+	if (account.form) return account.form.login.url;
+	return account.tuya ? (account.api[0] ?? '') : account.authorize;
+}
 
 /** Les permissions demandées, en clair, sans les groupes vides. */
 export function rightsOf({

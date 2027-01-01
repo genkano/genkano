@@ -6,9 +6,7 @@
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
 	import Form from './Form.svelte';
-
-	/** L'espace blanc autour du code QR, sans lequel un téléphone ne le lit pas. */
-	const QUIET = 4;
+	import QrCode from './QrCode.svelte';
 
 	const connection = getConnection();
 	const active = $derived(connection.account?.second_factor ?? false);
@@ -74,15 +72,12 @@
 </p>
 
 {#if pairing}
-	{const side = $derived(pairing.size + 2 * QUIET)}
 	<p>
 		{t(
 			'Lis ce code avec une application d’authentification, comme Google Authenticator, 1Password ou Mots de passe d’Apple. Écris ensuite les six chiffres qu’elle montre.'
 		)}
 	</p>
-	<svg viewBox="{-QUIET} {-QUIET} {side} {side}" role="img" aria-label={t('Code QR à lire')}>
-		<path d={pairing.path} />
-	</svg>
+	<QrCode code={pairing} label={t('Code QR à lire')} />
 	<p>
 		{t('Ou recopie cette clé dans l’application :')}
 		<code>{pairing.secret.replace(/(.{4})(?!$)/g, '$1 ')}</code>
@@ -131,16 +126,6 @@
 	h2 {
 		font-size: var(--text-l);
 		font-weight: var(--strong);
-	}
-
-	svg {
-		width: 100%;
-		max-width: 15rem;
-		border-radius: var(--radius);
-		/* Toujours sombre sur clair : certaines applications ne lisent pas l'inverse. */
-		background: var(--lamp-white);
-		fill: var(--on-light);
-		shape-rendering: crispEdges;
 	}
 
 	code {

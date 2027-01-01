@@ -6,7 +6,7 @@ use std::pin::Pin;
 use std::sync::{Arc, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
-use genkano_extension::{Account, ExtensionId, Keeper, LinkError, LinkedAccount, Linking, Manifest};
+use genkano_extension::{Account, ExtensionId, Invitation, Keeper, LinkError, LinkedAccount, Linking, Manifest};
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
@@ -17,12 +17,22 @@ use crate::store::{Store, StoreError};
 
 /// Le temps de retrouver un mot de passe et de recevoir un code.
 const PATIENCE: Duration = Duration::from_secs(15 * 60);
+/// Le temps de balayer un code QR, avant d'en demander un autre.
+const SCAN_PATIENCE: Duration = Duration::from_secs(5 * 60);
 
 /// Les comptes reliés et les connexions commencées, par extension.
 #[derive(Default)]
 pub(crate) struct Accounts {
     linked: std::sync::Mutex<BTreeMap<ExtensionId, LinkedAccount>>,
-    begun: std::sync::Mutex<BTreeMap<ExtensionId, (Arc<Linking>, Instant)>>,
+    begun: std::sync::Mutex<BTreeMap<ExtensionId, (Started, Instant)>>,
+}
+
+/// Une connexion commencée.
+#[derive(Clone)]
+enum Started {
+    Page(Arc<Linking>),
+    /// Avec le compte que demandait la fiche.
+    Scan(Arc<Invitation>, Account),
 }
 
 fn locked<T>(all: &std::sync::Mutex<T>) -> MutexGuard<'_, T> {
@@ -57,7 +67,7 @@ pub(crate) enum AccountRefused {
     Simulated,
     #[error("Cette extension est arrêtée, ou ne demande pas de compte.")]
     Stopped,
-    #[error("Cette connexion a expiré. Ouvre de nouveau la page du service.")]
+    #[error("Cette connexion a expiré. Recommence du début.")]
     Forgotten,
     #[error("Ce compte se relie sans page de connexion.")]
     NoPage,
@@ -77,6 +87,16 @@ pub(crate) enum AccountRefused {
 pub(crate) enum Begun {
     /// Se connecter sur cette page.
     Page { url: String },
+    /// Balayer un code QR qui porte ce texte.
+    Scan { text: String },
+}
+
+/// Ce que la personne donne avant de commencer, pour un code QR. Il ne s'écrit jamais
+/// dans le journal.
+#[derive(Deserialize)]
+pub(crate) struct Asked {
+    /// Le code que montre l'application du service.
+    user_code: String,
 }
 
 /// Ce que la personne donne pour relier le compte. Rien de cela ne s'écrit jamais dans
@@ -88,6 +108,8 @@ pub(crate) enum Finished {
     Page { address: String },
     /// Ce qu'elle a écrit dans chaque champ, oublié ensuite.
     Form { fields: BTreeMap<String, String> },
+    /// Rien : elle a peut-être balayé le code QR.
+    Scan {},
 }
 
 impl Hub {
@@ -118,37 +140,58 @@ impl Hub {
     }
 
     /// Commence une connexion. La précédente ne peut plus se finir.
-    pub(crate) fn begin_account(&self, id: &ExtensionId) -> Result<Begun, AccountRefused> {
+    pub(crate) async fn begin_account(&self, id: &ExtensionId, asked: Option<Asked>) -> Result<Begun, AccountRefused> {
         let account = self.wanted(id)?;
         if account.is_form() {
             return Err(AccountRefused::NoPage);
         }
+        if account.is_scanned() {
+            let asked = asked.ok_or(LinkError::UserCode)?;
+            let invitation = account.invite(&asked.user_code).await?;
+            let text = invitation.scanned();
+            let begun = (Started::Scan(Arc::new(invitation), account), Instant::now() + SCAN_PATIENCE);
+            locked(&self.extensions.accounts.begun).insert(id.clone(), begun);
+            return Ok(Begun::Scan { text });
+        }
         let linking = account.begin().ok_or(AccountRefused::NoRandom)?;
         let url = linking.url().to_owned();
-        locked(&self.extensions.accounts.begun).insert(id.clone(), (Arc::new(linking), Instant::now() + PATIENCE));
+        locked(&self.extensions.accounts.begun)
+            .insert(id.clone(), (Started::Page(Arc::new(linking)), Instant::now() + PATIENCE));
         Ok(Begun::Page { url })
     }
 
-    /// Finit une connexion, garde le compte et relance l'extension avec lui.
+    /// Finit une connexion, garde le compte et relance l'extension avec lui. Rend faux
+    /// si la personne n'a pas encore balayé le code QR.
     pub(crate) async fn finish_account(
         self: &Arc<Self>,
         id: &ExtensionId,
         finished: Finished,
-    ) -> Result<(), AccountRefused> {
+    ) -> Result<bool, AccountRefused> {
         let account = self.wanted(id)?;
-        let tokens = match finished {
-            Finished::Page { address } => {
-                let begun = locked(&self.extensions.accounts.begun).get(id).cloned();
-                let begun = begun.filter(|(linking, until)| *until > Instant::now() && *linking.account() == account);
-                let (linking, _) = begun.ok_or(AccountRefused::Forgotten)?;
-                linking.finish(&address).await?
-            }
-            Finished::Form { fields } => account.sign_in(&fields).await?,
+        let begun = || {
+            let begun = locked(&self.extensions.accounts.begun).get(id).cloned();
+            begun.filter(|(_, until)| *until > Instant::now()).map(|(started, _)| started)
         };
-        let refresh = tokens.refresh().map(str::to_owned);
+        let refresh = match finished {
+            Finished::Page { address } => match begun() {
+                Some(Started::Page(linking)) if *linking.account() == account => {
+                    linking.finish(&address).await?.refresh().map(str::to_owned)
+                }
+                _ => return Err(AccountRefused::Forgotten),
+            },
+            Finished::Form { fields } => account.sign_in(&fields).await?.refresh().map(str::to_owned),
+            Finished::Scan {} => match begun() {
+                Some(Started::Scan(invitation, asked)) if asked == account => match invitation.check().await? {
+                    Some(refresh) => Some(refresh),
+                    None => return Ok(false),
+                },
+                _ => return Err(AccountRefused::Forgotten),
+            },
+        };
         self.store().save_account(id.clone(), account.issuer(), refresh).await?;
         self.forget_account(id);
-        Ok(self.restart(id).await?)
+        self.restart(id).await?;
+        Ok(true)
     }
 
     /// Oublie le compte d'une extension, qui redémarre sans lui.

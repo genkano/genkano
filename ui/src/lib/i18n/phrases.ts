@@ -201,8 +201,7 @@ const PHRASES: Record<string, string> = {
 		'The simulated home does not connect a real account.',
 	'Cette extension est arrêtée, ou ne demande pas de compte.':
 		'This extension is stopped, or does not ask for an account.',
-	'Cette connexion a expiré. Ouvre de nouveau la page du service.':
-		'This connection has expired. Open the service page again.',
+	'Cette connexion a expiré. Recommence du début.': 'This connection has expired. Start over.',
 	"La connexion n'a pas pu commencer. Recommence.": 'The connection could not start. Start again.',
 	"Ce n'est pas l'adresse de la dernière page. Copie-la en entier, du début à la fin.":
 		'This is not the address of the last page. Copy it whole, from start to end.',
@@ -221,10 +220,26 @@ const PHRASES: Record<string, string> = {
 		'This account also asks for a verification code, which Genkano cannot give this service yet.',
 	"Le service a reçu trop d'essais. Attends une quinzaine de minutes, puis recommence.":
 		'The service received too many attempts. Wait about fifteen minutes, then try again.',
+	"Ce code n'est pas reconnu. Recopie celui que montre l'application, ou demandes-y un nouveau code.":
+		'This code is not recognised. Copy the one the app shows, or ask for a new code there.',
 	Courriel: 'Email',
 	'Mot de passe': 'Password',
 	'Numéro de la clé (Key ID)': 'Key ID',
 	'Clé (API Key)': 'API key',
+	'Tuya ne répond pas': 'Tuya is not responding',
+	'Tuya répond trop lentement': 'Tuya is responding too slowly',
+	'Tuya répond trop longuement': 'The response from Tuya is too long',
+	'Tuya a donné une réponse illisible': 'Tuya gave an unreadable response',
+	'trop de demandes en peu de temps': 'too many requests in a short time',
+	'Genkano refuse la demande': 'Genkano refuses the request',
+	"cet appareil n'est plus dans le compte Tuya": 'this device is no longer in the Tuya account',
+	'cet appareil ne sait pas faire cela': 'this device cannot do this',
+	"ce volet s'ouvre ou se ferme en entier": 'this cover only opens or closes fully',
+	"l'appareil ne donne pas de quoi écrire cette valeur":
+		'the device does not say how to write this value',
+	"le compte Tuya est à relier de nouveau, dans l'écran Extensions":
+		'the Tuya account must be connected again, in the Extensions screen',
+	'Tuya a refusé la commande ({code})': 'Tuya refused the command ({code})',
 	'Hilo ne répond pas': 'Hilo is not responding',
 	"cet appareil n'est plus dans le compte Hilo": 'this device is no longer in the Hilo account',
 	'cette consigne est hors des bornes': 'this setpoint is out of range',

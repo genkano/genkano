@@ -308,6 +308,28 @@ impl TryFrom<network::Request> for Prepared {
 }
 
 impl Prepared {
+    /// Une demande de l'hôte lui-même.
+    pub(crate) fn whole(method: Method, url: Url, headers: HeaderMap, body: Vec<u8>) -> Option<Self> {
+        let address = Address::of(&url)?;
+        let mut request = reqwest::Request::new(method, url);
+        *request.headers_mut() = headers;
+        if !body.is_empty() {
+            *request.body_mut() = Some(body.into());
+        }
+        Some(Self { address, request })
+    }
+
+    /// La méthode, l'adresse complète et le contenu.
+    pub(crate) fn take(self) -> (Method, Url, Vec<u8>) {
+        let body = self.request.body().and_then(|body| body.as_bytes()).unwrap_or_default().to_vec();
+        (self.request.method().clone(), self.request.url().clone(), body)
+    }
+
+    /// La même demande, pour un second essai.
+    pub(crate) fn again(&self) -> Option<Self> {
+        Some(Self { address: self.address.clone(), request: self.request.try_clone()? })
+    }
+
     /// L'adresse complète et les en-têtes.
     pub(crate) fn parts(self) -> (Url, HeaderMap) {
         (self.request.url().clone(), self.request.headers().clone())

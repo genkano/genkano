@@ -3,12 +3,20 @@ import { said } from './i18n/phrases';
 
 /** L'état d'une connexion à laquelle il manque le code du téléphone. */
 const CODE_NEEDED = 428;
+/** Le serveur attend encore quelqu'un. */
+const WAITING = 202;
 
 type Method = 'POST' | 'PUT' | 'DELETE';
 
 /** Envoie une demande au serveur. Rend le problème à montrer, ou `null`. */
 export const request = async (method: Method, path: string, body?: unknown) =>
 	(await send(method, path, body)).problem;
+
+/** La personne a-t-elle balayé le code QR ? `waiting` : pas encore. */
+export async function scanned(path: string) {
+	const { problem, status } = await send('PUT', path, {});
+	return { problem, waiting: status === WAITING };
+}
 
 /** Ouvre une session. Hors de la maison, le serveur demande aussi un code. */
 export async function signIn(name: string, password: string, code?: string) {

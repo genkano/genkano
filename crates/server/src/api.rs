@@ -33,7 +33,7 @@ use crate::extensions::ExtensionRefused;
 use crate::history::{Period, now_s, recorded};
 use crate::hub::{Hub, PlanRefused, Source, alive, rejected};
 use crate::logs::Logs;
-use crate::online::{AccountRefused, Finished};
+use crate::online::{AccountRefused, Begun, Finished};
 use crate::peers::PeerRefused;
 use crate::store::{Store, StoreError};
 use crate::tunnel::{Remote, RemoteRefused, Wanted as WantedName};
@@ -368,7 +368,11 @@ impl From<AccountRefused> for Refused {
             | AccountRefused::NoPage => StatusCode::NOT_FOUND,
             AccountRefused::Link(LinkError::Unreachable | LinkError::Refused) => StatusCode::BAD_GATEWAY,
             AccountRefused::Link(
-                LinkError::Unreadable | LinkError::Stale | LinkError::Denied | LinkError::CodeNeeded,
+                LinkError::Unreadable
+                | LinkError::Stale
+                | LinkError::Denied
+                | LinkError::CodeNeeded
+                | LinkError::UserCode,
             ) => StatusCode::UNPROCESSABLE_ENTITY,
             AccountRefused::Link(LinkError::TooMany) => StatusCode::TOO_MANY_REQUESTS,
             AccountRefused::NoRandom => StatusCode::INTERNAL_SERVER_ERROR,
@@ -922,9 +926,28 @@ async fn begin_account(
     State(api): State<Api>,
     UrlPath(id): UrlPath<String>,
     headers: HeaderMap,
+    body: Bytes,
 ) -> Result<Response, Refused> {
     api.visitor(&headers).await?.admin()?;
-    Ok(json(&api.hub.begin_account(&extension(id)?)?))
+    // Le détail d'une erreur de lecture pourrait reprendre un bout du code.
+    let asked = if body.is_empty() { Ok(None) } else { serde_json::from_slice(&body) };
+    let asked = asked.map_err(|_| unreadable())?;
+    Ok(match api.hub.begin_account(&extension(id)?, asked).await? {
+        Begun::Scan { text } => json(&Scan { way: "scan", drawing: Squares::of(&text)? }),
+        begun @ Begun::Page { .. } => json(&begun),
+    })
+}
+
+/// Un code QR que la personne balaie avec l'application du service.
+#[derive(Serialize)]
+struct Scan {
+    way: &'static str,
+    #[serde(flatten)]
+    drawing: Squares,
+}
+
+fn unreadable() -> Refused {
+    Refused(StatusCode::UNPROCESSABLE_ENTITY, "Demande illisible.".into())
 }
 
 async fn finish_account(
@@ -935,10 +958,10 @@ async fn finish_account(
 ) -> Result<StatusCode, Refused> {
     api.visitor(&headers).await?.admin()?;
     // Le détail d'une erreur de lecture pourrait reprendre un bout du code.
-    let finished: Finished = serde_json::from_slice(&body)
-        .map_err(|_| Refused(StatusCode::UNPROCESSABLE_ENTITY, "Demande illisible.".into()))?;
-    api.hub.finish_account(&extension(id)?, finished).await?;
-    Ok(StatusCode::NO_CONTENT)
+    let finished: Finished = serde_json::from_slice(&body).map_err(|_| unreadable())?;
+    let linked = api.hub.finish_account(&extension(id)?, finished).await?;
+    // Le code QR attend encore d'être balayé.
+    Ok(if linked { StatusCode::NO_CONTENT } else { StatusCode::ACCEPTED })
 }
 
 async fn unlink_account(
@@ -1349,12 +1372,29 @@ fn json(value: &impl Serialize) -> Response {
     }
 }
 
-/// Le code QR d'un secret : un carré de `size` cases, et le tracé SVG des noires.
+/// Un code QR : un carré de `size` cases, et le tracé SVG des noires.
+#[derive(Serialize)]
+struct Squares {
+    size: i32,
+    path: String,
+}
+
+impl Squares {
+    fn of(text: &str) -> Result<Self, Refused> {
+        let code = QrCode::encode_text(text, QrCodeEcc::Medium)
+            .map_err(|_| Refused(StatusCode::INTERNAL_SERVER_ERROR, "Le code QR n'a pas pu être dessiné.".into()))?;
+        let size = code.size();
+        let squares = (0..size).flat_map(|y| (0..size).map(move |x| (x, y))).filter(|(x, y)| code.get_module(*x, *y));
+        Ok(Self { size, path: squares.map(|(x, y)| format!("M{x} {y}h1v1h-1z")).collect() })
+    }
+}
+
+/// Le code QR d'un secret.
 #[derive(Serialize)]
 struct Drawing {
     secret: String,
-    size: i32,
-    path: String,
+    #[serde(flatten)]
+    squares: Squares,
 }
 
 #[derive(Deserialize)]
@@ -1371,12 +1411,8 @@ async fn begin_pairing(
     let Visitor::Known(accounts, _, account) = api.visitor(&headers).await? else { return Err(no_accounts()) };
     let Confirmation { password } = read(&body)?;
     let secret = accounts.begin_pairing(caller.home()?.address, &account, password).await?;
-    let code = QrCode::encode_text(&secret.uri(&account.name), QrCodeEcc::Medium)
-        .map_err(|_| Refused(StatusCode::INTERNAL_SERVER_ERROR, "Le code QR n'a pas pu être dessiné.".into()))?;
-    let size = code.size();
-    let squares = (0..size).flat_map(|y| (0..size).map(move |x| (x, y))).filter(|(x, y)| code.get_module(*x, *y));
-    let path = squares.map(|(x, y)| format!("M{x} {y}h1v1h-1z")).collect();
-    Ok(json(&Drawing { secret: secret.text(), size, path }))
+    let squares = Squares::of(&secret.uri(&account.name))?;
+    Ok(json(&Drawing { secret: secret.text(), squares }))
 }
 
 #[derive(Deserialize)]

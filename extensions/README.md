@@ -14,6 +14,7 @@ Une extension est un crate Rust compilé en WebAssembly. Elle voit la maison à 
 | `cast` | Dans le magasin : relie les Chromecast, téléviseurs et enceintes Google Cast. |
 | `android-tv` | Dans le magasin : relie les téléviseurs et boîtiers Android TV. Elle montre comment relier un appareil qui affiche un code. |
 | `samsung-tv` | Dans le magasin : relie les téléviseurs Samsung. Elle montre comment relier un appareil qui demande un accord sur son écran, et le réveiller. |
+| `tuya` | Dans le magasin : relie les appareils d'un compte Smart Life ou Tuya Smart, avec un code QR. |
 | `hilo` | Dans le magasin : relie les appareils d'un compte Hilo. Elle montre comment agir avec un compte en ligne, et garder une connexion ouverte. |
 | `automation` | Livrée avec Genkano : exécute les automatisations. |
 | `energy` | Livrée avec Genkano : l'écran Énergie. Elle montre comment décrire un écran avec un total, des barres et un classement. |
@@ -187,6 +188,8 @@ Un service sans page de connexion prend `form` à la place de `authorize`, `toke
 | `hmac_md5` | Un texte ajouté au jeton pour signer le corps d'une demande |
 
 Genkano fait ces demandes lui-même, et ne garde que le jeton durable. Dans ses demandes vers les adresses `api`, l'extension écrit `{{access}}` là où va le jeton, dans un en-tête ou dans le corps, et `{{signature}}` dans l'en-tête qui porte la signature.
+
+Un compte Smart Life ou Tuya Smart prend `tuya` à la place, comme dans `extensions/tuya` : `{"client", "schema"}`, le programme que Tuya reconnaît, et une seule adresse dans `api`. La personne balaie un code QR. L'extension écrit ses demandes en clair vers cette adresse : Genkano les chiffre, les envoie au serveur de la région du compte, et rend la réponse déchiffrée. `network::connect` vers `/v1.0/m/life/ha/access/config` ouvre les messages du service, et `network::send` dit lesquels suivre : `{"homes": ["7"], "devices": [{"id": "abc", "points": true}]}`.
 
 `account::state` dit si le compte manque, s'il est relié, ou si le service n'en veut plus. L'extension redémarre quand il change. Sans compte, offrir une liste vide. Avec un compte refusé, garder la liste et annoncer les appareils absents : la place qu'ils ont sur le plan ne bouge pas.
 

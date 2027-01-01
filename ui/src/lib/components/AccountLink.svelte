@@ -3,6 +3,7 @@
 	import { t } from '#lib/i18n/index.ts';
 	import { said } from '#lib/i18n/phrases.ts';
 	import type { AccountState, OnlineAccount } from '#lib/model.ts';
+	import AccountScan from './AccountScan.svelte';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
 	import Form from './Form.svelte';
@@ -26,11 +27,18 @@
 	let address = $state('');
 	/** Ce que la personne écrit, effacé dès que c'est envoyé. */
 	let written = $state<Record<string, string>>();
+	/** La personne relie le compte avec un code QR. */
+	let scanning = $state(false);
 	let forgetting = $state(false);
 	let busy = $state(false);
 	let problem = $state<string | null>(null);
 
 	async function begin() {
+		if (account.tuya) {
+			problem = null;
+			scanning = true;
+			return;
+		}
 		if (account.form) {
 			problem = null;
 			written = Object.fromEntries(account.form.fields.map(({ id }) => [id, '']));
@@ -60,6 +68,11 @@
 		written = undefined;
 		await onchange();
 		return null;
+	}
+
+	async function linked() {
+		scanning = false;
+		await onchange();
 	}
 
 	async function forget() {
@@ -111,7 +124,12 @@
 				</p>
 			</Form>
 		</div>
-	{:else if page && !account.form}
+	{:else if scanning}
+		<!-- Le code QR ouvre le compte à Genkano : un agent IA ne le voit pas. -->
+		<div data-agent-hidden>
+			<AccountScan {path} onlinked={linked} />
+		</div>
+	{:else if page && !account.form && !account.tuya}
 		<!-- L'adresse porte un code : un agent IA ne la voit pas. -->
 		<div data-agent-hidden>
 			<ol>
@@ -146,8 +164,14 @@
 	{#if problem}<p role="alert">{problem}</p>{/if}
 
 	<div class="buttons">
-		{#if page || written}
-			<Button variant="outlined" onclick={() => (page = written = undefined)}>
+		{#if page || written || scanning}
+			<Button
+				variant="outlined"
+				onclick={() => {
+					page = written = undefined;
+					scanning = false;
+				}}
+			>
 				{t('Annuler la connexion')}
 			</Button>
 		{:else if forgetting}

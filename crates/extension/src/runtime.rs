@@ -23,7 +23,7 @@ use crate::peers::{Connection as PeersConnection, Hardware};
 use crate::provider::Provider;
 use crate::screens::{Visit, Visits};
 use crate::signature::{self, Author};
-use crate::stream::Streams;
+use crate::stream::{Asked, Streams};
 use crate::tunnel::{Exposing, Exposings};
 use crate::{Account, Card, CardId, Grant, LinkedAccount, Manifest};
 use bindings::genkano::extension::{
@@ -603,6 +603,7 @@ impl network::Host for Guest {
         let (request, client) = (self.asked, self.client.clone());
         self.waiting.spawn(async move {
             let response = match account {
+                Some(account) if account.is_sealed() => account.send_sealed(client, prepared).await,
                 Some(account) => prepared.send_as(client, account).await,
                 None => prepared.send(client).await,
             };
@@ -614,11 +615,17 @@ impl network::Host for Guest {
     fn connect(&mut self, url: String, headers: Vec<types::Header>) -> Result<u32, network::Refusal> {
         let request = network::Request { method: network::Method::Get, url, headers, body: Vec::new() };
         let prepared = Prepared::try_from(request)?;
-        if !self.streams_to(&prepared) {
-            return Err(network::Refusal::NotAllowed);
-        }
+        let owned = self.grant.permissions.account().is_some_and(|account| account.api().contains(&prepared.address));
+        let asked = if self.streams_to(&prepared) {
+            Asked::Socket(prepared)
+        } else {
+            // Un compte chiffré par l'hôte donne lui-même l'accès à ses messages.
+            let account = self.account().filter(|account| owned && account.is_sealed());
+            let account = account.ok_or(network::Refusal::NotAllowed)?.clone();
+            Asked::Tuya { account, client: self.client.clone(), prepared }
+        };
         let number = self.asked.wrapping_add(1);
-        if !self.requests.spend() || !self.streams.open(number, prepared) {
+        if !self.requests.spend() || !self.streams.open(number, asked) {
             return Err(network::Refusal::TooMany);
         }
         self.asked = number;

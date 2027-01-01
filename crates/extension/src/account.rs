@@ -22,6 +22,7 @@ use tokio::time::Instant;
 use crate::cards::clean;
 use crate::form::Form;
 use crate::network::{client, public_roots};
+use crate::tuya::{Invitation, Program, RenewError, Session};
 use crate::{Address, InvalidManifest};
 
 const MAX_SERVICE: usize = 30;
@@ -62,6 +63,11 @@ pub(crate) enum Way {
         /// Les champs et les demandes qui les utilisent.
         form: Box<Form>,
     },
+    /// Un code QR à balayer avec l'application Smart Life ou Tuya Smart.
+    Tuya {
+        /// Le programme que Tuya reconnaît.
+        tuya: Program,
+    },
 }
 
 /// Une connexion OAuth 2.0.
@@ -90,6 +96,8 @@ struct RawAccount {
     redirect: Option<String>,
     #[serde(default)]
     form: Option<Form>,
+    #[serde(default)]
+    tuya: Option<Program>,
     api: BTreeSet<Address>,
     #[serde(default)]
     stream: Option<Address>,
@@ -99,12 +107,18 @@ impl TryFrom<RawAccount> for Account {
     type Error = InvalidManifest;
 
     fn try_from(raw: RawAccount) -> Result<Self, InvalidManifest> {
-        let RawAccount { service, authorize, token, client, scope, redirect, form, api, stream } = raw;
-        let way = match (authorize, token, client, scope, redirect, form) {
-            (Some(authorize), Some(token), Some(client), Some(scope), Some(redirect), None) => {
+        let RawAccount { service, authorize, token, client, scope, redirect, form, tuya, api, stream } = raw;
+        let way = match (authorize, token, client, scope, redirect, form, tuya) {
+            (Some(authorize), Some(token), Some(client), Some(scope), Some(redirect), None, None) => {
                 Way::Page(SignInPage { authorize, token, client, scope, redirect }.checked()?)
             }
-            (None, None, None, None, None, Some(form)) => Way::Form { form: Box::new(form) },
+            (None, None, None, None, None, Some(form), None) => Way::Form { form: Box::new(form) },
+            // Un seul serveur donne le code QR, et l'hôte connaît les autres.
+            (None, None, None, None, None, None, Some(tuya))
+                if tuya.is_valid() && api.len() == 1 && stream.is_none() =>
+            {
+                Way::Tuya { tuya }
+            }
             _ => return Err(InvalidManifest::Account),
         };
         let service = clean(&service);
@@ -158,6 +172,7 @@ impl Account {
         match &self.way {
             Way::Page(page) => format!("{} {}", page.token, page.client),
             Way::Form { form } => form.issuer().to_owned(),
+            Way::Tuya { tuya } => format!("tuya {}", tuya.client()),
         }
     }
 
@@ -182,6 +197,21 @@ impl Account {
     /// Ce compte se relie avec ce que la personne écrit dans Genkano.
     pub fn is_form(&self) -> bool {
         matches!(self.way, Way::Form { .. })
+    }
+
+    /// Ce compte se relie avec un code QR, et l'hôte chiffre ses demandes.
+    pub fn is_scanned(&self) -> bool {
+        matches!(self.way, Way::Tuya { .. })
+    }
+
+    /// Demande le code QR que la personne balaiera, avec le code que montre son
+    /// application.
+    pub async fn invite(&self, user: &str) -> Result<Invitation, LinkError> {
+        let (Way::Tuya { tuya }, Some(door)) = (&self.way, self.api.first()) else {
+            return Err(LinkError::Unreadable);
+        };
+        let client = client(public_roots()).map_err(|_| LinkError::Unreachable)?;
+        tuya.begin(client, door, user).await
     }
 
     /// Relie le compte avec ce que la personne a écrit, oublié ensuite.
@@ -214,6 +244,9 @@ pub enum LinkError {
     /// Le service refuse ce que la personne a écrit.
     #[error("Le service refuse ces informations. Vérifie-les une par une, puis recommence.")]
     Denied,
+    /// Le service ne connaît pas le code que montre l'application.
+    #[error("Ce code n'est pas reconnu. Recopie celui que montre l'application, ou demandes-y un nouveau code.")]
+    UserCode,
     /// Le compte demande un second facteur.
     #[error("Ce compte demande aussi un code de vérification, que Genkano ne sait pas encore donner à ce service.")]
     CodeNeeded,
@@ -462,6 +495,8 @@ struct Held {
     refresh: Option<String>,
     /// Le service a demandé d'attendre jusque-là.
     paused: Option<Instant>,
+    /// Le service a refusé la session, avant sa fin.
+    stale: bool,
 }
 
 /// Le jeton n'a pas pu être obtenu.
@@ -505,6 +540,8 @@ impl LinkedAccount {
                 Ok(())
             }
             Way::Form { form } => form.sign(access, request).ok_or(NoToken),
+            // La demande entière se chiffre : voir `send_sealed`.
+            Way::Tuya { .. } => Err(NoToken),
         }
     }
 
@@ -512,6 +549,25 @@ impl LinkedAccount {
     pub(crate) fn rejects(&self, status: u16, body: &[u8]) -> bool {
         let refused = status == StatusCode::UNAUTHORIZED.as_u16();
         refused || matches!(&self.0.account.way, Way::Form { form } if form.rejects(body))
+    }
+
+    /// Ce qui chiffre les demandes d'un compte Tuya, renouvelé s'il est presque fini.
+    pub(crate) async fn session(&self) -> Result<Session, NoToken> {
+        let inner = Arc::clone(&self.0);
+        tokio::spawn(async move { inner.session().await }).await.unwrap_or(Err(NoToken))
+    }
+
+    /// Le service a refusé cette session : la prochaine sera neuve.
+    pub(crate) async fn session_refused(&self, session: &Session) {
+        let mut held = self.0.held.lock().await;
+        if held.refresh == session.written() {
+            held.stale = true;
+        }
+    }
+
+    /// L'hôte chiffre les demandes de ce compte.
+    pub(crate) fn is_sealed(&self) -> bool {
+        self.0.account.is_scanned()
     }
 
     /// Le service a refusé ce jeton : le prochain sera neuf.
@@ -528,6 +584,7 @@ impl Inner {
         let SignInPage { token, client, scope, redirect, .. } = match &self.account.way {
             Way::Page(page) => page,
             Way::Form { form } => return form.renew(&self.client, old).await,
+            Way::Tuya { .. } => return Err(AskError::Unreachable),
         };
         let form = [
             ("grant_type", "refresh_token"),
@@ -565,12 +622,34 @@ impl Inner {
                 held.paused = Some(Instant::now() + time);
                 Err(NoToken)
             }
-            Err(AskError::Refused) => {
-                self.keeper.keep(old, None).await;
-                *held = Held::default();
-                self.expired.send_replace(true);
-                Err(NoToken)
+            Err(AskError::Refused) => Err(self.give_up(&mut held, old).await),
+        }
+    }
+
+    /// Le service ne veut plus de ce compte.
+    async fn give_up(&self, held: &mut Held, old: String) -> NoToken {
+        self.keeper.keep(old, None).await;
+        *held = Held::default();
+        self.expired.send_replace(true);
+        NoToken
+    }
+
+    async fn session(&self) -> Result<Session, NoToken> {
+        let mut held = self.held.lock().await;
+        let old = held.refresh.clone().ok_or(NoToken)?;
+        let Some(session) = Session::read(&old) else { return Err(self.give_up(&mut held, old).await) };
+        if session.is_fresh() && !held.stale {
+            return Ok(session);
+        }
+        match session.renewed(self.client.clone()).await {
+            Ok(session) => {
+                let new = session.written().ok_or(NoToken)?;
+                self.keeper.keep(old, Some(new.clone())).await;
+                *held = Held { refresh: Some(new), ..Held::default() };
+                Ok(session)
             }
+            Err(RenewError::Unreachable) => Err(NoToken),
+            Err(RenewError::Refused) => Err(self.give_up(&mut held, old).await),
         }
     }
 }

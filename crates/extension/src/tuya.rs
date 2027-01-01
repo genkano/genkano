@@ -94,7 +94,7 @@ fn is_written(byte: u8) -> bool {
 }
 
 /// Un code QR que personne n'a encore balayé. Il ne s'écrit jamais dans le journal.
-pub(crate) struct Invitation {
+pub struct Invitation {
     client: Client,
     door: Address,
     id: String,
@@ -102,14 +102,21 @@ pub(crate) struct Invitation {
     token: String,
 }
 
+impl fmt::Debug for Invitation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Invitation(…)")
+    }
+}
+
 impl Invitation {
     /// Ce que porte le code QR.
-    pub(crate) fn scanned(&self) -> String {
+    pub fn scanned(&self) -> String {
         format!("{SCANNED}{}", self.token)
     }
 
     /// Le compte, si la personne a donné son accord dans l'application.
-    pub(crate) async fn check(&self) -> Result<Option<Session>, LinkError> {
+    /// Rend ce qui est à garder sur le disque.
+    pub async fn check(&self) -> Result<Option<String>, LinkError> {
         #[derive(Deserialize)]
         struct Given {
             access_token: String,
@@ -134,7 +141,8 @@ impl Invitation {
             until_ms: until(given.expire_time),
         };
         // Un renouvellement écrit ce jeton dans une adresse.
-        if is_plain(&session.refresh, is_written) { Ok(Some(session)) } else { Err(LinkError::Unreachable) }
+        let written = session.written().filter(|_| is_plain(&session.refresh, is_written));
+        written.map(Some).ok_or(LinkError::Unreachable)
     }
 }
 
@@ -175,14 +183,15 @@ impl Answer {
     fn is_about_identity(&self) -> bool {
         let words = self.msg.as_str().unwrap_or_default().to_ascii_lowercase();
         let known = ["1004", "1010", "1011", "1012"].contains(&self.short_code().as_str());
-        !self.success && (known || ["sign invalid", "token invalid", "token is expired"].iter().any(|one| words.contains(one)))
+        !self.success
+            && (known || ["sign invalid", "token invalid", "token is expired"].iter().any(|one| words.contains(one)))
     }
 }
 
 /// Une demande sans compte.
 async fn ask(client: &Client, method: Method, url: &str) -> Result<Answer, LinkError> {
     let url = Url::parse(url).map_err(|_| LinkError::Unreachable)?;
-    let request = Prepared::plain(method, url).ok_or(LinkError::Unreachable)?;
+    let request = Prepared::whole(method, url, HeaderMap::new(), Vec::new()).ok_or(LinkError::Unreachable)?;
     let response = request.send(client.clone()).await.map_err(|_| LinkError::Unreachable)?;
     Answer::read(&response.body).ok_or(LinkError::Unreachable)
 }
@@ -237,7 +246,10 @@ impl Session {
             expire_time: u64,
         }
         let url = Url::parse(&format!("{}/v1.0/m/token/{}", self.door, self.refresh));
-        let request = url.ok().and_then(|url| Prepared::plain(Method::GET, url)).ok_or(RenewError::Unreachable)?;
+        let request = url
+            .ok()
+            .and_then(|url| Prepared::whole(Method::GET, url, HeaderMap::new(), Vec::new()))
+            .ok_or(RenewError::Unreachable)?;
         let (_, answer) = self.exchange(client, request).await.map_err(|_| RenewError::Unreachable)?;
         if answer.is_about_identity() {
             tracing::warn!(code = answer.short_code(), "Tuya ne veut plus d'un compte");
@@ -329,8 +341,9 @@ impl Seal {
 
     /// La demande chiffrée et signée, vers la région du compte.
     fn request(&self, session: &Session, asked: Prepared) -> Option<Prepared> {
-        let (method, url, body) = asked.take()?;
-        let query: Map<_, _> = url.query_pairs().map(|(name, value)| (name.into(), value.into_owned().into())).collect();
+        let (method, url, body) = asked.take();
+        let query: Map<_, _> =
+            url.query_pairs().map(|(name, value)| (name.into(), value.into_owned().into())).collect();
         let query = if query.is_empty() { String::new() } else { self.sealed(&Value::Object(query))? };
         let body: Value = if body.is_empty() { Value::Null } else { serde_json::from_slice(&body).ok()? };
         let body = if body.is_null() { String::new() } else { self.sealed(&body)? };
@@ -469,7 +482,7 @@ impl Live {
         asked: Prepared,
     ) -> Result<Self, String> {
         let plain = asked.address.as_str().starts_with("http:");
-        let (_, mut url, _) = asked.take().ok_or("demande illisible")?;
+        let (_, mut url, _) = asked.take();
         if url.path() != LIVE {
             return Err("adresse imprévue".into());
         }
@@ -483,7 +496,9 @@ impl Live {
         }
         let access: Access = serde_json::from_value(answer.result).map_err(|_| "accès illisible")?;
         let server = Url::parse(&access.url).map_err(|_| "serveur illisible")?;
-        let (Some(host), Some(port)) = (server.host_str(), server.port()) else { return Err("serveur illisible".into()) };
+        let (Some(host), Some(port)) = (server.host_str(), server.port()) else {
+            return Err("serveur illisible".into());
+        };
         let secure = match server.scheme() {
             "ssl" | "mqtts" => true,
             // Sans chiffrement dans la maison seulement, comme le compte lui-même.
@@ -502,7 +517,8 @@ impl Live {
         }
         let (client, mut messages) = AsyncClient::new(options, OUTGOING);
         let mut network = NetworkOptions::new();
-        network.set_tcp_nodelay(true).set_connection_timeout(TIMEOUT.as_secs());
+        network.set_tcp_nodelay(true);
+        network.set_connection_timeout(TIMEOUT.as_secs());
         messages.set_network_options(network);
         let time = Duration::from_secs(access.expire_time).saturating_sub(Duration::from_secs(60));
         let until = Instant::now() + time.clamp(SHORTEST, LONGEST);
@@ -554,5 +570,77 @@ impl Live {
             // L'accès se termine : la connexion suivante en demandera un autre.
             () = sleep_until(until) => "accès terminé".into(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ID: &str = "0f8fad5b-d9cb-469f-a165-70867728950e";
+
+    /// Les valeurs attendues viennent de la bibliothèque de Tuya.
+    #[test]
+    fn requests_are_sealed_like_the_library_of_tuya() {
+        let seal = Seal::with(ID.into(), "durable").unwrap();
+        assert_eq!(seal.sign, "0c6e72bda3e09ddd519195c9c64896cf");
+        let sealed = "QUJDREVGR0hKS01OLyTf6rDjYmS1dKh4zZw3Jcpf2tK2QKJzuotadlkPeQ==";
+        assert_eq!(seal.opened(sealed).unwrap(), br#"{"homeId":"77"}"#);
+        let text = format!("X-appKey=moi||X-requestId={ID}||X-time=1700000000000||X-token=court{sealed}");
+        let expected = "3e773414e449d4ac8b415315db70cbb005b1deaec6c1d54e5af2c3f25fb5dd07";
+        assert_eq!(signed(&seal.sign, &text), expected);
+        assert!(Seal::with(ID.into(), "autre").unwrap().opened(sealed).is_none());
+        assert!(seal.opened("").is_none());
+    }
+
+    #[test]
+    fn a_request_goes_to_the_region_without_its_content() {
+        let session = Session {
+            door: Address::try_from("https://eu.example.com".to_owned()).unwrap(),
+            client: "moi".into(),
+            access: "court".into(),
+            refresh: "durable".into(),
+            until_ms: 0,
+        };
+        assert_eq!(format!("{session:?}"), "Session(…)");
+        assert_eq!(Session::read(&session.written().unwrap()), Some(session.clone()));
+        let url = Url::parse("https://api.example.com/v1/appareils?homeId=77").unwrap();
+        let asked = Prepared::whole(Method::POST, url, HeaderMap::new(), b"{\"a\":1}".to_vec()).unwrap();
+        let seal = Seal::new(&session.refresh).unwrap();
+        assert_eq!(seal.id.len(), ID.len());
+        let sent = seal.request(&session, asked).unwrap();
+        assert_eq!(sent.address.as_str(), "https://eu.example.com");
+        let (_, headers) = sent.again().unwrap().parts();
+        assert_eq!(headers["x-token"], "court");
+        let (_, url, body) = sent.take();
+        assert_eq!(url.path(), "/v1/appareils");
+        let query = url.query_pairs().find(|(name, _)| name == "encdata").unwrap().1;
+        assert_eq!(seal.opened(&query).unwrap(), br#"{"homeId":"77"}"#);
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(seal.opened(body["encdata"].as_str().unwrap()).unwrap(), b"{\"a\":1}");
+    }
+
+    #[test]
+    fn an_identifier_follows_one_device_only() {
+        let sub = |text: &str| Topic { sub: text.into() };
+        let topics = Topics { owner_id: sub("owner/{ownerId}"), dev_id: sub("dev/{devId}") };
+        let all = topics
+            .filters(r#"{"homes":["7"],"devices":[{"id":"a1","points":true},{"id":"b","points":false}]}"#)
+            .unwrap();
+        let all: Vec<_> = all.iter().map(|filter| filter.path.as_str()).collect();
+        assert_eq!(all, ["owner/7", "dev/a1/pen", "dev/b/sta"]);
+        for wrong in [r##"{"homes":["#"],"devices":[]}"##, r#"{"homes":["a/b"],"devices":[]}"#, r#"{"homes":[]}"#, ""] {
+            assert!(topics.filters(wrong).is_none(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn a_dead_session_is_recognised() {
+        let about = |code: Value, msg: &str| {
+            Answer { success: false, code, msg: msg.into(), result: Value::Null }.is_about_identity()
+        };
+        assert!(about(json!(1004), "sign invalid"));
+        assert!(about(json!("X"), "Sign Invalid"));
+        assert!(!about(json!("DEVICE_OFFLINE"), "device is offline"));
     }
 }

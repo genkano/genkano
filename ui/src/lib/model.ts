@@ -295,10 +295,14 @@ export type Session =
 	{ status: 'open' | 'setup' | 'signed_out' } | { status: 'signed_in'; account: Account };
 
 /** Un téléphone à relier. Réponse de `/api/v1/second-factor`, écrite aussi dans `crates/server/src/api.rs`. */
-export interface Pairing {
+export interface Pairing extends Squares {
 	/** À recopier si le code QR ne se lit pas. */
 	secret: string;
-	/** Le côté du code QR, en cases. */
+}
+
+/** Le dessin d'un code QR. */
+export interface Squares {
+	/** Son côté, en cases. */
 	size: number;
 	/** Le tracé SVG des cases noires. */
 	path: string;
@@ -617,8 +621,11 @@ export type OnlineAccount = {
 			authorize: string;
 			redirect: string;
 			form?: undefined;
+			tuya?: undefined;
 	  }
-	| { form: AccountForm }
+	| { form: AccountForm; tuya?: undefined }
+	/** Un code QR à balayer avec l'application Smart Life ou Tuya Smart. */
+	| { tuya: { client: string; schema: string }; form?: undefined }
 );
 
 /** Ce que la personne écrit pour relier un compte sans page de connexion. */

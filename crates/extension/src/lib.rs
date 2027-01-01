@@ -24,6 +24,7 @@ mod signature;
 mod stream;
 mod supervisor;
 mod tunnel;
+mod tuya;
 
 /// Le chemin que `convert.rs` attend, ici comme dans le kit.
 mod interface {
@@ -52,3 +53,4 @@ pub use screens::{Page, Settings};
 pub use signature::{Author, SigningKey};
 pub use supervisor::{Exposer, Extension, Health, Setup, Visitor};
 pub use tunnel::{Exposure, ExposureError, Hostname, InvalidHostname, Route, TunnelSecret};
+pub use tuya::Invitation;

@@ -69,6 +69,8 @@ Celui de Hilo, dans `crates/server/tests/hilo.rs`, relie un compte à un service
 cargo test -p genkano-server --test hilo -- --ignored
 ```
 
+`--test tuya` fait de même avec un service Tuya simulé : code QR, demandes chiffrées et messages MQTT.
+
 ## Organisation
 
 | Dossier | Contenu |
@@ -79,6 +81,7 @@ cargo test -p genkano-server --test hilo -- --ignored
 | `crates/cloudflare` | La préparation d'un tunnel chez Cloudflare, étape par étape : domaine, tunnel, nom. L'extension `extensions/cloudflare` le relie à la maison ; `crates/server/src/tunnel.rs` lance ensuite `cloudflared` |
 | `crates/esphome` | Ce que disent les appareils ESPHome : leurs messages, ce qu'ils contiennent, leurs commandes, et ce que leurs écrans demandent à la maison. L'extension `extensions/esphome` le relie à la maison |
 | `crates/extension` | Extensions WebAssembly : interface (`wit/extension.wit`), permissions, isolation et relance, connexions MQTT, Matter, ESPHome et aux appareils du réseau (`peers.rs`), comptes en ligne (`account.rs`, `stream.rs`), appareils qu'elles apportent |
+| `crates/tuya` | Ce que dit le service Tuya : produits, appareils, changements annoncés et commandes. L'extension `extensions/tuya` le relie à la maison, et l'hôte chiffre ses demandes (`crates/extension/src/tuya.rs`) |
 | `crates/hilo` | Ce que dit le service Hilo : appareils, valeurs, connexion ouverte et commandes. L'extension `extensions/hilo` le relie à la maison |
 | `crates/link` | Ce que partagent les extensions qui relient des appareils : changements, appareils physiques, santé, suivi des commandes, et `Controller`, pour un appareil joint sur le réseau |
 | `crates/matter` | Ce que dit matterjs-server : appareils, ponts, valeurs, commandes, ajout et retrait. L'extension `extensions/matter` le relie à la maison |
@@ -87,7 +90,7 @@ cargo test -p genkano-server --test hilo -- --ignored
 | `crates/server` | Programme `genkano` : état de la maison, comptes, sauvegarde SQLite, historique, connexion chiffrée, API `/api/v1` et interface |
 | `crates/sim` | Maison simulée de 20 pièces et 569 entités, toujours identique pour une même graine |
 | `crates/zigbee` | Ce que dit Zigbee2MQTT : appareils, valeurs, commandes, ajout et retrait, santé du réseau. L'extension `extensions/zigbee` le relie à la maison |
-| `extensions` | Kit Rust pour écrire une extension, les extensions livrées (Zigbee, Matter, ESPHome, Automatisations, Énergie, Historique, Cloudflare Tunnel), celles du magasin (Google Cast, Android TV, Samsung TV, Hilo), et deux exemples : chauffage et fenêtres, volets et chaleur |
+| `extensions` | Kit Rust pour écrire une extension, les extensions livrées (Zigbee, Matter, ESPHome, Automatisations, Énergie, Historique, Cloudflare Tunnel), celles du magasin (Google Cast, Android TV, Samsung TV, Hilo, Tuya), et deux exemples : chauffage et fenêtres, volets et chaleur |
 | `installer` | Installateur, commande `genkanoctl`, création des archives, image de conteneur, paquet Debian et version de Zigbee2MQTT |
 | `ui` | Interface SvelteKit, composants UI SDK et système visuel Plan vivant |
 
