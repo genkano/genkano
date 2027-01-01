@@ -7,6 +7,7 @@ members = [
     "crates/cast",
     "crates/cloudflare",
     "crates/esphome",
+    "crates/eufy",
     "crates/extension",
     "crates/hilo",
     "crates/link",
@@ -44,6 +45,7 @@ jiff = { version = "1.1", default-features = false, features = ["serde", "std", 
 qrcodegen = "1.8"
 ring = "0.17"
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
+md-5 = "0.11"
 mdns-sd = { version = "0.23", default-features = false, features = ["async"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 genkano-extension = { path = "crates/extension" }
