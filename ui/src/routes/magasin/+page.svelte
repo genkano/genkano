@@ -157,7 +157,10 @@
 								</div>
 								<div class="action">{@render action(offer)}</div>
 							</div>
-							<p class="description">{offerText(offer, offer.description)}</p>
+							<!-- Le travail en cours prend la place du texte : la fiche garde sa taille. -->
+							<p class="description">
+								{versions.lastWord(offer.id) ?? offerText(offer, offer.description)}
+							</p>
 							{#if versions.problems[offer.id]}
 								<p role="alert">{versions.problems[offer.id]}</p>
 							{/if}

@@ -4,6 +4,8 @@
 
 L'écran « Mises à jour », réservé aux administrateurs, signale une nouvelle version, l'installe et montre chaque étape. Le menu porte une pastille quand il y en a une. Pour le savoir, Genkano demande une fois par jour à GitHub le numéro de la dernière version, sans rien envoyer sur la maison.
 
+Pendant le travail, « Détail en direct » montre ce que fait l'installateur, ligne par ligne. Le détail du dernier changement de version reste ensuite au bas de l'écran, ouvert s'il a échoué. Il ne couvre que ce qui est demandé depuis l'interface : `sudo genkanoctl update` écrit dans le terminal.
+
 | Installation | Mettre à jour | Revenir en arrière |
 | --- | --- | --- |
 | `genkanoctl` avec systemd | Bouton de l'écran, ou `sudo genkanoctl update` | Bouton de l'écran, ou `sudo genkanoctl rollback` |
@@ -67,7 +69,7 @@ Pour les messages d'avant le démarrage et les autres services, comme Zigbee2MQT
 | Le téléphone qui donne les codes est perdu | Se connecter depuis la maison avec le mot de passe, puis « Changer de téléphone » dans « Comptes » |
 | Une automatisation ne fait rien | « Ce qu'elle a fait » donne la raison. Une automatisation lancée 100 fois en 10 secondes est suspendue |
 | « Les automatisations sont arrêtées » | Remettre leur extension en marche, dans « Extensions » |
-| La mise à jour a échoué | L'ancienne version tourne toujours. Voir `journalctl -u genkano-update` |
+| La mise à jour a échoué | L'ancienne version tourne toujours. L'écran « Mises à jour » en montre le détail. Sinon, voir `journalctl -u genkano-update` |
 | « la sauvegarde … est illisible » | Le fichier est abîmé et n'a pas été modifié : [restaurer une copie](#restaurer-sans-linterface) |
 
 Un mot de passe oublié se remplace en supprimant puis en recréant le compte, par un autre administrateur. S'il n'y en a pas d'autre, restaurer une copie ne suffit pas : elle contient le même mot de passe. Garder deux administrateurs évite ce cas.

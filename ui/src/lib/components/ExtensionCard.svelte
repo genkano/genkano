@@ -200,6 +200,7 @@
 				</Button>
 			{/if}
 		</div>
+		{#if stage === 'running'}<p role="status">{versions.lastWord(extension.id)}</p>{/if}
 	{/if}
 
 	{#if brought.length > 0}

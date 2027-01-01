@@ -13,6 +13,7 @@ use tracing_subscriber::fmt::MakeWriter;
 const KEPT: usize = 1000;
 /// Au-delà, une ligne est coupée.
 const LONGEST: usize = 2000;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum Level {
@@ -50,6 +51,21 @@ impl Line {
         let (level, extension, text) =
             understood(raw.trim()).unwrap_or_else(|| (Level::Info, None, raw.trim().to_owned()));
         Self { at_ms, level, extension, text }
+    }
+
+    /// Une ligne de l'installateur, avec les marques de ses fonctions `step`,
+    /// `note` et `die`. Rien pour une ligne vide.
+    pub(crate) fn installer(at_ms: u64, raw: &str) -> Option<Self> {
+        let raw = plain(raw);
+        let raw = raw.trim();
+        let (level, text) = if let Some(text) = raw.strip_prefix("Erreur : ") {
+            (Level::Error, text)
+        } else if let Some(text) = raw.strip_prefix("! ") {
+            (Level::Warning, text)
+        } else {
+            (Level::Info, raw.strip_prefix("==> ").unwrap_or(raw))
+        };
+        (!text.is_empty()).then(|| Self { at_ms, level, extension: None, text: text.to_owned() })
     }
 }
 
