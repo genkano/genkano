@@ -22,31 +22,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "aes"
-version = "0.9.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fc0fc36d7440d015b45468ba08a21e80e056ebbd014c611c6298bb7503e04bd1"
-dependencies = [
- "cipher",
- "cpubits",
- "cpufeatures 0.3.2",
-]
-
-[[package]]
-name = "aes-gcm"
-version = "0.11.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7f2b8006a0c83f52b62ba44a97b58bf76fe2f70a329e588f67f89691d93d498f"
-dependencies = [
- "aead",
- "aes",
- "cipher",
- "ctr",
- "ctutils",
- "ghash",
-]
-
-[[package]]
 name = "allocator-api2"
 version = "0.2.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -683,15 +658,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ctr"
-version = "0.10.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "baaca1c4b237092596f64d571e9db6ce4109c4ef9742e27590f1709594461f21"
-dependencies = [
- "cipher",
-]
-
-[[package]]
 name = "ctutils"
 version = "0.4.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -710,7 +676,6 @@ dependencies = [
  "cfg-if",
  "cpufeatures 0.3.2",
  "curve25519-dalek-derive",
- "digest 0.11.3",
  "fiat-crypto",
  "rustc_version",
  "subtle",
@@ -830,27 +795,6 @@ dependencies = [
  "signature",
  "spki",
  "zeroize",
-]
-
-[[package]]
-name = "ed25519"
-version = "3.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "29fcf32e6c73d1079f83ab4d782de2d81620346a5f38c6237a86a22f8368980a"
-dependencies = [
- "signature",
-]
-
-[[package]]
-name = "ed25519-dalek"
-version = "3.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6ebaa1a2bf1290ab3bfe5a7b771d050ebffab2711c19a81691c683a5144a25de"
-dependencies = [
- "curve25519-dalek",
- "ed25519",
- "sha2 0.11.3",
- "subtle",
 ]
 
 [[package]]
@@ -1096,34 +1040,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "genkano-android-tv"
-version = "0.7.0"
-dependencies = [
- "genkano-link",
- "genkano-model",
- "serde",
- "serde_json",
- "sha2 0.11.3",
-]
-
-[[package]]
-name = "genkano-apple-tv"
-version = "0.7.0"
-dependencies = [
- "chacha20poly1305",
- "crypto-bigint",
- "ed25519-dalek",
- "genkano-link",
- "genkano-model",
- "getrandom 0.4.4",
- "hkdf",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "x25519-dalek",
-]
-
-[[package]]
 name = "genkano-automation"
 version = "0.7.0"
 dependencies = [
@@ -1134,15 +1050,6 @@ dependencies = [
  "serde_json",
  "sunrise",
  "thiserror",
-]
-
-[[package]]
-name = "genkano-cast"
-version = "0.7.0"
-dependencies = [
- "genkano-link",
- "genkano-model",
- "serde_json",
 ]
 
 [[package]]
@@ -1159,19 +1066,6 @@ version = "0.7.0"
 dependencies = [
  "genkano-link",
  "genkano-model",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "genkano-eufy"
-version = "0.7.0"
-dependencies = [
- "base64 0.23.1",
- "genkano-link",
- "genkano-model",
- "getrandom 0.4.4",
- "md-5",
  "serde",
  "serde_json",
 ]
@@ -1213,15 +1107,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "genkano-hilo"
-version = "0.7.0"
-dependencies = [
- "genkano-model",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "genkano-link"
 version = "0.7.0"
 dependencies = [
@@ -1251,25 +1136,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "genkano-samsung-tv"
-version = "0.7.0"
-dependencies = [
- "genkano-link",
- "genkano-model",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "genkano-server"
 version = "0.7.0"
 dependencies = [
  "argon2",
  "axum",
  "axum-server",
- "base64 0.23.1",
  "futures-util",
- "genkano-apple-tv",
  "genkano-automation",
  "genkano-esphome",
  "genkano-extension",
@@ -1278,21 +1151,17 @@ dependencies = [
  "genkano-sim",
  "getrandom 0.4.4",
  "jiff",
- "md-5",
- "mdns-sd",
  "qrcodegen",
  "rcgen",
  "ring",
  "rumqttc",
  "rusqlite",
- "rustls",
  "rustls-pki-types",
  "serde",
  "serde_json",
  "sha2 0.11.3",
  "thiserror",
  "tokio",
- "tokio-rustls",
  "tokio-tungstenite 0.30.0",
  "tower-http 0.7.1",
  "tracing",
@@ -1304,32 +1173,6 @@ name = "genkano-sim"
 version = "0.7.0"
 dependencies = [
  "genkano-model",
- "serde_json",
-]
-
-[[package]]
-name = "genkano-tuya"
-version = "0.7.0"
-dependencies = [
- "aes-gcm",
- "base64 0.23.1",
- "genkano-link",
- "genkano-model",
- "getrandom 0.4.4",
- "hmac",
- "md-5",
- "serde",
- "serde_json",
- "sha2 0.11.3",
-]
-
-[[package]]
-name = "genkano-wyze"
-version = "0.7.0"
-dependencies = [
- "base64 0.23.1",
- "genkano-model",
- "serde",
  "serde_json",
 ]
 
@@ -1376,15 +1219,6 @@ dependencies = [
  "libc",
  "r-efi 7.2.0",
  "rand_core 0.10.1",
-]
-
-[[package]]
-name = "ghash"
-version = "0.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2eecf2d5dc9b66b732b97707a0210906b1d30523eb773193ab777c0c84b3e8d5"
-dependencies = [
- "polyval",
 ]
 
 [[package]]
@@ -2229,17 +2063,6 @@ version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6e2d0073b297041425c7c3df6eb4792d598a15323fe63346852b092eca02904c"
 dependencies = [
- "cpufeatures 0.3.2",
- "universal-hash",
-]
-
-[[package]]
-name = "polyval"
-version = "0.7.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f0fa31d631f2b2cb2a544d0aa321ce847a94764d701ca2becc411138b93d49cd"
-dependencies = [
- "cpubits",
  "cpufeatures 0.3.2",
  "universal-hash",
 ]
@@ -4146,16 +3969,6 @@ name = "writeable"
 version = "0.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
-
-[[package]]
-name = "x25519-dalek"
-version = "3.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7e8131a03190127fb2263afc72b322ecadae46b6ff8c6f399ff5d02f5559af6"
-dependencies = [
- "curve25519-dalek",
- "rand_core 0.10.1",
-]
 
 [[package]]
 name = "x509-parser"

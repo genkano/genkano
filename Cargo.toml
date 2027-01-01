@@ -1,23 +1,15 @@
 [workspace]
 resolver = "3"
 members = [
-    "crates/android-tv",
-    "crates/apple-tv",
     "crates/automation",
-    "crates/cast",
     "crates/cloudflare",
     "crates/esphome",
-    "crates/eufy",
     "crates/extension",
-    "crates/hilo",
     "crates/link",
     "crates/matter",
     "crates/model",
-    "crates/samsung-tv",
     "crates/server",
     "crates/sim",
-    "crates/tuya",
-    "crates/wyze",
     "crates/zigbee",
 ]
 # Compilées en WebAssembly, avec leurs propres outils.
@@ -32,7 +24,6 @@ repository = "https://github.com/Genkano/genkano"
 publish = false
 
 [workspace.dependencies]
-aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc"] }
 argon2 = "0.6"
 base64 = "0.23"
 axum = { version = "0.8", default-features = false, features = ["http1", "query", "tokio", "ws"] }
