@@ -1,29 +1,24 @@
 <script lang="ts">
-	import { tick } from 'svelte';
 	import { browser } from '$app/env';
 	import { page } from '$app/state';
 	import { read } from '#lib/api.ts';
 	import Button from '#lib/components/Button.svelte';
 	import Choice from '#lib/components/Choice.svelte';
 	import Field from '#lib/components/Field.svelte';
+	import LogList from '#lib/components/LogList.svelte';
 	import Notices from '#lib/components/Notices.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import Picker from '#lib/components/Picker.svelte';
 	import { getConnection } from '#lib/connection.svelte.ts';
 	import { LOCALE, several, t } from '#lib/i18n/index.ts';
 	import { said } from '#lib/i18n/phrases.ts';
-	import { asText, byDay, continued, lastMoment, matching, second } from '#lib/logs.ts';
+	import { asText, continued, lastMoment, matching } from '#lib/logs.ts';
 	import type { Extension, LogLine } from '#lib/model.ts';
 
 	/** Entre deux lectures, tant que la page est visible. */
 	const PACE = 4000;
 	/** Dans la liste, le choix de ne pas choisir d'extension. */
 	const ALL = '*';
-
-	const LEVELS: Partial<Record<LogLine['level'], string>> = {
-		warning: t('Avertissement'),
-		error: t('Erreur')
-	};
 
 	const connection = getConnection();
 	const { admin } = $derived(connection);
@@ -55,7 +50,6 @@
 	const shown = $derived(
 		matching(lines ?? [], { extension, problems: level === 'problems', search })
 	);
-	const days = $derived(byDay(shown));
 
 	$effect(() => {
 		if (!admin) return;
@@ -99,20 +93,8 @@
 		};
 	});
 
-	let list = $state<HTMLElement>();
-	/** La liste suit les nouveaux messages, sauf si la personne est remontée. */
+	let list = $state<LogList>();
 	let following = $state(true);
-
-	function toEnd() {
-		following = true;
-		list?.scrollTo({ top: list.scrollHeight });
-	}
-
-	$effect(() => {
-		void shown;
-		// La liste peut n'apparaître qu'après ses messages.
-		if (list && following) void tick().then(toEnd);
-	});
 
 	function choose(next: string) {
 		chosen = next === ALL ? '' : next;
@@ -178,42 +160,17 @@
 					: t('Aucun message ne correspond.')}
 			</p>
 		{:else if lines}
-			<!-- Défile au clavier. Une lecture à voix haute de chaque nouveau message serait sans fin. -->
-			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-			<div
-				class="log"
-				role="log"
-				aria-live="off"
-				aria-label={t('Journal')}
-				tabindex="0"
+			<LogList
 				bind:this={list}
-				onscroll={({ currentTarget: { scrollTop, scrollHeight, clientHeight } }) =>
-					(following = scrollHeight - scrollTop - clientHeight < 24)}
-			>
-				{#each days as { day, lines }, index (index)}
-					<h2>{day}</h2>
-					<ol>
-						{#each lines as line, index (index)}
-							<li>
-								<time datetime={new Date(line.at_ms).toISOString()}>{second(line.at_ms)}</time>
-								<span class="text">
-									{#if LEVELS[line.level]}
-										<strong class={['level', line.level]}>{LEVELS[line.level]}</strong>
-									{/if}
-									{#if line.extension && !extension}
-										<strong>{nameOf(line.extension)}</strong>
-									{/if}
-									{line.text}
-								</span>
-							</li>
-						{/each}
-					</ol>
-				{/each}
-			</div>
+				bind:following
+				lines={shown}
+				label={t('Journal')}
+				nameOf={(id) => (extension ? undefined : nameOf(id))}
+			/>
 			<div class="gestures">
 				<Button variant="outlined" onclick={copy}>{t('Copier ces messages')}</Button>
 				{#if !following}
-					<Button variant="plain" onclick={toEnd}>{t('Derniers messages')}</Button>
+					<Button variant="plain" onclick={() => list?.toEnd()}>{t('Derniers messages')}</Button>
 				{/if}
 				<p role="status">
 					{#if copied === 'done'}
@@ -255,69 +212,6 @@
 	.note,
 	.gestures p {
 		font-size: var(--text-s);
-	}
-
-	.log {
-		max-height: 65dvh;
-		padding: 0 var(--space-4) var(--space-4);
-		border-radius: var(--radius-large);
-		overflow-y: auto;
-		overscroll-behavior: contain;
-		background: var(--paper);
-		box-shadow: var(--raised);
-		font-size: var(--text-s);
-	}
-
-	h2 {
-		position: sticky;
-		top: 0;
-		margin: 0;
-		padding: var(--space-3) 0 var(--space-2);
-		background: var(--paper);
-		font-size: var(--text-s);
-		font-weight: var(--strong);
-	}
-
-	h2::first-letter {
-		text-transform: uppercase;
-	}
-
-	/* Les heures n'ont pas toutes la même largeur : la liste aligne les messages. */
-	ol {
-		display: grid;
-		grid-template-columns: auto minmax(0, 1fr);
-		column-gap: var(--space-3);
-		margin: 0;
-		padding: 0;
-		list-style: none;
-	}
-
-	li {
-		display: grid;
-		grid-column: 1 / -1;
-		grid-template-columns: subgrid;
-		padding: var(--space-1) 0;
-		border-top: var(--hairline) solid var(--edge);
-	}
-
-	time {
-		font-variant-numeric: tabular-nums;
-	}
-
-	.text {
-		overflow-wrap: anywhere;
-	}
-
-	.level {
-		padding: 0 var(--space-2);
-		border-radius: var(--space-2);
-		background: var(--light);
-		color: var(--on-light);
-	}
-
-	.level.error {
-		background: var(--alarm);
-		color: var(--on-alarm);
 	}
 
 	.gestures {

@@ -2,6 +2,7 @@
 	import { t } from '#lib/i18n/index.ts';
 	import { offerText } from '#lib/store.ts';
 	import { getVersions } from '#lib/versions.svelte.ts';
+	import LogList from './LogList.svelte';
 	import Button from './Button.svelte';
 	import Spinner from './Spinner.svelte';
 
@@ -9,9 +10,14 @@
 	let { onchange }: { onchange?: () => Promise<void> } = $props();
 
 	const versions = getVersions();
-	const { updates, work } = $derived(versions);
+	const { story, updates, work } = $derived(versions);
 	const many = $derived(work !== undefined && work.ids.length > 1);
 	const current = $derived(versions.offers?.find(({ id }) => id === versions.installing));
+
+	const nameOf = (id: string) => {
+		const known = versions.offers?.find((offer) => offer.id === id);
+		return known ? offerText(known, known.name) : id;
+	};
 
 	async function updateAll() {
 		await versions.install(updates.map(({ id }) => id));
@@ -43,7 +49,30 @@
 	</section>
 {/if}
 
+{#if story.length > 0}
+	<details class="story" open>
+		<summary>{t('Détail de l’installation')}</summary>
+		<LogList brief lines={story} label={t('Détail de l’installation')} {nameOf} />
+	</details>
+{/if}
+
 <style>
+	.story {
+		padding: var(--space-4);
+		border-radius: var(--radius-large);
+		background: var(--paper);
+		box-shadow: var(--raised);
+	}
+
+	summary {
+		font-weight: var(--strong);
+		cursor: pointer;
+	}
+
+	.story[open] summary {
+		margin-bottom: var(--space-3);
+	}
+
 	section {
 		display: flex;
 		flex-wrap: wrap;
