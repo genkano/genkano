@@ -259,8 +259,10 @@ impl Life {
         let name = format!("genkano-{label}");
         // Sans connexion, l'expéditeur disparaît et rien n'est attendu.
         let (sender, mut messages) = mpsc::channel(BACKLOG);
-        let broker = self.broker.clone().map(|broker| Connection::open(broker, name, sender.clone()));
-        let matter = self.matter.clone().map(|server| MatterConnection::open(server, sender.clone()));
+        let broker =
+            self.broker.clone().map(|broker| Connection::open(broker, name, Arc::clone(&label), sender.clone()));
+        let matter =
+            self.matter.clone().map(|server| MatterConnection::open(server, Arc::clone(&label), sender.clone()));
         let esphome = self.esphome.clone().map(|boards| EsphomeConnection::open(boards, sender));
         let peers = self.peers.clone().map(PeersConnection::new);
         let connections =

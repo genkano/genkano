@@ -2,6 +2,7 @@
 //! et chaque extension n'en voit que les sujets acceptés.
 
 use std::fmt;
+use std::sync::Arc;
 use std::time::Duration;
 
 use rumqttc::{AsyncClient, Event, EventLoop, MqttOptions, NetworkOptions, Packet, QoS};
@@ -118,7 +119,7 @@ impl Drop for Connection {
 impl Connection {
     /// Joint le courtier, et recommence aussi longtemps qu'il le faut. `name`
     /// est unique sur le courtier.
-    pub(crate) fn open(broker: Broker, name: String, sender: mpsc::Sender<types::Event>) -> Self {
+    pub(crate) fn open(broker: Broker, name: String, label: Arc<str>, sender: mpsc::Sender<types::Event>) -> Self {
         let mut options = MqttOptions::new(name, broker.host, broker.port);
         options.set_keep_alive(KEEP_ALIVE).set_max_packet_size(MAX_PACKET, MAX_PACKET);
         if let Some((username, password)) = broker.credentials {
@@ -129,7 +130,7 @@ impl Connection {
         let mut network = NetworkOptions::new();
         network.set_tcp_nodelay(true);
         events.set_network_options(network);
-        Self { client, online: false, task: tokio::spawn(listen(events, sender)) }
+        Self { client, online: false, task: tokio::spawn(listen(events, label, sender)) }
     }
 
     /// Retient l'état annoncé à l'extension.
@@ -154,18 +155,18 @@ impl Connection {
 
 /// Transmet les messages du courtier et rétablit la connexion. Une extension
 /// lente ralentit la lecture au lieu de perdre un message.
-async fn listen(mut events: EventLoop, sender: mpsc::Sender<types::Event>) {
+async fn listen(mut events: EventLoop, label: Arc<str>, sender: mpsc::Sender<types::Event>) {
     let mut retry = FIRST_RETRY;
     loop {
         let event = match events.poll().await {
             Ok(Event::Incoming(Packet::ConnAck(_))) => {
-                tracing::info!("connecté au courtier MQTT");
+                tracing::info!(extension = %label, "connecté au courtier MQTT");
                 retry = FIRST_RETRY;
                 types::Event::Broker(true)
             }
             Ok(Event::Incoming(Packet::Publish(message))) => {
                 if message.payload.len() > MAX_MESSAGE {
-                    tracing::error!(topic = message.topic, "message MQTT trop gros, ignoré");
+                    tracing::error!(extension = %label, topic = message.topic, "message MQTT trop gros, ignoré");
                     continue;
                 }
                 let (topic, retained) = (message.topic, message.retain);
@@ -173,7 +174,7 @@ async fn listen(mut events: EventLoop, sender: mpsc::Sender<types::Event>) {
             }
             Ok(_) => continue,
             Err(error) => {
-                tracing::warn!(%error, "courtier MQTT injoignable, nouvel essai dans {} s", retry.as_secs());
+                tracing::warn!(extension = %label, %error, "courtier MQTT injoignable, nouvel essai dans {} s", retry.as_secs());
                 if sender.send(types::Event::Broker(false)).await.is_err() {
                     return;
                 }

@@ -17,6 +17,8 @@
 
 	/** Entre deux lectures, tant que la page est visible. */
 	const PACE = 4000;
+	/** Dans la liste, le choix de ne pas choisir d'extension. */
+	const ALL = '*';
 
 	const LEVELS: Partial<Record<LogLine['level'], string>> = {
 		warning: t('Avertissement'),
@@ -44,7 +46,7 @@
 		return known ? (known.shipped ? said(known.name) : known.name) : id;
 	};
 	const options = $derived([
-		{ value: '', label: t('Genkano et ses extensions') },
+		{ value: ALL, label: t('Genkano et ses extensions') },
 		...extensions
 			.map(({ id }) => ({ value: id, label: nameOf(id), group: t('Extensions') }))
 			.sort((a, b) => a.label.localeCompare(b.label, LOCALE))
@@ -113,7 +115,7 @@
 	});
 
 	function choose(next: string) {
-		chosen = next;
+		chosen = next === ALL ? '' : next;
 		following = true;
 		copied = undefined;
 	}
@@ -140,13 +142,7 @@
 		<p>{t('Seul un administrateur peut lire les journaux.')}</p>
 	{:else}
 		<div class="filters">
-			<Picker
-				label={t('Journal')}
-				value={extension}
-				{options}
-				text={extension ? nameOf(extension) : t('Genkano et ses extensions')}
-				onchange={choose}
-			/>
+			<Picker label={t('Journal')} value={extension || ALL} {options} onchange={choose} />
 			<Choice
 				quiet
 				label={t('Messages à montrer')}

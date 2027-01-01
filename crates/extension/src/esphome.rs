@@ -530,7 +530,7 @@ async fn listen(
         while outgoing.try_recv().is_ok() {}
         let reason = match greeted(&board).await {
             Ok((channel, identity)) if identity.address == address => {
-                tracing::info!(appareil = address, "appareil ESPHome joint");
+                tracing::info!(extension = "esphome", appareil = address, "appareil ESPHome joint");
                 retry = FIRST_RETRY;
                 last = None;
                 if !tell(&events, &address, true).await {
@@ -547,7 +547,7 @@ async fn listen(
         };
         // Un appareil débranché ne remplit pas le journal.
         if last.replace(reason) != Some(reason) {
-            tracing::warn!(appareil = address, %reason, "appareil ESPHome injoignable, les essais continuent");
+            tracing::warn!(extension = "esphome", appareil = address, %reason, "appareil ESPHome injoignable, les essais continuent");
         }
         sleep(retry).await;
         retry = (retry * 2).min(LONGEST_RETRY);
