@@ -10,6 +10,7 @@ mod catalog;
 mod clock;
 mod convert;
 mod esphome;
+mod form;
 mod kept;
 mod manifest;
 mod matter;

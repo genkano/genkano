@@ -362,9 +362,15 @@ impl From<AccountRefused> for Refused {
     fn from(error: AccountRefused) -> Self {
         let status = match error {
             AccountRefused::Extension(error) => return error.into(),
-            AccountRefused::Simulated | AccountRefused::Stopped | AccountRefused::Forgotten => StatusCode::NOT_FOUND,
+            AccountRefused::Simulated
+            | AccountRefused::Stopped
+            | AccountRefused::Forgotten
+            | AccountRefused::NoPage => StatusCode::NOT_FOUND,
             AccountRefused::Link(LinkError::Unreachable | LinkError::Refused) => StatusCode::BAD_GATEWAY,
-            AccountRefused::Link(LinkError::Unreadable | LinkError::Stale) => StatusCode::UNPROCESSABLE_ENTITY,
+            AccountRefused::Link(
+                LinkError::Unreadable | LinkError::Stale | LinkError::Denied | LinkError::CodeNeeded,
+            ) => StatusCode::UNPROCESSABLE_ENTITY,
+            AccountRefused::Link(LinkError::TooMany) => StatusCode::TOO_MANY_REQUESTS,
             AccountRefused::NoRandom => StatusCode::INTERNAL_SERVER_ERROR,
             AccountRefused::Store(_) => {
                 tracing::error!(?error, "compte en ligne non enregistré");
@@ -929,9 +935,9 @@ async fn finish_account(
 ) -> Result<StatusCode, Refused> {
     api.visitor(&headers).await?.admin()?;
     // Le détail d'une erreur de lecture pourrait reprendre un bout du code.
-    let Finished { address } = serde_json::from_slice(&body)
+    let finished: Finished = serde_json::from_slice(&body)
         .map_err(|_| Refused(StatusCode::UNPROCESSABLE_ENTITY, "Demande illisible.".into()))?;
-    api.hub.finish_account(&extension(id)?, &address).await?;
+    api.hub.finish_account(&extension(id)?, finished).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

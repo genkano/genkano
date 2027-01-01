@@ -138,6 +138,19 @@ describe('permissions d’une extension', () => {
 		expect(asked(none)?.map(({ fresh }) => fresh)).toEqual([true, true]);
 	});
 
+	it('disent où part ce qui est écrit pour relier un compte', () => {
+		const none = { ...permissions, read: [], control: [], network: [] };
+		const account = {
+			service: 'Essai',
+			api: ['https://api.example.com'],
+			form: { fields: [], login: { url: 'https://compte.example.com/login' } }
+		};
+		const [asked] = rightsOf(extension({ permissions: { ...none, account }, granted: null }));
+		expect(asked.rights.map(({ text }) => text)).toEqual([
+			'ton compte Essai, relié sur compte.example.com'
+		]);
+	});
+
 	it('disent quel genre d’appareils elle joint dans la maison', () => {
 		const none = { ...permissions, read: [], control: [], network: [] };
 		const local = { service: '_googlecast._tcp', ports: [8009], identity: false };

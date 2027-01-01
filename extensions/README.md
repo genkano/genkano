@@ -70,7 +70,7 @@ Copier `window-heating`, l'ajouter aux `members` de `Cargo.toml`, puis changer t
 | `matter` | Avec `true`, elle peut parler au serveur Matter de la maison, donc à tous ses appareils |
 | `esphome` | Avec `true`, elle peut parler aux appareils ESPHome ajoutés par un administrateur |
 | `local` | Un genre d'appareils du réseau de la maison, ajoutés un par un par un administrateur : `{"service": "_googlecast._tcp", "ports": [8009]}`, 4 ports au plus. Avec `"identity": true`, l'extension leur montre toujours le même certificat. `"clear": [8001]` ajoute des ports sans chiffrement, `"maker": "Samsung"` ne garde que ce fabricant quand d'autres s'annoncent sous le même nom, `"wake": true` permet de réveiller un appareil, et `"consent": true` dit qu'il demande un accord sur son écran au lieu d'un code |
-| `account` | Un compte en ligne (OAuth 2.0 avec PKCE) qu'un administrateur relie : voir plus bas |
+| `account` | Un compte en ligne (OAuth 2.0 avec PKCE, ou un formulaire) qu'un administrateur relie : voir plus bas |
 | `tunnel` | Avec `true`, elle prépare l'accès à la maison depuis Internet. Genkano ne confie cette tâche qu'à l'extension livrée `cloudflare` |
 | `provide` | Avec `true`, elle peut apporter ses propres appareils |
 | `automation` | Avec `true`, elle exécute les automatisations, donc elle voit et commande toute la maison, serrures comprises. Une seule extension en marche à la fois |
@@ -173,6 +173,20 @@ Avec la permission `account`, elle agit avec un compte en ligne, sans jamais voi
 - La personne se connecte sur `authorize`, puis colle l'adresse de la page `redirect` où elle arrive.
 - `api` liste les adresses de `network` qui reçoivent le jeton. L'hôte l'ajoute à chaque `network::fetch` et le renouvelle : ne pas écrire soi-même `Authorization`.
 - `stream`, facultatif, est un serveur avec lequel garder une connexion ouverte, sous-domaines compris. Il ne reçoit pas le jeton, et peut aussi répondre à `network::fetch`.
+
+Un service sans page de connexion prend `form` à la place de `authorize`, `token`, `client`, `scope` et `redirect`, comme dans `extensions/wyze` :
+
+| Dans `form` | Effet |
+| --- | --- |
+| `fields` | Ce que la personne écrit, 6 champs au plus : `id`, `label`, `secret` pour le cacher, `md5` pour le résumer autant de fois avant l'envoi |
+| `help` | La page du service où trouver une clé |
+| `login`, `renew` | Les demandes `POST` en JSON qui donnent un jeton, puis le suivant : `url`, `headers`, `body`, et où lire `access` et `refresh` dans la réponse. `{{email}}` y est remplacé par le champ `email`, `{{refresh}}` par le jeton durable, `{{now}}` par l'heure en secondes |
+| `lasts_s` | La durée d'un jeton, en secondes |
+| `code_at` | Ce qui, dans la réponse, dit que le compte demande un second facteur |
+| `refused` | Pour un service qui refuse un jeton sans répondre 401 : `{"at": "/code", "values": ["2001"]}` |
+| `hmac_md5` | Un texte ajouté au jeton pour signer le corps d'une demande |
+
+Genkano fait ces demandes lui-même, et ne garde que le jeton durable. Dans ses demandes vers les adresses `api`, l'extension écrit `{{access}}` là où va le jeton, dans un en-tête ou dans le corps, et `{{signature}}` dans l'en-tête qui porte la signature.
 
 `account::state` dit si le compte manque, s'il est relié, ou si le service n'en veut plus. L'extension redémarre quand il change. Sans compte, offrir une liste vide. Avec un compte refusé, garder la liste et annoncer les appareils absents : la place qu'ils ont sur le plan ne bouge pas.
 

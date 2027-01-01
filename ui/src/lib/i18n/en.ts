@@ -1222,6 +1222,9 @@ export const en = {
 		'Sign in. You then land on a page of {site}: choose nothing there, and copy its whole address.',
 	'Colle-la ici, dans les 15 minutes.': 'Paste it here, within 15 minutes.',
 	'Relier le compte': 'Connect the account',
+	'Obtenir une clé chez {service}': 'Get a key from {service}',
+	'Tout part chez {service}, et rien n’est gardé ici : Genkano ne garde que l’accès au compte.':
+		'Everything goes to {service}, and nothing is kept here: Genkano only keeps access to the account.',
 	'Adresse de la dernière page': 'Address of the last page',
 	'Elle contient « code= ». Genkano garde l’accès au compte, jamais ton mot de passe.':
 		'It contains “code=”. Genkano keeps access to the account, never your password.',

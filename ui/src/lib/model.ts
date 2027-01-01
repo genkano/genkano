@@ -605,15 +605,34 @@ export interface ScreenPage {
 }
 
 /** Le compte en ligne qu'une extension demande. */
-export interface OnlineAccount {
+export type OnlineAccount = {
 	service: string;
-	/** La page où se connecter, puis celle où la personne arrive. */
-	authorize: string;
-	redirect: string;
 	/** Les seules adresses qui reçoivent l'accès au compte. */
 	api: string[];
 	/** Un serveur et ses sous-domaines, avec qui garder une connexion ouverte. */
 	stream?: string;
+} & (
+	| {
+			/** La page où se connecter, puis celle où la personne arrive. */
+			authorize: string;
+			redirect: string;
+			form?: undefined;
+	  }
+	| { form: AccountForm }
+);
+
+/** Ce que la personne écrit pour relier un compte sans page de connexion. */
+export interface AccountForm {
+	fields: {
+		id: string;
+		label: string;
+		/** Il ne se montre pas pendant qu'il s'écrit. */
+		secret: boolean;
+	}[];
+	/** La page du service où trouver une clé. */
+	help?: string;
+	/** Où part ce que la personne écrit. */
+	login: { url: string };
 }
 
 /** `expired` : le service n'accepte plus ce compte. */
