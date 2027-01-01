@@ -13,7 +13,9 @@ use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
-use support::{Folder, Running, Socket, free_port, http, open, read, shipped, start_server_with, wait_for};
+use support::{
+    Folder, Running, Socket, free_port, http, open, read, shipped, start_server_with, wait_for, wait_longer_for,
+};
 use tokio::net::TcpListener;
 use tokio::time::{Instant, sleep};
 use tokio_tungstenite::accept_async;
@@ -28,7 +30,7 @@ fn node(script: &str) -> Command {
     command
 }
 
-/// Lance la lampe et le pont. Rend de quoi agir dessus et leurs codes.
+/// Lance la lampe, le pont et l'aspirateur. Rend de quoi agir dessus et leurs codes.
 fn start_devices(folder: &Folder) -> (Running, ChildStdin, Vec<String>) {
     let mut command = node("appareils.mjs");
     command.arg(folder.0.join("appareils")).arg(free_port().to_string());
@@ -93,7 +95,7 @@ async fn matter_devices_are_added_controlled_and_removed() {
         assert_eq!(http(&url, "POST", "matter", &cookie, &json!({"code": code})).await.0, 204);
     }
     let mut screen = open(&url, &cookie).await.unwrap();
-    let home = wait_for(&mut screen, |message| names(message).len() == 6).await;
+    let home = wait_for(&mut screen, |message| names(message).len() == 7).await;
     let id = |name: &str| {
         let devices = home["home"]["devices"].as_array().unwrap();
         devices.iter().find(|device| device["name"] == name).unwrap()["id"].as_str().unwrap().to_owned()
@@ -112,6 +114,15 @@ async fn matter_devices_are_added_controlled_and_removed() {
     run(&mut screen, &id("Serrure"), "set_lock", json!(false)).await;
     run(&mut screen, &id("Radiateur"), "set_target_temperature", json!(215)).await;
     run(&mut screen, &id("Radiateur"), "set_heating_mode", json!("off")).await;
+
+    let vacuum = id("Aspirateur");
+    run(&mut screen, &vacuum, "set_vacuum", json!("clean")).await;
+    run(&mut screen, &vacuum, "set_vacuum", json!("pause")).await;
+    run(&mut screen, &vacuum, "set_vacuum", json!("clean")).await;
+    run(&mut screen, &vacuum, "set_vacuum", json!("dock")).await;
+    writeln!(input, "aspirateur 66").unwrap();
+    let docked = json!({"capability": "vacuum", "value": "docked"});
+    wait_for(&mut screen, |message| message["event"]["data"] == docked).await;
 
     writeln!(input, "temperature 2222\nappui 2").unwrap();
     let warm = json!({"capability": "temperature", "value": 222});
@@ -135,16 +146,16 @@ async fn matter_devices_are_added_controlled_and_removed() {
     run(&mut screen, &lamp, "set_power", json!(true)).await;
 
     assert_eq!(http(&url, "DELETE", &node, &cookie, &json!(null)).await.0, 204);
-    wait_for(&mut screen, |message| message["type"] == "snapshot" && names(message).len() == 5).await;
+    wait_for(&mut screen, |message| message["type"] == "snapshot" && names(message).len() == 6).await;
     assert_eq!(http(&url, "DELETE", &node, &cookie, &json!(null)).await.0, 404);
 }
 
-/// Les deux appareils du vrai serveur, répétés. Le vrai serveur envoie aussi des
+/// La lampe et le pont du vrai serveur, répétés. Le vrai serveur envoie aussi des
 /// réglages que Genkano n'utilise pas : ils sont imités par du texte.
 fn large_home(copies: u64) -> Vec<Value> {
     let nodes: Vec<Value> = serde_json::from_str(include_str!("../../matter/tests/nodes.json")).unwrap();
     let copy = |copy: u64| {
-        nodes.clone().into_iter().zip(0..).map(move |(mut node, at)| {
+        nodes.iter().take(2).cloned().zip(0..).map(move |(mut node, at)| {
             node["node_id"] = json!(copy * 2 + at + 1);
             for attribute in 0..400 {
                 node["attributes"][format!("0/53/{attribute}")] = json!("x".repeat(32));
@@ -200,7 +211,8 @@ async fn a_large_matter_home_fits_in_the_extension() {
     let (_, cookie) = http(&url, "POST", "setup", "", &person).await;
     let mut screen = open(&url, &cookie).await.unwrap();
     // Une lampe, et les cinq appareils du pont, cent fois.
-    let home = wait_for(&mut screen, |message| names(message).len() == 600).await;
+    // Quatre secondes sur une machine libre, mais seize déjà sur une machine chargée.
+    let home = wait_longer_for(&mut screen, Duration::from_secs(60), |message| names(message).len() == 600).await;
     println!("600 appareils en {:?}, {:.1} Mo", started.elapsed(), server.memory_mb());
     let devices = home["home"]["devices"].as_array().unwrap();
     let lamp = devices.iter().rfind(|device| device["name"] == "Lampe").unwrap()["id"].as_str().unwrap();

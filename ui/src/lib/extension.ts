@@ -25,7 +25,8 @@ const SEEN: Record<Capability, string> = {
 	consumption: t('la consommation électrique'),
 	battery: t('le niveau des piles'),
 	playing: t('ce qui est en lecture'),
-	volume: t('le volume des téléviseurs et des enceintes')
+	volume: t('le volume des téléviseurs et des enceintes'),
+	vacuum: t('ce que font les aspirateurs')
 };
 
 /** Un capteur n'a pas de commande. */
@@ -39,7 +40,8 @@ const DONE: Partial<Record<Capability, string>> = {
 	heating_mode: t('changer le mode du chauffage'),
 	lock: t('verrouiller et déverrouiller les serrures'),
 	playing: t('lancer et arrêter la lecture'),
-	volume: t('régler le volume')
+	volume: t('régler le volume'),
+	vacuum: t('lancer et arrêter les aspirateurs')
 };
 
 export interface Right {

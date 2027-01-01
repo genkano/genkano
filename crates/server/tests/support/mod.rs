@@ -166,6 +166,11 @@ pub async fn open(url: &str, cookie: &str) -> Result<Socket, Error> {
 
 /// Attend le premier message voulu.
 pub async fn wait_for(socket: &mut Socket, wanted: impl Fn(&Value) -> bool) -> Value {
+    wait_longer_for(socket, Duration::from_secs(20), wanted).await
+}
+
+/// Attend le premier message voulu, quand il demande un long calcul.
+pub async fn wait_longer_for(socket: &mut Socket, time: Duration, wanted: impl Fn(&Value) -> bool) -> Value {
     let mut last = Value::Null;
     let search = async {
         loop {
@@ -177,7 +182,7 @@ pub async fn wait_for(socket: &mut Socket, wanted: impl Fn(&Value) -> bool) -> V
             }
         }
     };
-    let found = timeout(Duration::from_secs(20), search).await.is_ok();
+    let found = timeout(time, search).await.is_ok();
     assert!(found, "message attendu jamais reçu, dernier : {last:.300}");
     last
 }

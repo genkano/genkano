@@ -13,6 +13,7 @@ import type {
 	Node,
 	NumberCapability,
 	ServerMessage,
+	Vacuum,
 	Snapshot,
 	Source,
 	SwitchCapability,
@@ -264,6 +265,14 @@ export function totalOf(live: LiveHome, capability: NumberCapability): number {
 export function heatingModeOf({ states }: Snapshot, device: string): HeatingMode | undefined {
 	for (const state of states[device] ?? []) {
 		if (state.capability === 'heating_mode') return state.value;
+	}
+	return undefined;
+}
+
+/** Ce que fait un aspirateur, ou `undefined` s'il ne l'a pas encore dit. */
+export function vacuumOf({ states }: Snapshot, device: string): Vacuum | undefined {
+	for (const state of states[device] ?? []) {
+		if (state.capability === 'vacuum') return state.value;
 	}
 	return undefined;
 }

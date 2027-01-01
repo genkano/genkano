@@ -3,6 +3,9 @@
 /** Arrêté, selon le programme de l'appareil, ou selon la consigne. */
 export type HeatingMode = 'off' | 'auto' | 'heat';
 
+/** Sur sa base, au travail, à l'arrêt ailleurs, sur le retour, ou en attente d'aide. */
+export type Vacuum = 'docked' | 'cleaning' | 'paused' | 'returning' | 'stuck';
+
 /** La couleur d'une lampe, sans sa luminosité. Blanche si l'intensité est nulle. */
 export interface Color {
 	/** De 0 à 359 degrés : rouge à 0, vert à 120, bleu à 240. */
@@ -27,6 +30,7 @@ export type State =
 			value: boolean;
 	  }
 	| { capability: 'heating_mode'; value: HeatingMode }
+	| { capability: 'vacuum'; value: Vacuum }
 	| { capability: 'color'; value: Color }
 	| {
 			capability:
@@ -106,6 +110,7 @@ export interface Snapshot {
 export type Command =
 	| { command: 'set_power' | 'set_lock' | 'set_playing'; value: boolean }
 	| { command: 'set_heating_mode'; value: HeatingMode }
+	| { command: 'set_vacuum'; value: 'clean' | 'pause' | 'dock' }
 	| { command: 'set_color'; value: Color }
 	| {
 			command:

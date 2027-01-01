@@ -6,7 +6,9 @@
 
 use std::collections::BTreeMap;
 
-use genkano_model::{Capability, Celsius, Color, Command, DeviceStates, HeatingMode, Hue, Mired, Percent, State};
+use genkano_model::{
+    Capability, Celsius, Color, Command, DeviceStates, HeatingMode, Hue, Mired, Percent, State, Vacuum,
+};
 
 use crate::wire::{Value, fields};
 
@@ -284,7 +286,7 @@ fn main(name: &str, states: &DeviceStates) -> Option<State> {
     let hinted = hinted.into_iter().filter(|(_, said)| *said).map(|(capability, _)| capability);
     let measures = [C::Temperature, C::Humidity, C::Consumption, C::Illuminance, C::Battery];
     let detectors = [C::Occupancy, C::Contact, C::Smoke, C::CarbonMonoxide, C::WaterLeak];
-    let controls = [C::Power, C::CoverPosition, C::Lock, C::HeatingMode];
+    let controls = [C::Power, C::CoverPosition, C::Lock, C::HeatingMode, C::Vacuum];
     let order: Vec<_> = match domain {
         "sensor" => hinted.chain(measures).collect(),
         "binary_sensor" => detectors.into_iter().chain(controls).collect(),
@@ -328,6 +330,13 @@ fn plain(state: State) -> String {
         State::HeatingMode(HeatingMode::Off) => "off",
         State::HeatingMode(HeatingMode::Heat) => "heat",
         State::HeatingMode(HeatingMode::Auto) => "auto",
+        State::Vacuum(vacuum) => match vacuum {
+            Vacuum::Docked => "docked",
+            Vacuum::Cleaning => "cleaning",
+            Vacuum::Paused => "paused",
+            Vacuum::Returning => "returning",
+            Vacuum::Stuck => "error",
+        },
         state => return plain_number(state),
     };
     word.into()
