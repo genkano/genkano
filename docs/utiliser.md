@@ -19,7 +19,9 @@ Dans « Appareils » :
 - **Matter** : saisir le code de l'appareil, 11 ou 21 chiffres à côté du logo Matter, ou un texte qui commence par `MT:`. Garder l'appareil allumé, cela peut prendre 3 minutes. Un aspirateur robot qui accepte Matter passe par ici. Voir plus bas.
 - **ESPHome** : chercher l'appareil sur le réseau ou écrire son adresse, comme `192.168.1.40` ou `ecran-salon.local`, puis sa clé de chiffrement s'il en a une. Elle est dans son fichier ESPHome, sous `api`, puis `encryption`. Lampes, prises, volets, chauffages, serrures et capteurs sont reconnus. Son nom se change dans ce fichier, pas ici.
 - **Google Cast**, **Android TV**, **Samsung TV** et **Apple TV** : installer d'abord leur extension depuis le magasin. Voir plus bas.
+- **Tuya** (Smart Life) : installer d'abord son extension depuis le magasin, puis relier le compte. Voir plus bas.
 - **Hilo** : installer d'abord son extension depuis le magasin, puis relier le compte. Voir plus bas.
+- **Wyze** : installer d'abord son extension depuis le magasin, puis relier le compte. Voir plus bas.
 
 Cet écran signale aussi un appareil muet, une pile faible ou une liaison fragile.
 
@@ -65,6 +67,23 @@ Une fois l'extension acceptée, « Appareils » propose d'en ajouter un : allume
 - Un groupe d'enceintes Google ne se relie pas, chaque enceinte si.
 - Depuis un conteneur Docker, la recherche ne trouve rien : écrire l'adresse.
 
+### Tuya et Smart Life
+
+L'extension **Tuya** du magasin apporte les prises, multiprises, ampoules, volets, thermostats et détecteurs d'un compte Smart Life ou Tuya Smart, toutes marques confondues. Tout passe par les serveurs de Tuya : sans Internet, ces appareils ne répondent plus.
+
+Pour la relier, dans « Extensions », depuis un autre écran que le téléphone qui a l'application :
+
+1. Accepter l'extension, puis « Relier ton compte Tuya ».
+2. Recopier le code d'utilisateur que montre l'application : Moi, la roue en haut à droite, Compte et sécurité, puis Code d'utilisateur.
+3. Balayer le code QR avec le lecteur de l'application, et accepter. La demande peut nommer Home Assistant.
+
+À savoir :
+
+- Tuya ne publie pas de connexion pour Genkano. L'extension utilise celle prévue pour Home Assistant : Tuya peut la changer ou la fermer sans prévenir.
+- Une multiprise donne un appareil par prise, et un ventilateur avec lumière en donne deux.
+- Les serrures, les portes de garage, les caméras, les sirènes et les aspirateurs ne se commandent pas d'ici.
+- La carte « Liaison avec Tuya », dans « Extensions », dit combien d'appareils sont reçus, ce qui bloque, et ceux qui ne sont pas encore pris en charge.
+
 ### Hilo
 
 L'extension **Hilo** du magasin apporte les thermostats, lumières, gradateurs, prises, chauffe-eau et bornes d'un compte Hilo. Tout passe par les serveurs de Hilo : sans Internet, ces appareils ne répondent plus.
@@ -85,6 +104,28 @@ Genkano garde l'accès au compte, jamais le mot de passe. L'extension elle-même
 - La carte « Liaison avec Hilo », dans « Extensions », dit combien d'appareils sont reçus, ou ce qui bloque.
 - Les appareils reçus sont dans « Appareils », et sous le plan tant qu'ils n'y ont pas de place.
 - « Oublier le compte Hilo » l'efface d'ici, sans rien changer chez Hilo.
+
+### Wyze
+
+L'extension **Wyze** du magasin montre les caméras d'un compte Wyze en direct et commande ses prises, d'intérieur ou d'extérieur. Une prise extérieure en contient deux, et chacune se commande à part. Tout passe d'abord par les serveurs de Wyze : sans Internet, ces appareils ne répondent plus.
+
+Pour relier le compte, dans « Extensions » :
+
+1. Accepter l'extension, puis « Relier ton compte Wyze ».
+2. « Obtenir une clé chez Wyze » ouvre la page de Wyze. S'y connecter avec le compte de l'application, créer une clé, et copier son numéro (Key ID) et la clé (API Key). Une clé vaut un an.
+3. Écrire dans Genkano le courriel et le mot de passe du compte, le numéro et la clé, puis « Relier le compte ».
+
+Genkano envoie le tout à Wyze une seule fois, et ne garde ni le mot de passe ni la clé, seulement l'accès que Wyze donne en retour. L'extension elle-même ne voit pas cet accès.
+
+« Voir en direct » est sur la carte de la caméra dans « Appareils », dans sa pièce une fois qu'elle est placée sur le plan, et sur un tableau où elle est ajoutée en grand. L'image va de la caméra à l'écran qui la regarde, sans passer par Genkano, qui n'enregistre rien. Elle s'arrête dès que la page n'est plus visible, pour ménager une caméra sur piles.
+
+- Wyze donne une clé, mais ne décrit pas le reste. L'extension utilise l'interface de son application et de sa page web : Wyze peut la changer ou la fermer sans prévenir.
+- Une caméra se montre si elle se montre aussi en direct sur la page web de Wyze. Certaines n'y répondent pas toujours : Genkano essaie deux fois.
+- Un changement fait dans l'application Wyze se voit en une minute environ.
+- Une caméra ne s'allume pas et ne s'éteint pas d'ici. Ses enregistrements, ses alertes de mouvement et les autres appareils Wyze ne sont pas montrés.
+- Un compte qui demande un code à chaque connexion ne se relie pas encore.
+- La carte « Liaison avec Wyze », dans « Extensions », dit combien d'appareils sont reçus, ou ce qui bloque.
+- « Oublier le compte Wyze » l'efface d'ici, sans rien changer chez Wyze.
 
 ## Dessiner le plan
 

@@ -208,7 +208,7 @@ async fn an_extension_sees_and_does_only_what_was_accepted() {
     assert_eq!(trial.answer("capabilities").await, 4);
     assert_eq!(trial.answer("states").await, 1);
     assert_eq!(trial.answer("refusals").await, 5);
-    assert_eq!(trial.answer("provide").await, 7);
+    assert_eq!(trial.answer("provide").await, 8);
     assert_eq!(trial.answer("outside").await, 0);
     // 48,8566° est arrondi à 48,9°.
     assert_eq!(trial.answer("place").await, 89);

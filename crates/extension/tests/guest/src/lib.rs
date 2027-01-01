@@ -14,6 +14,7 @@ use genkano::extension::mqtt;
 use genkano::extension::network::{Method, Refusal, Request, fetch};
 use genkano::extension::peers;
 use genkano::extension::provider;
+use genkano::extension::sockets;
 use genkano::extension::screens::{self, Arrangement, Content, Figure, Page, Section};
 use genkano::extension::tunnel;
 use genkano::extension::types::{Capability, Command, Header, PeerLine, RequestFailure, State, Visit};
@@ -158,6 +159,7 @@ impl Guest for Trial {
                         esphome::send("7c:9e:bd:00:11:22", 7, &[]) == Err(esphome::Refusal::NotAllowed),
                         peers::open(&PeerLine { peer: "1".into(), port: 80 }) == Err(peers::Refusal::NotAllowed),
                         automation::tell("{}") == Err(automation::Refusal::NotAllowed),
+                        sockets::open("127.0.0.1", 55555, None, &[]) == Err(sockets::Refusal::NotAllowed),
                     ];
                     answer(refused.into_iter().filter(|refused| *refused).count());
                 }

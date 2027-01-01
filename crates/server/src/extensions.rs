@@ -8,9 +8,9 @@ use std::time::Duration;
 
 use genkano_extension::{
     Account, Author, Broker, Card, CardId, Courier, Devices, EsphomeBoards, Exposer, Extension, ExtensionId, Failure,
-    Gathered, Grant, Health, HistoryError, House, Kept, LinkedAccount, LoadError, Local, Manifest, MatterServer,
-    Measure, Offer, Permissions, Program, Refusal, Rules, Runtime, Screen, SeenDevice, SeenRoom, Setup, Shelves, Used,
-    Version, Visitor,
+    Gathered, Grant, Health, HistoryError, House, Kept, LinkedAccount, Linker, LoadError, Local, Manifest,
+    MatterServer, Measure, Offer, Permissions, Program, Refusal, Rules, Runtime, Screen, SeenDevice, SeenRoom, Setup,
+    Shelves, Used, Version, Visitor, Watcher,
 };
 use genkano_link::Update;
 use genkano_model::{Capability, Command, Device, DeviceId, DeviceStates, Event};
@@ -312,6 +312,13 @@ impl Extensions {
         installed.running.as_ref()?.courier()
     }
 
+    /// De quoi voir les caméras d'une extension en marche.
+    pub(crate) fn watcher(&self, source: &Source) -> Option<Watcher> {
+        let all = self.all();
+        let (_, installed) = all.iter().find(|(id, _)| Source::from(*id) == *source)?;
+        installed.running.as_ref()?.watcher()
+    }
+
     /// Les appareils du réseau qu'une extension en marche sait relier.
     pub(crate) fn local(&self, id: &ExtensionId) -> Option<Local> {
         let all = self.all();
@@ -324,6 +331,18 @@ impl Extensions {
         let all = self.all();
         let installed = all.get(id).filter(|installed| installed.running.is_some())?;
         installed.program.manifest().permissions().account().cloned()
+    }
+
+    /// De quoi faire relier son compte à une extension en marche qui le mène elle-même.
+    pub(crate) fn linker(&self, id: &ExtensionId) -> Option<Linker> {
+        self.all().get(id)?.running.as_ref()?.linker()
+    }
+
+    /// L'extension garde elle-même sa session, même arrêtée.
+    pub(crate) fn keeps_account(&self, id: &ExtensionId) -> bool {
+        let all = self.all();
+        let account = all.get(id).and_then(|installed| installed.program.manifest().permissions().account());
+        account.is_some_and(Account::is_own)
     }
 
     /// Transmet un évènement à qui peut le connaître, sans attendre.
@@ -546,6 +565,23 @@ impl Hub {
         self.settle(id.clone(), program, standing).await.map(drop)
     }
 
+    /// Relance une extension sans rien de ce qu'elle gardait.
+    pub(crate) async fn restart_blank(self: &Arc<Self>, id: &ExtensionId) -> Result<(), ExtensionRefused> {
+        let _changing = self.extensions.changing.lock().await;
+        let (program, standing) = {
+            let all = self.extensions.all();
+            let known = all.get(id).ok_or(ExtensionRefused::Unknown)?;
+            (known.program.clone(), known.standing.clone())
+        };
+        self.stop(id);
+        // L'ancienne finit peut-être un dernier geste : ce qu'elle garderait encore
+        // n'a plus de place où aller.
+        standing.memory.send_replace(Vec::new());
+        self.store().save_memory(id, Vec::new()).await?;
+        let memory = self.remember(id, Vec::new());
+        self.settle(id.clone(), program, Standing { memory, ..standing }).await.map(drop)
+    }
+
     /// Retire une extension. Une extension livrée reste : seule la version du
     /// magasin s'en va, et celle de Genkano revient.
     pub(crate) async fn uninstall(self: &Arc<Self>, id: &ExtensionId) -> Result<(), ExtensionRefused> {
@@ -696,7 +732,7 @@ impl Hub {
             let house = Arc::new(Residence {
                 hub: Arc::downgrade(self),
                 orders,
-                memory: Arc::clone(memory),
+                memory: Arc::downgrade(memory),
                 cards: Arc::clone(&cards),
                 source,
             });
@@ -861,7 +897,8 @@ async fn save_memory(store: Arc<Store>, id: ExtensionId, mut memory: watch::Rece
 struct Residence {
     hub: Weak<Hub>,
     orders: mpsc::Sender<(DeviceId, Command)>,
-    memory: Memory,
+    /// Disparaît quand la personne oublie ce que l'extension gardait.
+    memory: Weak<watch::Sender<Vec<u8>>>,
     cards: Shelf,
     source: Source,
 }
@@ -917,11 +954,12 @@ impl House for Residence {
     }
 
     fn saved(&self) -> Vec<u8> {
-        self.memory.borrow().clone()
+        self.memory.upgrade().map(|memory| memory.borrow().clone()).unwrap_or_default()
     }
 
     fn save(&self, data: Vec<u8>) {
-        self.memory.send_if_modified(|known| {
+        let Some(memory) = self.memory.upgrade() else { return };
+        memory.send_if_modified(|known| {
             let changed = *known != data;
             *known = data;
             changed

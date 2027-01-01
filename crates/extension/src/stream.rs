@@ -123,7 +123,7 @@ impl Streams {
     }
 }
 
-trait Wire: AsyncRead + AsyncWrite + Send + Unpin {}
+pub(crate) trait Wire: AsyncRead + AsyncWrite + Send + Unpin {}
 impl<T: AsyncRead + AsyncWrite + Send + Unpin> Wire for T {}
 
 /// Joint le serveur, sans qu'un nom d'Internet puisse mener à la maison.
@@ -140,9 +140,9 @@ async fn reach(tls: Arc<ClientConfig>, url: &Url) -> io::Result<Box<dyn Wire>> {
     Ok(Box::new(TlsConnector::from(tls).connect(name, stream).await?))
 }
 
-type Socket = WebSocketStream<Box<dyn Wire>>;
+pub(crate) type Socket = WebSocketStream<Box<dyn Wire>>;
 
-async fn greet(tls: Arc<ClientConfig>, asked: Prepared) -> Result<Socket, Error> {
+pub(crate) async fn greet(tls: Arc<ClientConfig>, asked: Prepared) -> Result<Socket, Error> {
     let (url, headers) = asked.parts();
     // « http » devient « ws », et « https » devient « wss ».
     let mut request = url.as_str().replacen("http", "ws", 1).into_client_request()?;

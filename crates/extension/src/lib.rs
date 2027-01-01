@@ -10,7 +10,10 @@ mod catalog;
 mod clock;
 mod convert;
 mod esphome;
+mod form;
 mod kept;
+mod linking;
+mod live;
 mod manifest;
 mod matter;
 mod mqtt;
@@ -20,6 +23,7 @@ mod provider;
 mod runtime;
 mod screens;
 mod signature;
+mod sockets;
 mod stream;
 mod supervisor;
 mod tunnel;
@@ -37,6 +41,8 @@ pub use esphome::{
     MAX_BOARDS, esphome_found, esphome_identity,
 };
 pub use kept::{Kept, compile};
+pub use linking::{LinkStep, LinkSteps, Linker};
+pub use live::{Call, Candidate, IceServer, Signal, WatchError};
 pub use manifest::{Devices, ExtensionId, Grant, InvalidManifest, Local, Manifest, Permissions, Screen, ScreenIcon};
 pub use matter::MatterServer;
 pub use mqtt::{Broker, Filter, InvalidFilter};
@@ -49,5 +55,5 @@ pub use runtime::{
 };
 pub use screens::{Page, Settings};
 pub use signature::{Author, SigningKey};
-pub use supervisor::{Exposer, Extension, Health, Setup, Visitor};
+pub use supervisor::{Exposer, Extension, Health, Setup, Visitor, Watcher};
 pub use tunnel::{Exposure, ExposureError, Hostname, InvalidHostname, Route, TunnelSecret};

@@ -1,0 +1,28 @@
+[package]
+name = "genkano-tuya"
+description = "Suit et commande les appareils d'un compte Smart Life ou Tuya Smart"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+aes-gcm.workspace = true
+base64.workspace = true
+getrandom.workspace = true
+hmac.workspace = true
+md-5.workspace = true
+sha2.workspace = true
+genkano-link.workspace = true
+genkano-model.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[features]
+# Accepte un service simulé sur cette machine. Seul un essai la demande.
+simulated = []
+
+[lints]
+workspace = true

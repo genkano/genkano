@@ -100,6 +100,8 @@ export interface Device {
 	thermostat?: Thermostat;
 	/** Ce que ses boutons peuvent annoncer, par exemple `single`. */
 	actions?: string[];
+	/** Se regarde en direct. Ajouté par `live.ts`, d'après la liste des caméras. */
+	camera?: boolean;
 }
 
 export interface Snapshot {
@@ -231,6 +233,13 @@ export interface LastAction {
 	action: string;
 }
 
+/** Messages de `/api/v1/devices/{id}/live`, écrits par `crates/server/src/cameras.rs`. */
+export type CameraMessage =
+	| { type: 'ready'; ice_servers: RTCIceServer[] }
+	| { type: 'answer'; sdp: string }
+	| { type: 'candidate'; candidate: RTCIceCandidateInit }
+	| { type: 'failed'; reason: string };
+
 /** Messages de `/api/v1/live`, écrits par `crates/server`. */
 export type ServerMessage =
 	| ({
@@ -240,6 +249,8 @@ export type ServerMessage =
 			offline: Source[];
 			revision: number;
 			unavailable: string[];
+			/** Les appareils à voir en direct. */
+			cameras: string[];
 			/** Le dernier appui sur les boutons de chaque appareil. */
 			actions: Record<string, LastAction>;
 			/** Absent si la maison n'utilise pas Zigbee. */
@@ -255,6 +266,8 @@ export type ServerMessage =
 			automated: boolean;
 	  } & Snapshot)
 	| { type: 'theme'; theme: Theme }
+	/** Toutes les caméras de la maison. */
+	| { type: 'cameras'; cameras: string[] }
 	/** Toutes les cartes des extensions. */
 	| { type: 'cards'; cards: ExtensionCard[] }
 	/** Tous les écrans des extensions en marche. */
@@ -300,10 +313,14 @@ export type Session =
 	{ status: 'open' | 'setup' | 'signed_out' } | { status: 'signed_in'; account: Account };
 
 /** Un téléphone à relier. Réponse de `/api/v1/second-factor`, écrite aussi dans `crates/server/src/api.rs`. */
-export interface Pairing {
+export interface Pairing extends Squares {
 	/** À recopier si le code QR ne se lit pas. */
 	secret: string;
-	/** Le côté du code QR, en cases. */
+}
+
+/** Le dessin d'un code QR. */
+export interface Squares {
+	/** Son côté, en cases. */
 	size: number;
 	/** Le tracé SVG des cases noires. */
 	path: string;
@@ -610,15 +627,37 @@ export interface ScreenPage {
 }
 
 /** Le compte en ligne qu'une extension demande. */
-export interface OnlineAccount {
+export type OnlineAccount = {
 	service: string;
-	/** La page où se connecter, puis celle où la personne arrive. */
-	authorize: string;
-	redirect: string;
 	/** Les seules adresses qui reçoivent l'accès au compte. */
 	api: string[];
 	/** Un serveur et ses sous-domaines, avec qui garder une connexion ouverte. */
 	stream?: string;
+} & (
+	| {
+			/** La page où se connecter, puis celle où la personne arrive. */
+			authorize: string;
+			redirect: string;
+			form?: undefined;
+			tuya?: undefined;
+	  }
+	| { form: AccountForm; tuya?: undefined }
+	/** Un code QR à balayer avec l'application Smart Life ou Tuya Smart. */
+	| { tuya: { client: string; schema: string }; form?: undefined }
+);
+
+/** Ce que la personne écrit pour relier un compte sans page de connexion. */
+export interface AccountForm {
+	fields: {
+		id: string;
+		label: string;
+		/** Il ne se montre pas pendant qu'il s'écrit. */
+		secret: boolean;
+	}[];
+	/** La page du service où trouver une clé. */
+	help?: string;
+	/** Où part ce que la personne écrit. */
+	login: { url: string };
 }
 
 /** `expired` : le service n'accepte plus ce compte. */
@@ -664,6 +703,8 @@ export interface Permissions {
 	account?: OnlineAccount;
 	/** Ouvrir la maison à Internet, derrière un second facteur. */
 	tunnel: boolean;
+	/** Les serveurs où ses caméras rencontrent un navigateur. Absent sans caméra. */
+	live?: string[];
 	/** Apporter ses propres appareils à la maison. */
 	provide: boolean;
 }
