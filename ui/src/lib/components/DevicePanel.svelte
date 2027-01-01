@@ -6,10 +6,12 @@
 	import { describe, MODES } from '#lib/format.ts';
 	import { colorOf, heatingModeOf, isOn, numberOf, switchOf } from '#lib/live.ts';
 	import type { Capability, Device } from '#lib/model.ts';
+	import { tabsOf } from '#lib/room.ts';
 	import { Setting } from '#lib/setting.svelte.ts';
 	import Button from './Button.svelte';
 	import Camera from './Camera.svelte';
 	import Choice from './Choice.svelte';
+	import ControlsDialog from './ControlsDialog.svelte';
 	import DeviceControl from './DeviceControl.svelte';
 	import Slider from './Slider.svelte';
 	import Stepper from './Stepper.svelte';
@@ -30,6 +32,7 @@
 	const jammed = $derived(switchOf(live, device.id, 'lock_jammed') === true);
 	const mode = $derived(heatingModeOf(live, device.id));
 	const thermostat = $derived(device.thermostat ?? { min: 50, max: 350, step: 5, modes: [] });
+	const { direct, tabs } = $derived(tabsOf(device.controls));
 	/** Déverrouiller une porte demande une confirmation. */
 	let unlocking = $state(false);
 	const has = (capability: Capability) => device.capabilities.includes(capability);
@@ -223,9 +226,10 @@
 		</p>
 	{/if}
 
-	{#each device.controls ?? [] as control (control.id)}
+	{#each direct as control (control.id)}
 		<DeviceControl {device} {control} {connection} {disabled} />
 	{/each}
+	{#if tabs.length > 0}<ControlsDialog {device} {connection} {disabled} />{/if}
 
 	<div class="actions">
 		{#if has('power')}

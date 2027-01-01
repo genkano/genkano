@@ -125,6 +125,7 @@ async fn start(runtime: &Runtime, program: &Program, house: &Arc<Rooms>) -> Exte
         matter: None,
         esphome: None,
         peers: None,
+        bluetooth: None,
         account: None,
         rules: None,
         prefix: String::new(),

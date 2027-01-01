@@ -73,7 +73,7 @@ GENKANO="$PWD/target/debug/genkano" cargo test --manifest-path ../extensions/Car
 | `crates/automation` | Moteur d'automatisations, sans horloge ni réseau : déclencheurs, conditions, actions, délais, modes, horaires, soleil et scènes. L'extension `extensions/automation` le relie à la maison |
 | `crates/cloudflare` | La préparation d'un tunnel chez Cloudflare, étape par étape : domaine, tunnel, nom. L'extension `extensions/cloudflare` le relie à la maison ; `crates/server/src/tunnel.rs` lance ensuite `cloudflared` |
 | `crates/esphome` | Ce que disent les appareils ESPHome : leurs messages, ce qu'ils contiennent, leurs commandes, et ce que leurs écrans demandent à la maison. L'extension `extensions/esphome` le relie à la maison |
-| `crates/extension` | Extensions WebAssembly : interface (`wit/extension.wit`), permissions, isolation et relance, connexions MQTT, Matter, ESPHome et aux appareils du réseau (`peers.rs`), comptes en ligne (`account.rs`, `linking.rs`, `stream.rs`), octets vers Internet (`sockets.rs`), appareils qu'elles apportent |
+| `crates/extension` | Extensions WebAssembly : interface (`wit/extension.wit`), permissions, isolation et relance, connexions MQTT, Matter, ESPHome, aux appareils du réseau (`peers.rs`) et aux appareils Bluetooth par les relais ESPHome (`bluetooth.rs`), comptes en ligne (`account.rs`, `linking.rs`, `stream.rs`), octets vers Internet (`sockets.rs`), appareils qu'elles apportent |
 | `crates/link` | Ce que partagent les extensions qui relient des appareils : changements, appareils physiques, santé, suivi des commandes, et `Controller`, pour un appareil joint sur le réseau |
 | `crates/matter` | Ce que dit matterjs-server : appareils, ponts, valeurs, commandes, ajout et retrait. L'extension `extensions/matter` le relie à la maison |
 | `crates/model` | Plan, pièces, appareils, capacités, états, commandes et événements |
@@ -168,7 +168,7 @@ GitHub vérifie à chaque envoi que le programme réel reste sous ces limites, a
 | De l'appui à l'envoi de la commande, p95 | 20 ms | 5 ms | 0,3 à 0,7 ms |
 | De l'appui à la confirmation affichée, p95 | aucun | 10 ms | 0,6 à 1,4 ms |
 
-La mémoire propre est celle que le système ne peut pas reprendre. Le reste est surtout une copie du programme, que certains noyaux chargent en entier. L'extension Zigbee est comprise, les autres s'ajoutent. La version de développement, non optimisée, a une limite de 80 Mo.
+La mémoire propre est celle que le système ne peut pas reprendre. Le reste est surtout une copie du programme, que certains noyaux chargent en entier. L'extension Zigbee est comprise, les autres s'ajoutent. La version de développement, non optimisée, a une limite de 80 Mo, dont 24 de mémoire propre.
 
 Vérifier un mot de passe prend 46 Mo de plus pendant un court instant.
 

@@ -117,11 +117,17 @@ export type Reading = boolean | number | string;
 export type Control = {
 	id: string;
 	name: string;
+	/** L'onglet où le montrer. Sans lui, il reste avec les commandes de l'appareil. */
+	group?: string;
 	/** Ce qui va se passer, à accepter avant. */
 	confirm?: string;
 	value: Reading | null;
 } & (
 	| { kind: 'switch' | 'button' | 'text' }
+	/** Un texte à écrire, d'au plus `longest` caractères. */
+	| { kind: 'entry'; longest: number }
+	/** Un élément d'une liste, décrit par sa valeur, et ce qu'on peut en faire. */
+	| { kind: 'actions'; options: { value: string; label: string; confirm?: string }[] }
 	| { kind: 'choice'; options: { value: string; label: string }[] }
 	| {
 			kind: 'number';
@@ -235,6 +241,8 @@ export interface LinkedNetwork {
 	name: string;
 	/** Ces appareils demandent un accord sur leur écran, au lieu d'un code. */
 	consent: boolean;
+	/** Ces appareils se joignent par Bluetooth : leur adresse n'est pas celle d'un réseau. */
+	bluetooth?: boolean;
 	nodes: Node[];
 }
 
@@ -765,6 +773,8 @@ export interface Permissions {
 		/** Le port que l'appareil annonce, où l'extension chiffre elle-même. */
 		announced?: boolean;
 	} | null;
+	/** Relier des appareils Bluetooth par les relais ESPHome, selon leurs fabricants. */
+	bluetooth?: { makers: number[] } | null;
 	/** Agir avec un compte en ligne, dont Genkano garde l'accès. */
 	account?: OnlineAccount;
 	/** Ouvrir la maison à Internet, derrière un second facteur. */

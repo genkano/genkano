@@ -4,6 +4,7 @@
 //! les messages : ce que l'appareil sait faire, ses valeurs, et ce qu'un écran
 //! prévu pour Home Assistant demande à la maison ([`calls`]).
 
+pub mod bluetooth;
 mod calls;
 mod controller;
 mod entity;

@@ -12,6 +12,8 @@ const MAX_NAME: usize = 60;
 const MAX_TEXT: usize = 200;
 const MAX_UNIT: usize = 12;
 const MAX_CHOICES: usize = 50;
+/// Au-delà, les gestes d'une ligne ne tiennent plus sur un téléphone.
+const MAX_ACTIONS: usize = 4;
 const MAX_DECIMALS: u8 = 3;
 /// Au-delà, un nombre ne se règle plus avec une barre.
 const MAX_STEPS: i64 = 10_000;
@@ -48,6 +50,16 @@ pub enum Shape {
     Button,
     /// Une information, sans rien à changer.
     Text,
+    /// Un texte à écrire, comme un nom.
+    Entry {
+        /// Le nombre de caractères permis.
+        longest: u16,
+    },
+    /// Un élément d'une liste et ce qu'on peut en faire. Sa valeur le décrit.
+    Actions {
+        /// Dans l'ordre où les montrer.
+        options: Vec<Choice>,
+    },
 }
 
 /// Un des choix possibles.
@@ -57,6 +69,23 @@ pub struct Choice {
     pub value: String,
     /// Ce que la personne lit.
     pub label: String,
+    /// Ce qui va se passer, à accepter avant. Seulement pour un geste.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub confirm: Option<String>,
+}
+
+impl Choice {
+    fn is_valid(&self) -> bool {
+        is_text(&self.value, MAX_ID)
+            && is_text(&self.label, MAX_NAME)
+            && self.confirm.as_ref().is_none_or(|text| is_text(text, MAX_TEXT))
+    }
+}
+
+/// Des choix tous différents, et bien écrits.
+fn are_choices(options: &[Choice], most: usize) -> bool {
+    let values: BTreeSet<_> = options.iter().map(|option| &option.value).collect();
+    (1..=most).contains(&options.len()) && values.len() == options.len() && options.iter().all(Choice::is_valid)
 }
 
 /// Les nombres possibles.
@@ -79,12 +108,10 @@ impl Shape {
         match self {
             Self::Switch | Self::Button | Self::Text => true,
             Self::Choice { options } => {
-                let values: BTreeSet<_> = options.iter().map(|option| &option.value).collect();
-                let written = |option: &Choice| is_text(&option.value, MAX_ID) && is_text(&option.label, MAX_NAME);
-                (1..=MAX_CHOICES).contains(&options.len())
-                    && values.len() == options.len()
-                    && options.iter().all(written)
+                are_choices(options, MAX_CHOICES) && options.iter().all(|option| option.confirm.is_none())
             }
+            Self::Actions { options } => are_choices(options, MAX_ACTIONS),
+            Self::Entry { longest } => (1..=MAX_TEXT).contains(&usize::from(*longest)),
             Self::Number(Range { min, max, step, decimals, unit }) => {
                 let span = i64::from(*max) - i64::from(*min);
                 let step = i64::from(*step);
@@ -104,7 +131,10 @@ impl Shape {
             (Self::Switch, Reading::On(_)) => true,
             (Self::Choice { options }, Reading::Text(chosen)) => options.iter().any(|option| option.value == *chosen),
             (Self::Number(Range { min, max, .. }), Reading::Number(number)) => (min..=max).contains(&number),
-            (Self::Text, Reading::Text(text)) => text.len() <= MAX_TEXT,
+            (Self::Text | Self::Actions { .. }, Reading::Text(text)) => text.chars().count() <= MAX_TEXT,
+            (Self::Entry { longest }, Reading::Text(text)) => {
+                text.chars().count() <= usize::from(*longest) && !text.contains(char::is_control)
+            }
             _ => false,
         }
     }
@@ -114,6 +144,9 @@ impl Shape {
         match (self, value) {
             (Self::Button, None) => true,
             (Self::Text | Self::Button, _) | (_, None) => false,
+            (Self::Actions { options }, Some(Reading::Text(chosen))) => {
+                options.iter().any(|option| option.value == *chosen)
+            }
             (Self::Number(Range { min, step, .. }), Some(Reading::Number(number))) => {
                 self.reads(&Reading::Number(*number)) && (i64::from(*number) - i64::from(*min)) % i64::from(*step) == 0
             }
@@ -127,6 +160,9 @@ impl Shape {
 pub struct Control {
     id: String,
     name: String,
+    /// L'onglet où le montrer. Sans lui, il reste avec les commandes de l'appareil.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    group: Option<String>,
     #[serde(flatten)]
     shape: Shape,
     /// Ce qui va se passer, à accepter avant.
@@ -158,7 +194,16 @@ impl Control {
             && is_text(&name, MAX_NAME)
             && confirm.as_ref().is_none_or(|text| is_text(text, MAX_TEXT));
         if written && shape.is_valid() {
-            Ok(Self { id, name, shape, confirm, value: None })
+            Ok(Self { id, name, group: None, shape, confirm, value: None })
+        } else {
+            Err(InvalidControl)
+        }
+    }
+
+    /// Range le réglage dans un onglet.
+    pub fn grouped(self, group: Option<String>) -> Result<Self, InvalidControl> {
+        if group.as_ref().is_none_or(|group| is_text(group, MAX_NAME)) {
+            Ok(Self { group, ..self })
         } else {
             Err(InvalidControl)
         }
@@ -315,8 +360,11 @@ mod tests {
     }
 
     fn choice(values: &[&str]) -> Shape {
-        let option = |value: &&str| Choice { value: (*value).into(), label: "Nom".into() };
-        Shape::Choice { options: values.iter().map(option).collect() }
+        Shape::Choice { options: values.iter().map(|value| option(value, None)).collect() }
+    }
+
+    fn option(value: &str, confirm: Option<&str>) -> Choice {
+        Choice { value: value.into(), label: "Nom".into(), confirm: confirm.map(Into::into) }
     }
 
     fn text(value: &str) -> Reading {
@@ -380,6 +428,34 @@ mod tests {
         let mut narrower = control(range(0, 30, 10)).unwrap();
         narrower.inherit(&number);
         assert_eq!(narrower.value, None);
+    }
+
+    #[test]
+    fn an_item_has_its_own_gestures_and_a_name_is_short() {
+        let item = |options: Vec<Choice>| Shape::Actions { options };
+        let gestures = || vec![option("start", None), option("remove", Some("La recette sera effacée."))];
+        let mut row = control(item(gestures())).unwrap().grouped(Some("Recettes".into())).unwrap();
+        assert!(row.report(Some(text("Un Flat White, puis un ristretto"))));
+        assert!(row.shape.takes(Some(&text("remove"))));
+        assert!(!row.shape.takes(Some(&text("Un Flat White, puis un ristretto"))));
+        assert!(!row.shape.takes(None));
+        let wanted = json!({
+            "id": "a", "name": "Puissance", "group": "Recettes", "kind": "actions",
+            "options": [
+                {"value": "start", "label": "Nom"},
+                {"value": "remove", "label": "Nom", "confirm": "La recette sera effacée."}
+            ],
+            "value": "Un Flat White, puis un ristretto"
+        });
+        assert_eq!(serde_json::to_value(row).unwrap(), wanted);
+        assert!(control(Shape::Choice { options: gestures() }).is_err());
+        assert!(control(item((0..5).map(|n| option(&n.to_string(), None)).collect())).is_err());
+        assert!(control(Shape::Button).unwrap().grouped(Some(" ".into())).is_err());
+
+        let name = Shape::Entry { longest: 5 };
+        assert!(name.takes(Some(&text("Zoé é"))) && name.takes(Some(&text(""))));
+        assert!(!name.takes(Some(&text("Camille"))) && !name.takes(Some(&text("a\n"))) && !name.takes(None));
+        assert!(control(Shape::Entry { longest: 0 }).is_err());
     }
 
     #[test]

@@ -1,0 +1,42 @@
+# Un relais Bluetooth pour Genkano, sur un ESP32-S3 ordinaire.
+#
+# 1. Écrire le réseau Wi-Fi, son mot de passe et une clé ci-dessous. Une clé se fait avec
+#    `openssl rand -base64 32`.
+# 2. Brancher la carte en USB, puis : pip install esphome && esphome run relais-bluetooth.yaml
+# 3. La poser à quelques mètres de l'appareil, et l'ajouter dans « Appareils » avec sa clé.
+substitutions:
+  wifi: "NOM DU WI-FI"
+  wifi_password: "MOT DE PASSE"
+  # Celle-ci est publique : la remplacer.
+  key: "cmVtcGxhY2UtbW9pLXBhci11bmUtdnJhaWUtY2xlISE="
+
+esphome:
+  name: relais-bluetooth
+  friendly_name: Relais Bluetooth
+
+esp32:
+  board: esp32-s3-devkitc-1
+  # La plus petite mémoire des cartes S3 : ce programme démarre ainsi sur toutes.
+  flash_size: 4MB
+  framework:
+    type: esp-idf
+
+wifi:
+  ssid: ${wifi}
+  password: ${wifi_password}
+
+logger:
+
+api:
+  encryption:
+    key: ${key}
+
+# Les mises à jour suivantes passent par le Wi-Fi.
+ota:
+  - platform: esphome
+
+esp32_ble_tracker:
+
+bluetooth_proxy:
+  # Sans elle, le relais entend les appareils sans pouvoir les joindre.
+  active: true

@@ -664,6 +664,7 @@ export const en = {
 	'Étage à dessiner': 'Floor to draw',
 	'Ajouter un étage': 'Add a floor',
 	Réglages: 'Settings',
+	'Tous les réglages': 'All settings',
 	'À dessiner': 'To draw',
 	Pièces: 'Rooms',
 	'Nom de la pièce': 'Room name',
@@ -1225,6 +1226,9 @@ export const en = {
 	'régler le volume': 'set the volume',
 	'Ouvrir à Internet': 'Open to the Internet',
 	'la maison, sous le nom de domaine que tu choisis': 'the home, under the domain name you choose',
+	'Joindre par Bluetooth': 'Reach by Bluetooth',
+	'les appareils Bluetooth que tu ajoutes, et eux seuls':
+		'the Bluetooth devices you add, and only those',
 	'Joindre dans la maison': 'Reach in the home',
 	'les appareils « {service} » que tu ajoutes, et eux seuls':
 		'the “{service}” devices you add, and only those',
@@ -1256,6 +1260,11 @@ export const en = {
 	'Ajoute un appareil {name}': 'Add a {name} device',
 	'Il doit être allumé et sur le réseau de la maison.':
 		'It must be on and connected to the home network.',
+	'Il doit être allumé, près d’un relais Bluetooth ESPHome, et libre : ferme son application sur les téléphones.':
+		'It must be on, near an ESPHome Bluetooth relay, and free: close its app on phones.',
+	'Chercher par Bluetooth': 'Search by Bluetooth',
+	'Par exemple c0:ff:ee:00:11:22': 'For example c0:ff:ee:00:11:22',
+	'Par exemple Machine à café': 'For example Coffee machine',
 	'Par exemple 192.168.1.40 ou salon.local': 'For example 192.168.1.40 or living-room.local',
 	'Nom dans la maison': 'Name in the home',
 	'Par exemple Télé du salon': 'For example Living room TV',

@@ -12,6 +12,7 @@ use wasmtime::component::{Component, HasSelf, InstancePre, Linker, ResourceTable
 use wasmtime::{Engine, Store, StoreLimits, StoreLimitsBuilder, UpdateDeadline};
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
+use crate::bluetooth::{Connection as BluetoothConnection, MAX_VALUE, Unsent};
 use crate::catalog::{INTERFACE, fingerprint, knows};
 use crate::esphome::{Connection as EsphomeConnection, MAX_SENT};
 use crate::kept::{self, Kept};
@@ -31,8 +32,8 @@ use crate::stream::Streams;
 use crate::tunnel::{Exposing, Exposings};
 use crate::{Account, Address, Card, CardId, Grant, LinkedAccount, Manifest};
 use bindings::genkano::extension::{
-    account, automation, cards, clock, controls, esphome, history, home, host, live, matter, mqtt, network, peers,
-    provider, screens, sockets as socket, tunnel, types,
+    account, automation, bluetooth, cards, clock, controls, esphome, history, home, host, live, matter, mqtt, network,
+    peers, provider, screens, sockets as socket, tunnel, types,
 };
 
 pub(crate) mod bindings {
@@ -453,9 +454,11 @@ impl Instance {
     pub(crate) async fn heard(&mut self) -> Option<types::Event> {
         let Guest { waiting, streams, sockets, connections, .. } = self.store.data_mut();
         let peers = async {
-            match &mut connections.peers {
-                Some(peers) => peers.next().await,
-                None => std::future::pending().await,
+            // Une fiche demande un seul des deux.
+            match (&mut connections.peers, &mut connections.bluetooth) {
+                (Some(peers), _) => peers.next().await,
+                (None, Some(peers)) => peers.next().await,
+                (None, None) => std::future::pending().await,
             }
         };
         tokio::select! {
@@ -581,6 +584,7 @@ pub(crate) struct Connections {
     pub(crate) matter: Option<MatterConnection>,
     pub(crate) esphome: Option<EsphomeConnection>,
     pub(crate) peers: Option<PeersConnection>,
+    pub(crate) bluetooth: Option<BluetoothConnection>,
     pub(crate) account: Option<LinkedAccount>,
     pub(crate) rules: Option<Arc<dyn Rules>>,
 }
@@ -958,6 +962,48 @@ impl peers::Host for Guest {
 
     fn identity(&mut self) -> Vec<u8> {
         self.connections.peers.as_ref().map(PeersConnection::certificate).unwrap_or_default()
+    }
+}
+
+impl From<Unsent> for bluetooth::Refusal {
+    fn from(unsent: Unsent) -> Self {
+        match unsent {
+            Unsent::Unknown => Self::Unknown,
+            Unsent::Offline => Self::Offline,
+            Unsent::Busy => Self::Busy,
+        }
+    }
+}
+
+impl Guest {
+    /// Les appareils Bluetooth, si ce n'est pas trop souvent.
+    fn bluetooth(&mut self) -> Result<&mut BluetoothConnection, bluetooth::Refusal> {
+        let devices = self.connections.bluetooth.as_mut().ok_or(bluetooth::Refusal::NotAllowed)?;
+        if self.published.spend() { Ok(devices) } else { Err(bluetooth::Refusal::TooMany) }
+    }
+}
+
+impl bluetooth::Host for Guest {
+    fn open(&mut self, peer: String) -> Result<(), bluetooth::Refusal> {
+        let nearby = self.grant.permissions.bluetooth().cloned().ok_or(bluetooth::Refusal::NotAllowed)?;
+        Ok(self.bluetooth()?.open(peer, &nearby)?)
+    }
+
+    fn close(&mut self, peer: String) {
+        if let Some(devices) = &mut self.connections.bluetooth {
+            devices.close(&peer);
+        }
+    }
+
+    fn read(&mut self, peer: String, characteristic: String) -> Result<(), bluetooth::Refusal> {
+        Ok(self.bluetooth()?.read(&peer, characteristic)?)
+    }
+
+    fn write(&mut self, peer: String, characteristic: String, data: Vec<u8>) -> Result<(), bluetooth::Refusal> {
+        if data.len() > MAX_VALUE {
+            return Err(bluetooth::Refusal::TooMany);
+        }
+        Ok(self.bluetooth()?.write(&peer, characteristic, data)?)
     }
 }
 

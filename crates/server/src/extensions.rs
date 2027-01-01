@@ -3,12 +3,12 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
 use genkano_extension::{
-    Account, Author, Broker, Card, CardId, Courier, Devices, EsphomeBoards, Exposer, Extension, ExtensionId, Failure,
-    Gathered, Grant, Health, HistoryError, House, Kept, LinkedAccount, Linker, LoadError, Local, Manifest,
+    Account, Author, Bluetooth, Broker, Card, CardId, Courier, Devices, EsphomeBoards, Exposer, Extension, ExtensionId,
+    Failure, Gathered, Grant, Health, HistoryError, House, Kept, LinkedAccount, Linker, LoadError, Manifest,
     MatterServer, Measure, Offer, Permissions, Program, Refusal, Rules, Runtime, Screen, SeenDevice, SeenRoom, Setup,
     Shelves, Translations, Used, Version, Visitor, Watcher,
 };
@@ -23,7 +23,7 @@ use crate::automations::Seat;
 use crate::history::recorded;
 use crate::hub::{Source, World};
 use crate::online::{AccountState, Accounts};
-use crate::peers::Lists;
+use crate::peers::{Acquainted, Kinship, Lists};
 use crate::store::{Store, StoreError};
 
 const MAX_EXTENSIONS: usize = 30;
@@ -265,7 +265,8 @@ pub(crate) struct Extensions {
     site: Site,
     /// Les appareils ESPHome, et où les joindre.
     pub(crate) boards: watch::Sender<EsphomeBoards>,
-    /// Les appareils du réseau confiés à chaque extension.
+    air: OnceLock<Bluetooth>,
+    /// Les appareils confiés à chaque extension.
     pub(crate) peers: Lists,
     /// Les comptes en ligne de chaque extension.
     pub(crate) accounts: Accounts,
@@ -322,11 +323,16 @@ impl Extensions {
         installed.running.as_ref()?.watcher()
     }
 
-    /// Les appareils du réseau qu'une extension en marche sait relier.
-    pub(crate) fn local(&self, id: &ExtensionId) -> Option<Local> {
+    /// Les appareils qu'une extension en marche sait relier.
+    pub(crate) fn kinship(&self, id: &ExtensionId) -> Option<Kinship> {
         let all = self.all();
         let installed = all.get(id).filter(|installed| installed.running.is_some())?;
-        installed.program.manifest().permissions().local().cloned()
+        Kinship::of(installed.program.manifest().permissions())
+    }
+
+    /// Les relais Bluetooth de la maison, suivis à partir de la première demande.
+    pub(crate) fn air(&self) -> &Bluetooth {
+        self.air.get_or_init(|| Bluetooth::new(self.boards.subscribe()))
     }
 
     /// Le compte en ligne que demande une extension en marche.
@@ -719,20 +725,23 @@ impl Hub {
         let accepted = granted.as_ref().filter(|granted| manifest.permissions().within(&granted.permissions));
         // Le choix de la personne reste écrit, pour le jour où une version convient.
         let starts = *enabled && program.is_compatible();
-        let links = starts && accepted.is_some() && manifest.permissions().local().is_some();
-        let peers = if links { self.acquaint(manifest).await? } else { None };
+        let links = Kinship::of(manifest.permissions()).filter(|_| starts && accepted.is_some());
+        let acquainted = match &links {
+            Some(kinship) => self.acquaint(&id, kinship).await?,
+            None => None,
+        };
         let account = self.linked(manifest).await?;
         // L'ancienne s'arrête avant que la nouvelle démarre.
         self.stop(&id);
         let provides = |grant: &Grant| grant.permissions.provide() && program.manifest().permissions().provide();
         self.supplied(&source, starts && granted.as_ref().is_some_and(provides));
-        self.link(
-            &id,
-            peers.as_ref().and_then(|_| {
-                let consent = manifest.permissions().local()?.consent();
-                Some((manifest.name().to_owned(), consent))
-            }),
-        );
+        let way = links.filter(|_| acquainted.is_some()).map(|kinship| kinship.way());
+        self.link(&id, way.map(|way| (manifest.name().to_owned(), way)));
+        let (peers, bluetooth) = match acquainted {
+            Some(Acquainted::Local(peers)) => (Some(peers), None),
+            Some(Acquainted::Bluetooth(devices)) => (None, Some(devices)),
+            None => (None, None),
+        };
         let mut all = self.extensions.all();
         // Un ancien programme qui finit son dernier geste garde ses propres cartes, que personne ne montre.
         let cards = Shelf::default();
@@ -755,6 +764,7 @@ impl Hub {
                 matter: matter.clone(),
                 esphome: Some(self.extensions.boards.subscribe()),
                 peers,
+                bluetooth,
                 account: account.clone(),
                 rules: Some(rules),
                 prefix,
@@ -1437,7 +1447,7 @@ mod tests {
 
         // Une version du magasin illisible, après un retour en arrière, laisse celle livrée.
         let mut broken = next(&read("energy"));
-        let at = broken.windows(6).position(|part| part == b"0.12.0").unwrap();
+        let at = broken.windows(6).position(|part| part == b"0.13.0").unwrap();
         broken[at..at + 6].copy_from_slice(b"0.10.0");
         store.save_extension(&named("energy"), broken).await.unwrap();
         drop(hub);

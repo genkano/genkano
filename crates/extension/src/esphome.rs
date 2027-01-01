@@ -29,8 +29,8 @@ pub const ESPHOME_PORT: u16 = 6053;
 /// Les appareils ESPHome d'une maison.
 pub const MAX_BOARDS: usize = 200;
 
-const FIRST_RETRY: Duration = Duration::from_secs(1);
-const LONGEST_RETRY: Duration = Duration::from_secs(30);
+pub(crate) const FIRST_RETRY: Duration = Duration::from_secs(1);
+pub(crate) const LONGEST_RETRY: Duration = Duration::from_secs(30);
 const RESOLVE: Duration = Duration::from_secs(3);
 const CONNECT: Duration = Duration::from_secs(5);
 /// Un ESP32 chargé met parfois plusieurs secondes à calculer ses clés.
@@ -235,7 +235,7 @@ pub(crate) async fn resolved(host: &str, port: u16) -> Vec<SocketAddr> {
 }
 
 /// Une connexion qui découpe, et déchiffre s'il le faut, les messages.
-struct Channel {
+pub(crate) struct Channel {
     stream: TcpStream,
     received: Vec<u8>,
     cipher: Option<Box<TransportState>>,
@@ -293,7 +293,7 @@ impl Channel {
         }
     }
 
-    async fn send(&mut self, (kind, payload): Message) -> Result<(), EsphomeError> {
+    pub(crate) async fn send(&mut self, (kind, payload): Message) -> Result<(), EsphomeError> {
         let Some(cipher) = &mut self.cipher else {
             let mut frame = vec![PLAIN];
             put_varint(&mut frame, payload.len() as u64);
@@ -389,7 +389,7 @@ fn framed(content: &[u8]) -> Vec<u8> {
 }
 
 /// Joint l'appareil et apprend qui il est.
-async fn greeted(board: &EsphomeBoard) -> Result<(Channel, EsphomeIdentity), EsphomeError> {
+pub(crate) async fn greeted(board: &EsphomeBoard) -> Result<(Channel, EsphomeIdentity), EsphomeError> {
     let greeting = async {
         let mut channel = Channel::open(board).await?;
         for message in [session::hello(), session::login(), session::who_are_you()] {
@@ -536,7 +536,10 @@ async fn listen(
                 if !tell(&events, &address, true).await {
                     return;
                 }
-                let reason = exchange(channel, &address, &events, &mut outgoing).await;
+                let named = |(kind, payload): Message| {
+                    types::Event::EsphomeMessage(types::EsphomeMessage { board: address.clone(), kind, payload })
+                };
+                let reason = exchange(channel, &events, named, &mut outgoing).await;
                 if !tell(&events, &address, false).await {
                     return;
                 }
@@ -556,10 +559,10 @@ async fn listen(
 
 /// Échange des messages jusqu'à la coupure, et rend sa raison. Une extension
 /// lente ralentit la lecture au lieu de perdre un message.
-async fn exchange(
+pub(crate) async fn exchange<E: Send>(
     mut channel: Channel,
-    address: &str,
-    events: &mpsc::Sender<types::Event>,
+    events: &mpsc::Sender<E>,
+    named: impl Fn(Message) -> E + Send,
     outgoing: &mut mpsc::Receiver<Message>,
 ) -> EsphomeError {
     let mut ping = interval(PING);
@@ -575,8 +578,7 @@ async fn exchange(
                 };
                 let reply = match session::upkeep(kind) {
                     Upkeep::Pass => {
-                        let message = types::EsphomeMessage { board: address.to_owned(), kind, payload };
-                        if events.send(types::Event::EsphomeMessage(message)).await.is_err() {
+                        if events.send(named((kind, payload))).await.is_err() {
                             return EsphomeError::Closed;
                         }
                         None

@@ -7,6 +7,7 @@
 	import { Setting } from '#lib/setting.svelte.ts';
 	import Button from './Button.svelte';
 	import Choice from './Choice.svelte';
+	import Field from './Field.svelte';
 	import Picker from './Picker.svelte';
 	import Slider from './Slider.svelte';
 	import Switch from './Switch.svelte';
@@ -28,10 +29,14 @@
 	const label = $derived(`${name}, ${device.name}`);
 
 	/** La demande qui attend l'accord de la personne. */
-	let asked = $state.raw<{ value?: Reading }>();
+	let asked = $state.raw<{ value?: Reading; confirm: string }>();
+	/** Le texte en train d'être écrit, avant que l'appareil le reprenne. */
+	let typed = $state<string>();
 
-	function change(value?: Reading) {
-		if (control.confirm) asked = { value };
+	const text = $derived(typeof control.value === 'string' ? control.value : '');
+
+	function change(value?: Reading, confirm = control.confirm) {
+		if (confirm) asked = { value, confirm };
 		else connection.adjust(device.id, control.id, value);
 	}
 
@@ -39,6 +44,12 @@
 		connection.adjust(device.id, control.id, asked?.value);
 		asked = undefined;
 	}
+
+	// L'appareil a le dernier mot sur ce qui est écrit.
+	$effect(() => {
+		void control.value;
+		typed = undefined;
+	});
 
 	const number = new Setting({
 		reported: () =>
@@ -100,6 +111,36 @@
 		<Button variant="outlined" aria-label={label} {disabled} onclick={() => change()}>
 			{name}
 		</Button>
+	{:else if control.kind === 'entry'}
+		<Field
+			label={name}
+			aria-label={label}
+			autocomplete="off"
+			maxlength={control.longest}
+			required={false}
+			{disabled}
+			onchange={() => change(typed)}
+			bind:value={() => typed ?? text, (value) => (typed = value)}
+		/>
+	{:else if control.kind === 'actions'}
+		<div class="item">
+			<p>
+				<span>{name}</span>
+				{#if text}<small>{said(text)}</small>{/if}
+			</p>
+			<div class="gestures">
+				{#each control.options as option (option.value)}
+					<Button
+						variant="outlined"
+						aria-label={`${said(option.label)}, ${label}`}
+						{disabled}
+						onclick={() => change(option.value, option.confirm ?? control.confirm)}
+					>
+						{said(option.label)}
+					</Button>
+				{/each}
+			</div>
+		</div>
 	{:else}
 		<p class="line">
 			<span>{name}</span>
@@ -107,8 +148,8 @@
 		</p>
 	{/if}
 
-	{#if asked && control.confirm}
-		<p role="status">{said(control.confirm)}</p>
+	{#if asked}
+		<p role="status">{said(asked.confirm)}</p>
 		<div class="answers">
 			<Button
 				variant="outlined"
@@ -120,7 +161,7 @@
 			<Button
 				variant="light"
 				aria-label={`${t('Confirmer')}, ${label}`}
-				confirm={`${label}. ${said(control.confirm)}`}
+				confirm={`${label}. ${said(asked.confirm)}`}
 				{disabled}
 				onclick={accept}
 			>
@@ -149,6 +190,35 @@
 	.line span {
 		min-width: 0;
 		font-weight: var(--strong);
+	}
+
+	.item {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-2) var(--space-3);
+	}
+
+	.item p {
+		display: grid;
+		flex: 1 1 12rem;
+		gap: var(--space-1);
+		min-width: 0;
+	}
+
+	.item span {
+		font-weight: var(--strong);
+	}
+
+	small {
+		font-size: var(--text-s);
+	}
+
+	.gestures {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-2);
 	}
 
 	strong {

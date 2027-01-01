@@ -157,6 +157,13 @@ pub mod peers {
     pub use crate::bindings::genkano::extension::peers::{Refusal, close, identity, open, send, wake};
 }
 
+/// Les appareils Bluetooth de la maison, avec la permission `bluetooth`. Leur liste
+/// arrive dans [`Event::Peers`](crate::Event::Peers), et chaque réponse dans
+/// [`Event::BluetoothAnswered`](crate::Event::BluetoothAnswered).
+pub mod bluetooth {
+    pub use crate::bindings::genkano::extension::bluetooth::{Refusal, close, open, read, write};
+}
+
 /// L'accès depuis Internet, avec la permission `tunnel`. Chaque demande arrive
 /// dans [`Event::Exposing`](crate::Event::Exposing), et attend
 /// [`opened`](tunnel::opened) ou [`failed`](tunnel::failed).

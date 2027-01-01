@@ -68,6 +68,7 @@ Copier `window-heating`, l'ajouter aux `members` de `Cargo.toml`, puis changer t
 | `matter` | Avec `true`, elle peut parler au serveur Matter de la maison, donc à tous ses appareils |
 | `esphome` | Avec `true`, elle peut parler aux appareils ESPHome ajoutés par un administrateur |
 | `local` | Un genre d'appareils du réseau de la maison, ajoutés un par un par un administrateur : `{"service": "_googlecast._tcp", "ports": [8009]}`, 4 ports au plus. Avec `"identity": true`, l'extension leur montre toujours le même certificat. `"clear": [8001]` ajoute des ports sans chiffrement, `"maker": "Samsung"` ne garde que ce fabricant quand d'autres s'annoncent sous le même nom, `"wake": true` permet de réveiller un appareil, et `"consent": true` dit qu'il demande un accord sur son écran au lieu d'un code. `"announced": true` joint le port que l'appareil annonce, qui change à chaque démarrage : `ports` peut alors être vide. `"model": "AppleTV"` ne garde que les modèles qui commencent ainsi |
+| `bluetooth` | Les appareils Bluetooth de ces fabricants, 8 au plus, ajoutés un par un par un administrateur et joints par un relais ESPHome : `{"makers": [171]}`, avec les numéros attribués par le Bluetooth SIG. Ne va pas avec `local`, et demande `"needs": "0.13"` |
 | `account` | Un compte en ligne (OAuth 2.0 avec PKCE, ou un formulaire) qu'un administrateur relie : voir plus bas |
 | `live` | Les serveurs où ses caméras rencontrent un navigateur, joints par `network::connect`, comme `https://camera.example.com`, sous-domaines compris, 10 au plus. Demande aussi `provide` : voir plus bas |
 | `tunnel` | Avec `true`, elle prépare l'accès à la maison depuis Internet. Genkano ne confie cette tâche qu'à l'extension livrée `cloudflare` |
@@ -183,18 +184,20 @@ Avec la permission `provide`, une extension relie des appareils que Genkano ne c
 Un appareil a souvent des réglages que Genkano ne connaît pas, comme une puissance d'aspiration ou un programme. L'extension les décrit, Genkano les montre sur la fiche de l'appareil, sans nouvelle version :
 
 ```rust
-let choice = |value: &str, label: &str| Choice { value: value.into(), label: label.into() };
+let choice = |value: &str, label: &str| Choice { value: value.into(), label: label.into(), confirm: None };
 let suction = Control {
     id: "suction".into(),
     name: "Aspiration".into(),
     shape: Shape::Choice(vec![choice("quiet", "Douce"), choice("max", "Forte")]),
     confirm: None,
+    group: None,
 };
 controls::offer(&[Panel { device: "1".into(), controls: vec![suction] }])
 ```
 
-- `controls::offer` vient après `provider::offer`, et remplace tous les réglages. Un appareil en a 40 au plus.
-- `Shape` vaut `Switch`, `Choice` (50 choix au plus), `Number` (des bornes, un pas, des décimales et une unité), `Button`, ou `Text` pour une information.
+- `controls::offer` vient après `provider::offer`, et remplace tous les réglages. Un appareil en a 120 au plus.
+- `Shape` vaut `Switch`, `Choice` (50 choix au plus), `Number` (des bornes, un pas, des décimales et une unité), `Button`, ou `Text` pour une information. Depuis l'interface 0.13, aussi `Entry`, un texte à écrire, et `Actions`, un élément d'une liste avec 4 gestes au plus.
+- `group` range un réglage dans un onglet (0.13). Dès qu'il y en a un, la fiche de l'appareil garde les réglages sans onglet, et « Tous les réglages » ouvre les autres dans une fenêtre.
 - `confirm` dit ce qui va se passer. L'écrire pour tout ce qui ouvre, efface ou ne se défait pas : la personne doit alors l'accepter.
 - `controls::tell` annonce une valeur, même déjà connue.
 - `Event::Adjusted` apporte un changement. Répondre dans les 10 secondes par `controls::failed`, ou par `controls::sent` avec les valeurs qui le confirment. Elles peuvent différer de celle demandée, et l'attente peut durer 10 minutes. Sans valeur à attendre, le changement est confirmé aussitôt.
@@ -206,6 +209,8 @@ Avec la permission `mqtt`, l'extension parle au courtier de la maison sans en co
 Avec la permission `matter`, elle parle au serveur Matter en JSON, sans en connaître l'adresse. `Event::Matter(true)` annonce qu'il est joint, ses messages arrivent dans `Event::MatterMessage`, et `matter::send` lui en envoie. Un message reçu fait 8 Mo au plus : lire celui d'une grande maison appareil par appareil, comme `crates/matter`, pour tenir dans les 32 Mo.
 
 Avec la permission `local`, elle parle en TLS aux appareils que l'administrateur ajoute, sans connaître leur adresse ni la clé montrée. `Event::Peers` donne leur liste, au démarrage puis à chaque changement. `peers::open` ouvre une connexion sur un des ports de la fiche, `Event::PeerOpened` apporte le certificat de l'appareil, `Event::PeerData` ses messages, et `peers::send` lui répond. L'hôte ne vérifie pas ce certificat, que ces appareils signent eux-mêmes : c'est à l'extension de retenir celui qu'elle a reconnu, comme [`crates/android-tv`](https://github.com/Genkano/extensions/blob/main/crates/android-tv). Sur un port de `clear`, il n'y a ni chiffrement ni certificat : ne rien y envoyer de secret. Avec `announced`, le port 0 (`local::ANNOUNCED`) désigne celui que l'appareil annonce. L'hôte ne le chiffre pas : c'est à l'extension de le faire, et de vérifier qui répond, comme [`crates/apple-tv`](https://github.com/Genkano/extensions/blob/main/crates/apple-tv). `peers::wake` réveille un appareil par l'adresse matérielle qu'il a donnée. Le plus simple est d'écrire un `Controller` (`crates/link/src/local.rs`), sans réseau, et de le relier par `local::handle`.
+
+Avec la permission `bluetooth`, elle lit et écrit les valeurs des appareils Bluetooth que l'administrateur ajoute. `Event::Peers` donne leur liste. `bluetooth::open` en joint un, et `Event::BluetoothOpened` apporte ce qu'il annonçait, ou `Event::BluetoothClosed` dit qu'il n'est pas joignable. `bluetooth::read` et `bluetooth::write` désignent une valeur par son identifiant complet, une demande à la fois par appareil : la réponse vient dans `Event::BluetoothAnswered`. Rouvrir après une coupure, en attendant un peu plus à chaque échec.
 
 Avec la permission `account`, elle agit avec un compte en ligne, sans jamais voir son jeton. [La fiche de Hilo](https://github.com/Genkano/extensions/blob/main/extensions/hilo/manifest.json) est un exemple :
 

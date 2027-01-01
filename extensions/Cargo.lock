@@ -78,7 +78,7 @@ checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
 name = "genkano-automation"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "chrono",
  "genkano-model",
@@ -90,7 +90,7 @@ dependencies = [
 
 [[package]]
 name = "genkano-cloudflare"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -98,12 +98,13 @@ dependencies = [
 
 [[package]]
 name = "genkano-esphome"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "genkano-link",
  "genkano-model",
  "serde",
  "serde_json",
+ "thiserror",
 ]
 
 [[package]]
@@ -117,7 +118,7 @@ dependencies = [
 
 [[package]]
 name = "genkano-link"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "genkano-model",
  "serde",
@@ -126,7 +127,7 @@ dependencies = [
 
 [[package]]
 name = "genkano-matter"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "genkano-link",
  "genkano-model",
@@ -136,7 +137,7 @@ dependencies = [
 
 [[package]]
 name = "genkano-model"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "serde",
  "thiserror",
@@ -144,7 +145,7 @@ dependencies = [
 
 [[package]]
 name = "genkano-zigbee"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "genkano-link",
  "genkano-model",

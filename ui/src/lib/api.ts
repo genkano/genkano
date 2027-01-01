@@ -75,9 +75,13 @@ const PATIENCE = 10_000;
 /** Un service en ligne est parfois lent à relier un compte : le serveur l'attend 30 secondes. */
 export const SERVICE_PATIENCE = 40_000;
 
+/** La maison n'est pas prête pour cette demande, et dit ce qui manque. */
+export class Refused extends Error {}
+
 /** Lit une réponse du serveur. */
-export async function read<T>(path: string): Promise<T> {
-	const response = await fetch(`/api/v1/${path}`, { signal: AbortSignal.timeout(PATIENCE) });
+export async function read<T>(path: string, patience = PATIENCE): Promise<T> {
+	const response = await fetch(`/api/v1/${path}`, { signal: AbortSignal.timeout(patience) });
+	if (response.status === 409) throw new Refused(said(await response.text()));
 	if (!response.ok) throw new Error(`${path} : ${response.status}`);
 	return (await response.json()) as T;
 }
