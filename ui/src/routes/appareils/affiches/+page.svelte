@@ -7,6 +7,7 @@
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import Switch from '#lib/components/Switch.svelte';
 	import { getConnection } from '#lib/connection.svelte.ts';
+	import { concealedAfter, detailsOf } from '#lib/details.ts';
 	import { shownOf } from '#lib/live.ts';
 	import type { Device } from '#lib/model.ts';
 	import { controlIcon, valuesOf } from '#lib/room.ts';
@@ -36,6 +37,15 @@
 		const ids = chosen.map(({ id }) => id);
 		problem = await request('PUT', 'devices/hidden', { devices: ids, hidden: !wanted });
 	}
+
+	/** L'appareil dont les informations se choisissent. */
+	let opened = $state<string>();
+
+	async function reveal(device: Device, key: string, wanted: boolean) {
+		const hidden = concealedAfter(device, key, wanted);
+		const path = `devices/${encodeURIComponent(device.id)}/details`;
+		problem = await request('PUT', path, { hidden });
+	}
 </script>
 
 <svelte:head><title>{t('Appareils affichés')} · Genkano</title></svelte:head>
@@ -63,6 +73,7 @@
 			{t(
 				'Un appareil masqué disparaît de la maison, des pièces et du plan, pour tout le monde. Il marche toujours : les automatisations s’en servent, et un détecteur donne encore l’alerte.'
 			)}
+			{t('«\u00a0Informations\u00a0» choisit ce que montre un appareil affiché.')}
 		</p>
 		{#if problem}<p role="alert">{problem}</p>{/if}
 
@@ -85,18 +96,48 @@
 				</div>
 				<ul>
 					{#each devices as device (device.id)}
+						{const details = $derived(device.hidden ? [] : detailsOf(live, device))}
+						{const open = $derived(opened === device.id && details.length > 0)}
 						<li class={{ hidden: device.hidden }}>
 							<Icon name={controlIcon(device) ?? 'device'} />
 							<div>
 								<strong>{device.name}</strong>
 								<small>{device.hidden ? t('Masqué') : valuesOf(live, device)}</small>
 							</div>
+							{#if details.length > 0}
+								<Button
+									class="button plain info"
+									aria-label={t('Informations, {name}', { name: `${device.name}, ${name}` })}
+									aria-expanded={open}
+									onclick={() => (opened = open ? undefined : device.id)}
+								>
+									{t('Informations')}
+								</Button>
+							{/if}
 							<Switch
 								label={t('Afficher {name}', { name: `${device.name}, ${name}` })}
 								checked={!device.hidden}
 								disabled={status !== 'open'}
 								onchange={(wanted) => show([device], wanted)}
 							/>
+							{#if open}
+								<ul class="details" aria-label={t('Informations, {name}', { name: device.name })}>
+									{#each details as detail (detail.key)}
+										<li>
+											<div>
+												{detail.name}
+												{#if detail.value}<small>{detail.value}</small>{/if}
+											</div>
+											<Switch
+												label={`${detail.name}, ${device.name}`}
+												checked={detail.shown}
+												disabled={status !== 'open'}
+												onchange={(wanted) => reveal(device, detail.key, wanted)}
+											/>
+										</li>
+									{/each}
+								</ul>
+							{/if}
 						</li>
 					{/each}
 				</ul>
@@ -150,6 +191,7 @@
 
 	li {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: var(--space-3);
 		min-height: calc(var(--touch) + var(--space-3));
@@ -166,8 +208,29 @@
 
 	li > div {
 		flex: 1;
-		min-width: 0;
+		min-width: min(8rem, 40%);
 		overflow-wrap: anywhere;
+	}
+
+	/* Sur un téléphone, le bouton passe sous le nom, et l'interrupteur reste à sa place. */
+	@media (max-width: 40rem) {
+		li :global(.info) {
+			order: 1;
+			flex-basis: 100%;
+			justify-content: flex-start;
+			min-height: var(--touch);
+			margin-top: calc(-1 * var(--space-3));
+			padding-inline: calc(1.5rem + var(--space-3)) 0;
+		}
+	}
+
+	.details {
+		order: 2;
+		flex-basis: 100%;
+		padding: 0 var(--space-4);
+		border-radius: var(--radius);
+		background: color-mix(in srgb, var(--floor) 45%, transparent);
+		box-shadow: none;
 	}
 
 	strong,

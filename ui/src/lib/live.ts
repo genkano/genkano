@@ -1,3 +1,4 @@
+import { pared } from './details';
 import { t } from './i18n';
 import { said } from './i18n/phrases';
 import type {
@@ -100,12 +101,17 @@ function hide(live: LiveHome, hidden: string[]) {
 	for (const device of live.home.devices) device.hidden = hidden.includes(device.id);
 }
 
+/** Donne à chaque appareil les informations à ne pas montrer. */
+function conceal(live: LiveHome, concealed: Record<string, string[]>) {
+	for (const device of live.home.devices) device.concealed = concealed[device.id];
+}
+
 /**
- * Les appareils à montrer. Un danger, une automatisation ou un total de la maison
+ * Les appareils à montrer, sans leurs informations masquées. Un danger, une automatisation ou un total de la maison
  * compte aussi les autres.
  */
 export const shownOf = ({ home }: Pick<Snapshot, 'home'>): Device[] =>
-	home.devices.filter(({ hidden }) => !hidden);
+	home.devices.filter(({ hidden }) => !hidden).map(pared);
 
 /** Donne à chaque appareil les réglages que son extension décrit. */
 function equip(live: LiveHome, controls: Record<string, Control[]>) {
@@ -119,6 +125,7 @@ export function apply(live: LiveHome, message: ServerMessage): void {
 			const { simulated, offline, revision, home, states, unavailable, actions, matter } = message;
 			Object.assign(live, { simulated, offline, revision, home, states, unavailable, actions });
 			hide(live, message.hidden);
+			conceal(live, message.concealed);
 			film(live, message.cameras);
 			equip(live, message.controls);
 			live.matter = matter;
@@ -134,6 +141,9 @@ export function apply(live: LiveHome, message: ServerMessage): void {
 		}
 		case 'hidden':
 			hide(live, message.hidden);
+			return;
+		case 'concealed':
+			conceal(live, message.concealed);
 			return;
 		case 'cameras':
 			film(live, message.cameras);

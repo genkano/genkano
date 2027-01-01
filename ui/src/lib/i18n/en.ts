@@ -730,6 +730,18 @@ export const en = {
 	'Tout afficher': 'Show all',
 	'Afficher {name}': 'Show {name}',
 	Masqué: 'Hidden',
+	'«\u00a0Informations\u00a0» choisit ce que montre un appareil affiché.':
+		'“Information” chooses what a shown device displays.',
+	Informations: 'Information',
+	'Informations, {name}': 'Information, {name}',
+	'Chauffe ou non': 'Heating or not',
+	Ouverture: 'Opening',
+	Clarté: 'Brightness',
+	Fumée: 'Smoke',
+	'Monoxyde de carbone': 'Carbon monoxide',
+	'Fuite d’eau': 'Water leak',
+	Pile: 'Battery',
+	'Dernier appui': 'Last press',
 
 	// Apparence et tablette murale
 	Exemple: 'Example',

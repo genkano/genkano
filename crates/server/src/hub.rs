@@ -15,6 +15,7 @@ use serde::Serialize;
 use tokio::sync::{broadcast, mpsc};
 
 use crate::automations::{Automations, Feed, Orders, Shelf, system_zone};
+use crate::details::Details;
 use crate::extensions::{Carried, CarriedScreen, Extensions, Site};
 use crate::history::{Sample, measured, now_s};
 use crate::store::{Store, StoreError};
@@ -48,8 +49,8 @@ enum Message<'a> {
         home: &'a Home,
         states: BTreeMap<&'a str, Vec<State>>,
         unavailable: &'a BTreeSet<DeviceId>,
-        /// Les appareils que les écrans ne montrent pas.
-        hidden: &'a BTreeSet<DeviceId>,
+        #[serde(flatten)]
+        unseen: &'a Unseen,
         /// Les appareils à voir en direct.
         cameras: &'a BTreeSet<DeviceId>,
         /// Les réglages décrits par les extensions, et leur valeur.
@@ -89,6 +90,10 @@ enum Message<'a> {
     /// Tous les appareils que les écrans ne montrent pas.
     Hidden {
         hidden: &'a BTreeSet<DeviceId>,
+    },
+    /// Toutes les informations que les écrans ne montrent pas.
+    Concealed {
+        concealed: &'a BTreeMap<DeviceId, Details>,
     },
     /// Toutes les caméras de la maison.
     Cameras {
@@ -209,6 +214,16 @@ struct LastAction {
     action: String,
 }
 
+/// Ce que les écrans ne montrent pas, choisi par un administrateur. Un appareil absent
+/// le retrouve à son retour.
+#[derive(Default, Serialize)]
+struct Unseen {
+    /// Des appareils entiers.
+    hidden: BTreeSet<DeviceId>,
+    /// Des informations, par appareil.
+    concealed: BTreeMap<DeviceId, Details>,
+}
+
 pub(crate) struct World {
     simulated: bool,
     offline: BTreeSet<Source>,
@@ -217,8 +232,7 @@ pub(crate) struct World {
     home: Home,
     states: BTreeMap<DeviceId, DeviceStates>,
     unavailable: BTreeSet<DeviceId>,
-    /// Masqués par un administrateur. Un appareil absent reste masqué à son retour.
-    hidden: BTreeSet<DeviceId>,
+    unseen: Unseen,
     cameras: BTreeSet<DeviceId>,
     controls: Panels,
     actions: BTreeMap<DeviceId, LastAction>,
@@ -306,7 +320,7 @@ impl Hub {
             home,
             states,
             unavailable: BTreeSet::new(),
-            hidden: BTreeSet::new(),
+            unseen: Unseen::default(),
             cameras: BTreeSet::new(),
             controls: Panels::new(),
             actions: BTreeMap::new(),
@@ -345,7 +359,7 @@ impl Hub {
             home: Home::default(),
             states: BTreeMap::new(),
             unavailable: BTreeSet::new(),
-            hidden: BTreeSet::new(),
+            unseen: Unseen::default(),
             cameras: BTreeSet::new(),
             controls: Panels::new(),
             actions: BTreeMap::new(),
@@ -377,7 +391,7 @@ impl Hub {
         world.scenes = store.shelf(Shelf::Scenes)?.into_iter().map(|(id, scene)| (SceneId(id), scene)).collect();
         world.place = store.place()?;
         world.theme = store.theme()?;
-        world.hidden = store.hidden()?;
+        world.unseen = Unseen { hidden: store.hidden()?, concealed: store.concealed()? };
         world.automations = store
             .shelf(Shelf::Automations)?
             .into_iter()
@@ -445,11 +459,28 @@ impl Hub {
         self.store.save_hidden(devices.clone(), hidden).await?;
         let mut world = self.world();
         if hidden {
-            world.hidden.extend(devices);
+            world.unseen.hidden.extend(devices);
         } else {
-            world.hidden.retain(|device| !devices.contains(device));
+            world.unseen.hidden.retain(|device| !devices.contains(device));
         }
-        let _ = self.messages.send(encode(&Message::Hidden { hidden: &world.hidden }));
+        let _ = self.messages.send(encode(&Message::Hidden { hidden: &world.unseen.hidden }));
+        Ok(())
+    }
+
+    /// Choisit les informations d'un appareil que les écrans ne montrent pas.
+    pub(crate) async fn conceal(&self, device: DeviceId, details: Details) -> Result<(), HideRefused> {
+        let _saving = self.saving.lock().await;
+        if self.world().home.device(&device).is_none() {
+            return Err(HideRefused::Unknown(device));
+        }
+        self.store.save_concealed(device.clone(), &details).await?;
+        let mut world = self.world();
+        if details.is_empty() {
+            world.unseen.concealed.remove(&device);
+        } else {
+            world.unseen.concealed.insert(device, details);
+        }
+        let _ = self.messages.send(encode(&Message::Concealed { concealed: &world.unseen.concealed }));
         Ok(())
     }
 
@@ -792,7 +823,7 @@ impl World {
             home: &self.home,
             states: self.states.iter().map(|(id, states)| (id.as_str(), states.iter().collect())).collect(),
             unavailable: &self.unavailable,
-            hidden: &self.hidden,
+            unseen: &self.unseen,
             cameras: &self.cameras,
             controls: &self.controls,
             actions: &self.actions,
@@ -1084,6 +1115,26 @@ mod tests {
         assert_eq!(snapshot["hidden"], json!(["a"]));
         assert_eq!(snapshot["home"]["devices"][0]["id"], "a");
         assert!(hub.world().accepts(&id("a"), Command::SetPower(true)).is_ok());
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[tokio::test]
+    async fn hidden_details_survive_a_restart() {
+        let path = std::env::temp_dir().join(format!("genkano-{}-details.db", std::process::id()));
+        let open = || Hub::real(Arc::new(Store::open(&path).unwrap()), Site::default()).unwrap().0;
+        let id = |text: &str| DeviceId::new(text).unwrap();
+        let details = |value: Value| serde_json::from_value::<Details>(value).unwrap();
+        let hub = open();
+        hub.apply(&Source::Zigbee, Update::Devices(vec![lamp("a", "A"), lamp("b", "B")]));
+        let (_, mut messages) = hub.subscribe();
+        hub.conceal(id("a"), details(json!(["battery", "action"]))).await.unwrap();
+        let told = json!({"type": "concealed", "concealed": {"a": ["action", "battery"]}});
+        assert_eq!(json(&messages.try_recv().unwrap()), told);
+        hub.conceal(id("b"), details(json!(["battery"]))).await.unwrap();
+        hub.conceal(id("b"), details(json!([]))).await.unwrap();
+        assert!(matches!(hub.conceal(id("z"), Details::default()).await, Err(HideRefused::Unknown(_))));
+        drop(hub);
+        assert_eq!(json(&open().subscribe().0)["concealed"], told["concealed"]);
         std::fs::remove_file(path).unwrap();
     }
 

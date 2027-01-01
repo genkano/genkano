@@ -30,6 +30,7 @@ use crate::automations::ChangeRefused;
 use crate::backups::{BackupError, BackupId, Backups, Kind};
 use crate::boards::{Asker, BoardRefused};
 use crate::cameras;
+use crate::details::Details;
 use crate::esphome::BoardRefused as EsphomeRefused;
 use crate::extensions::ExtensionRefused;
 use crate::history::{Period, now_s, recorded};
@@ -170,6 +171,7 @@ fn served(api: Api, interface: &Path, from: Recognize) -> Router {
         .route("/live", get(live))
         .route("/devices/{id}/live", get(watch_camera))
         .route("/devices/hidden", put(hide_devices))
+        .route("/devices/{id}/details", put(conceal_details))
         .route("/plan", put(save_plan))
         .route("/history", get(history))
         .route("/network", put(open_network))
@@ -1182,6 +1184,24 @@ async fn hide_devices(State(api): State<Api>, headers: HeaderMap, body: Bytes) -
     api.visitor(&headers).await?.admin()?;
     let Hiding { devices, hidden } = read(&body)?;
     api.hub.set_hidden(devices, hidden).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Toutes les informations à masquer d'un appareil, à la place des précédentes.
+#[derive(Deserialize)]
+struct Concealing {
+    hidden: Details,
+}
+
+async fn conceal_details(
+    State(api): State<Api>,
+    UrlPath(device): UrlPath<DeviceId>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<StatusCode, Refused> {
+    api.visitor(&headers).await?.admin()?;
+    let Concealing { hidden } = read(&body)?;
+    api.hub.conceal(device, hidden).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

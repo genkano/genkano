@@ -106,6 +106,8 @@ export interface Device {
 	controls?: Control[];
 	/** Un administrateur ne veut pas le voir. Ajouté par `live.ts`. */
 	hidden?: boolean;
+	/** Les informations à ne pas montrer, d'après `details.ts`. Ajoutées par `live.ts`. */
+	concealed?: string[];
 }
 
 /** La valeur d'un réglage décrit par une extension, écrite aussi dans `crates/link/src/controls.rs`. */
@@ -279,6 +281,8 @@ export type ServerMessage =
 			unavailable: string[];
 			/** Les appareils que les écrans ne montrent pas. */
 			hidden: string[];
+			/** Les informations qu'ils ne montrent pas, par appareil. */
+			concealed: Record<string, string[]>;
 			/** Les appareils à voir en direct. */
 			cameras: string[];
 			/** Les réglages décrits par les extensions, par appareil. */
@@ -302,6 +306,8 @@ export type ServerMessage =
 	| { type: 'theme'; theme: Theme }
 	/** Tous les appareils que les écrans ne montrent pas. */
 	| { type: 'hidden'; hidden: string[] }
+	/** Toutes les informations qu'ils ne montrent pas. */
+	| { type: 'concealed'; concealed: Record<string, string[]> }
 	/** Toutes les caméras de la maison. */
 	| { type: 'cameras'; cameras: string[] }
 	/** Tous les réglages décrits par les extensions. */

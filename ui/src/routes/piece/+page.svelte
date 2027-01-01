@@ -10,9 +10,11 @@
 	import Notices from '#lib/components/Notices.svelte';
 	import RoomPlan from '#lib/components/RoomPlan.svelte';
 	import { getConnection } from '#lib/connection.svelte.ts';
+	import { pressOf } from '#lib/details.ts';
 	import { lampsOf } from '#lib/lighting.ts';
 	import { measuresOf } from '#lib/history.ts';
 	import { shownOf } from '#lib/live.ts';
+	import type { Device } from '#lib/model.ts';
 	import { climateOf, controlIcon, valuesOf } from '#lib/room.ts';
 
 	const connection = getConnection();
@@ -34,7 +36,7 @@
 
 	/** Un appui reçu pendant que la page est ouverte se voit un instant. */
 	const opened = Date.now();
-	const justPressed = (id: string) => (live.actions[id]?.at_ms ?? 0) > opened;
+	const justPressed = (device: Device) => (pressOf(live, device)?.at_ms ?? 0) > opened;
 
 	let chosen = $state<string>();
 	const controls = $derived(devices.filter(controlIcon));
@@ -89,8 +91,8 @@
 							{#if icon}<Icon name={icon} />{/if}
 							<span>
 								<strong>{device.name}</strong>
-								{#key live.actions[device.id]?.at_ms}
-									<small class={{ pressed: justPressed(device.id) }}>
+								{#key pressOf(live, device)?.at_ms}
+									<small class={{ pressed: justPressed(device) }}>
 										{valuesOf(live, device)}
 									</small>
 								{/key}

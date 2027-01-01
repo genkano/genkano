@@ -38,6 +38,8 @@ Un appareil masqué n'est plus sur l'accueil, dans sa pièce, sur le plan ni sur
 - La carte d'un tableau qui le montre déjà reste en place.
 - S'il est relié un par un, « Appareils » le garde dans sa liste, avec la mention « Masqué », pour suivre sa pile ou le retirer.
 
+Pour un appareil qui dit beaucoup de choses, « Informations » donne aussi un interrupteur à chacune : température, humidité, pile, clarté, consommation, couleur, dernier appui ou réglage d'une extension. Une information masquée quitte ses cartes, sa pièce et les courbes de la pièce, avec le réglage qui va avec. Sa commande principale, comme l'interrupteur d'une lampe ou la consigne d'un chauffage, reste toujours. Les automatisations lisent encore l'information, une pile faible est toujours signalée dans « Appareils », et une courbe déjà posée sur un tableau y reste.
+
 ### Un écran ESPHome qui commande la maison
 
 Un écran ou un bouton ESPHome fait pour Home Assistant marche aussi ici, sans changer son programme, s'il passe par l'API d'ESPHome (`homeassistant.action`, `platform: homeassistant`). Il demande des noms, comme `light.salon` ou `switch.bureau`. Genkano les montre sous l'appareil, dans « Appareils » : choisir pour chacun la lampe ou la prise à montrer et à commander.
