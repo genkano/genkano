@@ -175,7 +175,7 @@ GitHub vérifie à chaque envoi que le programme réel reste sous ces limites, a
 | De l'appui à l'envoi de la commande, p95 | 20 ms | 5 ms | 0,3 à 0,7 ms |
 | De l'appui à la confirmation affichée, p95 | aucun | 10 ms | 0,6 à 1,4 ms |
 
-La mémoire propre est celle que le système ne peut pas reprendre. Le reste est surtout une copie du programme, que certains noyaux chargent en entier. L'extension Zigbee est comprise, les autres s'ajoutent. La version de développement, non optimisée, a une limite de 70 Mo.
+La mémoire propre est celle que le système ne peut pas reprendre. Le reste est surtout une copie du programme, que certains noyaux chargent en entier. L'extension Zigbee est comprise, les autres s'ajoutent. La version de développement, non optimisée, a une limite de 80 Mo.
 
 Vérifier un mot de passe prend 46 Mo de plus pendant un court instant.
 

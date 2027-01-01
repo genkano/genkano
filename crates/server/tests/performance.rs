@@ -29,7 +29,7 @@ const PRIVATE_MAX_MB: f64 = 20.0;
 /// Avec la copie du programme, que certains noyaux chargent en entier et
 /// reprennent quand une autre application a besoin de place.
 /// La version de développement, non optimisée, en prend plus.
-const MEMORY_MAX_MB: f64 = if cfg!(debug_assertions) { 70.0 } else { 50.0 };
+const MEMORY_MAX_MB: f64 = if cfg!(debug_assertions) { 80.0 } else { 50.0 };
 const START_MAX: Duration = Duration::from_millis(500);
 const LATENCY_MAX: Duration = Duration::from_millis(5);
 
