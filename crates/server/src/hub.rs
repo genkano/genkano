@@ -729,7 +729,7 @@ mod tests {
     fn hub() -> (Hub, mpsc::Receiver<(DeviceId, Command)>) {
         let mut floor = Floor::new(FloorId::new("rdc").unwrap(), "Rez-de-chaussée", 500, 500);
         let area = Rect { x: 0, y: 0, width: 500, length: 500 };
-        floor.add_room(Room { id: RoomId::new("salon").unwrap(), name: "Salon".into(), area }).unwrap();
+        floor.add_room(Room::new(RoomId::new("salon").unwrap(), "Salon", area)).unwrap();
         let mut home = Home::default();
         home.add_floor(floor).unwrap();
         let place = Placement { room: RoomId::new("salon").unwrap(), position: Position { x: 1, y: 2 } };

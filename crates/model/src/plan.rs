@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::{FloorId, RoomId};
+use crate::{FloorId, Outline, RoomId};
 
 /// Un point du plan, en centimètres depuis le coin haut gauche de l'étage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,15 +57,43 @@ impl Rect {
     }
 }
 
-/// Une pièce rectangulaire.
+/// Une pièce : un rectangle, ou un contour libre dans ce rectangle.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Room {
     /// Identifiant de la pièce.
     pub id: RoomId,
     /// Nom affiché.
     pub name: String,
-    /// Place de la pièce sur l'étage.
+    /// Place de la pièce sur l'étage. Avec un contour, le rectangle qui l'entoure au plus juste.
     pub area: Rect,
+    /// Le contour d'une pièce qui n'est pas un rectangle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outline: Option<Outline>,
+}
+
+impl Room {
+    /// Une pièce rectangulaire.
+    pub fn new(id: RoomId, name: impl Into<String>, area: Rect) -> Self {
+        Self { id, name: name.into(), area, outline: None }
+    }
+
+    /// Indique si le point est dans la pièce, murs compris.
+    pub fn contains(&self, point: Position) -> bool {
+        self.area.contains(point) && self.outline.as_ref().is_none_or(|outline| outline.contains(point))
+    }
+
+    /// Indique si deux pièces partagent une surface. Un mur mitoyen n'en est pas une.
+    pub fn overlaps(&self, other: &Self) -> bool {
+        if !self.area.overlaps(other.area) {
+            return false;
+        }
+        match (&self.outline, &other.outline) {
+            (None, None) => true,
+            (Some(own), None) => own.overlaps(&other.area.into()),
+            (None, Some(outline)) => outline.overlaps(&self.area.into()),
+            (Some(own), Some(outline)) => own.overlaps(outline),
+        }
+    }
 }
 
 /// Une pièce ne peut pas être posée sur le plan.
@@ -80,6 +108,9 @@ pub enum PlanError {
     /// L'identifiant est déjà pris.
     #[error("la pièce {0} existe déjà")]
     DuplicateRoom(RoomId),
+    /// Le contour n'occupe pas exactement le rectangle annoncé.
+    #[error("le contour de la pièce {0} ne correspond pas à sa place")]
+    Mismatch(RoomId),
     /// Deux pièces se chevauchent.
     #[error("les pièces {0} et {1} se chevauchent")]
     Overlap(RoomId, RoomId),
@@ -120,6 +151,8 @@ impl TryFrom<RawFloor> for Floor {
 impl Floor {
     /// Le plus petit côté d'une pièce, en centimètres.
     pub const MIN_SIDE: u32 = 50;
+    /// Le double de la plus petite surface : un triangle de deux côtés de [`Self::MIN_SIDE`].
+    const MIN_DOUBLE_SURFACE: u128 = Self::MIN_SIDE as u128 * Self::MIN_SIDE as u128;
 
     /// Crée un étage vide, aux dimensions données en centimètres.
     pub fn new(id: FloorId, name: impl Into<String>, width: u32, length: u32) -> Self {
@@ -158,7 +191,15 @@ impl Floor {
         if area.right() > u64::from(self.width) || area.bottom() > u64::from(self.length) {
             return Err(PlanError::OutsideFloor(room.id));
         }
-        if let Some(other) = self.rooms.iter().find(|other| other.area.overlaps(area)) {
+        if let Some(outline) = &room.outline {
+            if outline.bounds() != area {
+                return Err(PlanError::Mismatch(room.id));
+            }
+            if outline.double_surface() < Self::MIN_DOUBLE_SURFACE {
+                return Err(PlanError::TooSmall(room.id));
+            }
+        }
+        if let Some(other) = self.rooms.iter().find(|other| other.overlaps(&room)) {
             return Err(PlanError::Overlap(room.id, other.id.clone()));
         }
         self.rooms.push(room);
@@ -171,7 +212,7 @@ mod tests {
     use super::*;
 
     fn room(id: &str, x: u32, y: u32, width: u32, length: u32) -> Room {
-        Room { id: RoomId::new(id).unwrap(), name: id.into(), area: Rect { x, y, width, length } }
+        Room::new(RoomId::new(id).unwrap(), id, Rect { x, y, width, length })
     }
 
     fn floor() -> Floor {
@@ -205,5 +246,48 @@ mod tests {
             {"id":"b","name":"B","area":{"x":200,"y":0,"width":300,"length":300}}]}"#;
         let error = serde_json::from_str::<Floor>(json).unwrap_err();
         assert!(error.to_string().contains("se chevauchent"));
+    }
+
+    fn shaped(id: &str, corners: &[(u32, u32)]) -> Room {
+        let corners = corners.iter().map(|&(x, y)| Position { x, y }).collect::<Vec<_>>();
+        let outline = Outline::try_from(corners).unwrap();
+        Room { outline: Some(outline.clone()), ..Room::new(RoomId::new(id).unwrap(), id, outline.bounds()) }
+    }
+
+    /// Un L de 400 sur 400, sans son quart en haut à droite.
+    const L: [(u32, u32); 6] = [(0, 0), (200, 0), (200, 200), (400, 200), (400, 400), (0, 400)];
+
+    #[test]
+    fn a_room_fits_in_the_corner_of_another() {
+        let mut floor = floor();
+        floor.add_room(shaped("salon", &L)).unwrap();
+        floor.add_room(room("bureau", 200, 0, 200, 200)).unwrap();
+        assert!(matches!(floor.add_room(room("cellier", 199, 0, 100, 100)), Err(PlanError::Overlap(..))));
+        assert!(!floor.rooms()[0].contains(Position { x: 300, y: 100 }));
+        assert!(floor.rooms()[0].contains(Position { x: 300, y: 200 }));
+    }
+
+    #[test]
+    fn slanted_walls_may_be_shared() {
+        let mut floor = floor();
+        floor.add_room(shaped("a", &[(0, 0), (400, 0), (0, 400)])).unwrap();
+        floor.add_room(shaped("b", &[(400, 0), (400, 400), (0, 400)])).unwrap();
+        assert_eq!(floor.rooms().len(), 2);
+    }
+
+    #[test]
+    fn an_outline_must_match_its_area() {
+        let wrong = Room { area: Rect { x: 0, y: 0, width: 500, length: 400 }, ..shaped("salon", &L) };
+        assert!(matches!(floor().add_room(wrong), Err(PlanError::Mismatch(_))));
+        let thin = shaped("fil", &[(0, 0), (400, 399), (400, 400)]);
+        assert!(matches!(floor().add_room(thin), Err(PlanError::TooSmall(_))));
+    }
+
+    #[test]
+    fn an_older_plan_stays_readable() {
+        let json = r#"{"id":"a","name":"A","area":{"x":0,"y":0,"width":300,"length":300}}"#;
+        let room: Room = serde_json::from_str(json).unwrap();
+        assert_eq!(room.outline, None);
+        assert_eq!(serde_json::to_string(&room).unwrap(), json);
     }
 }

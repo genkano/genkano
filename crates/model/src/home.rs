@@ -119,7 +119,7 @@ impl Home {
         let (device, room) = (device.clone(), placement.room.clone());
         match self.rooms().find(|candidate| candidate.id == room) {
             None => Err(HomeError::UnknownRoom { device, room }),
-            Some(found) if !found.area.contains(placement.position) => Err(HomeError::OutsideRoom { device, room }),
+            Some(found) if !found.contains(placement.position) => Err(HomeError::OutsideRoom { device, room }),
             Some(_) => Ok(()),
         }
     }
@@ -196,7 +196,7 @@ mod tests {
     fn floor(id: &str, room: &str) -> Floor {
         let mut floor = Floor::new(FloorId::new(id).unwrap(), id, 1000, 1000);
         let area = Rect { x: 0, y: 0, width: 400, length: 300 };
-        floor.add_room(Room { id: RoomId::new(room).unwrap(), name: room.into(), area }).unwrap();
+        floor.add_room(Room::new(RoomId::new(room).unwrap(), room, area)).unwrap();
         floor
     }
 

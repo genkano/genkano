@@ -643,7 +643,7 @@ export const en = {
 	'une pile': 'a battery level',
 
 	// Plan
-	'{count} {value}, {value2} m²': '{count} {value}, {value2} m²',
+	'{count} {value}, {surface}': '{count} {value}, {surface}',
 	pièces: 'rooms',
 	pièce: 'room',
 	'Rez-de-chaussée': 'Ground floor',
@@ -675,6 +675,32 @@ export const en = {
 	'Choisis un appareil, sur le plan ou dans la liste.':
 		'Choose a device, on the floor plan or in the list.',
 	'À placer': 'To place',
+	Mètres: 'Metres',
+	'Pieds et pouces': 'Feet and inches',
+	'pi²': 'sq ft',
+	'{label}, pieds': '{label}, feet',
+	'{label}, pouces': '{label}, inches',
+	'Réduire, {label}': 'Decrease, {label}',
+	'Agrandir, {label}': 'Increase, {label}',
+	'Mesures sur cet écran': 'Units on this screen',
+	Forme: 'Shape',
+	Rectangle: 'Rectangle',
+	'En L': 'L-shaped',
+	'En T': 'T-shaped',
+	'Coin coupé': 'Cut corner',
+	'Retourner de gauche à droite': 'Flip left to right',
+	'Retourner de haut en bas': 'Flip top to bottom',
+	'Murs et coins': 'Walls and corners',
+	'Tire un mur ou un coin sur le plan. Pour un L, ajoute un coin à un mur, puis tire une de ses moitiés.':
+		'Drag a wall or a corner on the floor plan. For an L, add a corner to a wall, then drag one of its halves.',
+	'Mur à régler': 'Wall to adjust',
+	'Mur {number}, {length}': 'Wall {number}, {length}',
+	'Coin {number}': 'Corner {number}',
+	'Longueur du mur {number}': 'Length of wall {number}',
+	'Retirer le coin {number}': 'Remove corner {number}',
+	'Ajouter un coin au mur {number}': 'Add a corner to wall {number}',
+	'Il n’y a pas la place : une pièce ou le bord de l’étage gêne.':
+		'There is no space: a room or the edge of the floor is in the way.',
 
 	// Accueil et pièce
 	'Tout éteindre': 'Turn everything off',

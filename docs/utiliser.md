@@ -71,7 +71,17 @@ Genkano garde l'accès au compte, jamais le mot de passe. L'extension elle-même
 
 ## Dessiner le plan
 
-« Dessiner le plan » contient les étages, les pièces et la place de chaque appareil. Une pièce est un rectangle : on la glisse, on change sa taille et son nom. Passer ensuite à « Appareils » pour les poser dans leur pièce. Rien ne change pour la maison avant « Enregistrer ».
+« Dessiner le plan » contient les étages, les pièces et la place de chaque appareil. On glisse une pièce, on change sa taille, sa forme et son nom. Passer ensuite à « Appareils » pour les poser dans leur pièce. Rien ne change pour la maison avant « Enregistrer ».
+
+Une pièce n'est pas forcément un rectangle. Une fois choisie, elle montre ses coins et la longueur de ses murs :
+
+- « En L », « En T » et « Coin coupé » donnent une forme de départ, et « Retourner » la met dans l'autre sens.
+- Tirer un mur le déplace, tirer un coin met les murs en biais. Un mur s'arrête contre la pièce voisine.
+- « Ajouter un coin » partage un mur en deux. Tirer ensuite une des moitiés fait un décrochement, et un rectangle devient un L.
+- Le panneau donne à chaque mur sa longueur exacte. Ce qui est au bout du mur se décale avec lui : on peut recopier ses mesures mur par mur.
+- Au clavier, les flèches déplacent le coin ou le mur choisi, et Supprimer retire un coin.
+
+« Mesures sur cet écran » choisit entre les mètres et les pieds et pouces. Le plan reste le même pour toute la maison : chaque écran le lit dans son unité, au centimètre ou au pouce près.
 
 L'accueil montre alors le plan : une pièce allumée prend la couleur de la lumière. Toucher la pièce l'ouvre, toucher sa lampe l'allume ou l'éteint.
 
