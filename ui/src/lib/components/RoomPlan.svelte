@@ -3,6 +3,7 @@
 	import type { Lamp } from '#lib/lighting.ts';
 	import type { LiveHome } from '#lib/live.ts';
 	import type { Device, Room } from '#lib/model.ts';
+	import { clipOf } from '#lib/outline.ts';
 	import { controlIcon, isActive } from '#lib/room.ts';
 	import { Button } from '@ui-sdk/svelte/button';
 	import Glow from './Glow.svelte';
@@ -18,6 +19,8 @@
 	}
 
 	let { room, devices, lamps, live, selected = $bindable() }: Props = $props();
+
+	const clip = $derived(room.outline && clipOf(room.outline, room.area));
 
 	const controls = $derived(
 		devices.flatMap((device) => {
@@ -39,13 +42,14 @@
 
 <!-- Un agent IA choisit l'appareil dans la liste : le plan répète les mêmes gestes. -->
 <div
-	class="plan"
+	class={['plan', { shaped: clip }]}
 	role="group"
 	aria-label={t('Plan de la pièce')}
 	data-agent-hidden
 	style:--ratio={room.area.width / room.area.length}
 >
-	<Glow area={room.area} {lamps} />
+	{#if clip}<div class="walls" style:clip-path={clip}></div>{/if}
+	<Glow area={room.area} {lamps} {clip} />
 	{#each controls as { id, name, icon, active, busy, left, top } (id)}
 		<Button
 			class={['spot', { active }]}
@@ -72,7 +76,27 @@
 		box-shadow: var(--raised);
 	}
 
-	.plan :global(.room-light) {
+	/* Une pièce de forme libre : ses murs suivent son contour, à l'intérieur de sa place. */
+	.shaped {
+		border: 0;
+		border-radius: 0;
+		box-shadow: none;
+	}
+
+	.walls {
+		--inset: 0px;
+		--rounding: var(--radius-large);
+		position: absolute;
+		inset: 0;
+		background: var(--paper);
+	}
+
+	.shaped :global(.room-light) {
+		--inset: var(--gap);
+		--rounding: calc(var(--radius-large) - var(--gap));
+	}
+
+	.plan:not(.shaped) :global(.room-light) {
 		border-radius: calc(var(--radius-large) - var(--gap));
 	}
 

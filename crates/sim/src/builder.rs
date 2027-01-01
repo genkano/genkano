@@ -92,7 +92,7 @@ pub(crate) fn build() -> Result<Home, Box<dyn Error>> {
         let mut floor = Floor::new(FloorId::new(floor_id)?, floor_name, FLOOR_WIDTH, FLOOR_LENGTH);
         for ((id, name), [x, y, width, length]) in rooms {
             let area = Rect { x, y, width, length };
-            floor.add_room(Room { id: RoomId::new(id)?, name: name.into(), area })?;
+            floor.add_room(Room::new(RoomId::new(id)?, name, area))?;
         }
         home.add_floor(floor)?;
     }

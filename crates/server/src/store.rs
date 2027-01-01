@@ -8,7 +8,7 @@ use genkano_model::{Plan, Theme};
 use rusqlite::{Connection, ErrorCode, OptionalExtension};
 use thiserror::Error;
 
-pub(crate) const VERSION: i64 = 15;
+pub(crate) const VERSION: i64 = 16;
 
 /// La sauvegarde ne peut pas être lue ou écrite.
 #[derive(Debug, Error)]
@@ -289,6 +289,12 @@ impl Store {
                 PRAGMA user_version = 15;",
             )?;
             change.commit()?;
+        }
+        if version < 16 {
+            // Aucune table ne change, mais un plan peut contenir le contour d'une pièce : une version
+            // d'avant la lirait comme un rectangle, et refuserait le plan. Elle doit refuser le fichier,
+            // pour que le retour en arrière rende la copie faite avant la mise à jour.
+            connection.pragma_update(None, "user_version", 16)?;
         }
         Ok(Self(Mutex::new(connection)))
     }

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { t } from '#lib/i18n/index.ts';
 	import type { Connection } from '#lib/connection.svelte.ts';
-	import { isOn, numberOf } from '#lib/live.ts';
+	import { heatingModeOf, isOn, numberOf } from '#lib/live.ts';
 	import type { Device } from '#lib/model.ts';
 	import { controlIcon, glanceOf, isActive } from '#lib/room.ts';
 	import { Setting } from '#lib/setting.svelte.ts';
@@ -68,7 +68,7 @@
 					max={limits.max / 10}
 					step={limits.step / 10}
 					unit="celsius"
-					{disabled}
+					disabled={disabled || heatingModeOf(live, device.id) === 'off'}
 					onchange={(value) => wanted.set(Math.round(value * 10))}
 				/>
 			{/if}
