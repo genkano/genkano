@@ -25,7 +25,8 @@ const COMMANDS: usize = 300;
 const SCREENS: usize = 5;
 
 /// La mémoire propre, que le système ne peut pas reprendre.
-const PRIVATE_MAX_MB: f64 = 20.0;
+/// La version de développement, non optimisée, en prend plus.
+const PRIVATE_MAX_MB: f64 = if cfg!(debug_assertions) { 24.0 } else { 20.0 };
 /// Avec la copie du programme, que certains noyaux chargent en entier et
 /// reprennent quand une autre application a besoin de place.
 /// La version de développement, non optimisée, en prend plus.
